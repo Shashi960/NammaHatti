@@ -73,11 +73,15 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ## 🧪 Automated Testing
 
-Execute the automated test suite covering pricing, route matching, locality caps, order state machine, and delivery OTP:
+Execute the automated unit, Phase 1 HTTP security, Phase 2 multi-role, Phase 3 multi-store, and Playwright browser test suites:
 ```bash
 npm run test
+npm run test:api
+npm run test:phase2
+npm run test:phase3
+npm run test:browser
 ```
-**Test Results:** 34/34 passing (100% test success rate).
+For transaction-sensitive HTTP suites, configure a local MongoDB replica set (`rs0`) with `REQUIRE_DB_TRANSACTIONS=true`.
 
 ---
 

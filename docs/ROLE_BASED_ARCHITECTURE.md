@@ -12,7 +12,7 @@ WayBasket separates **four distinct operational workspaces** onto one modular mo
 | Role (`activeRole`) | Brand Label | Workspace Prefix | Primary Navigation (`components/shells/*`) |
 | :--- | :--- | :--- | :--- |
 | `CUSTOMER` | **WayBasket** | `/customer/*` | Home, Categories, Shops, Search, Cart, My Orders, Profile, Support |
-| `SHOP` | **WayBasket Business** | `/business/*` | Dashboard, Orders, Products, Inventory, Shop Details, Settings, Notifications, Support |
+| `SHOP` | **WayBasket Business** | `/business/*` | Dashboard, My Stores, Add New Store, Store Details, Edit Store, Products, Inventory, Orders, Settings, Notifications, Support (plus header Store Switcher) |
 | `TRAVELLER` | **WayBasket Partner** | `/partner/*` | Home, Available Routes, My Trips, Active Deliveries, Delivery History, Earnings, Verification, Profile, Support |
 | `ADMIN` | **WayBasket Admin** | `/admin/*` | Dashboard, Shops, Commuters, Verification, Orders, Route Pools, Disputes, Audit Logs, Settings |
 
@@ -26,10 +26,11 @@ WayBasket separates **four distinct operational workspaces** onto one modular mo
 
 ## 2. Multi-Role Authentication & Role Switching
 
-- **Schema (`models/User.ts`):**
+- **Schema (`models/User.ts` & `models/Shop.ts`):**
   - `roles: UserRole[]` — database-authoritative list of legitimate roles on the account.
   - `activeRole: UserRole` — currently active workspace role, resolved per request from the database (`lib/auth.ts` -> `getAuthenticatedSession()`).
-  - Legacy `role: UserRole` is temporarily synchronized for backwards compatibility during Phase 2; `shopId` remains untouched until Phase 3 multi-store decoupling.
+  - **Multi-Store Ownership (Phase 3):** `Shop.ownerId` is the sole authoritative ownership key. Operational reliance on `User.shopId` and `JWT.shopId` has been removed; legacy JWTs carrying `shopId` continue authenticating for active users without granting cross-store elevation.
+  - **Role Applications (`POST /api/auth/apply-role`):** Customer accounts can apply to Become a Shop Owner (creating a `PENDING` store + adding `'SHOP'`) or Become a Delivery Partner (starting `PENDING` KYC/locality + adding `'TRAVELLER'`). Verification gates remain enforced server-side.
 - **Post-Login Redirects (`lib/redirects.ts`):**
   - `CUSTOMER` -> `/customer/home`
   - `SHOP` -> `/business/dashboard`

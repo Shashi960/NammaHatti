@@ -59,12 +59,12 @@ Each item required by Phase 0 was verified directly against the current source f
 - **[HIGH-03] Missing Pickup PIN & Chain-of-Custody Verification at Shop Handover** — **VERIFIED**
   - **Where:** `app/api/traveller/route-pools/[id]/pickup-stop/route.ts`, `models/Order.ts`.
   - **Details:** Anyone assigned can mark pickup stops complete without a shopkeeper-verified 6-digit keyed-hash Pickup PIN or `packageId` custody log. Orders also lack `checkoutCode` (`WB-XXXXX`), `shopOrderCode`, and unique `packageId` constraints.
-- **[HIGH-04] Multi-Store Ownership Blocked by `User.shopId` & JWT Caching** — **VERIFIED**
-  - **Where:** `models/User.ts`, `types/auth.ts`, `lib/auth.ts` lines 69–78, `app/api/shops/route.ts` lines 121–124 & 157–175, `app/api/orders/route.ts` lines 29–33, `app/api/products/route.ts` lines 129–139.
-  - **Details:** Authorization across business endpoints checks `session.shopId` rather than `Shop.ownerId === session.userId` across multiple owned stores, and `POST /api/shops` rejects a 2nd store with `409`.
-- **[HIGH-05] Incomplete Verification Lifecycle & Live Overwrite on Approved Shop Edits** — **VERIFIED**
-  - **Where:** `models/Shop.ts` lines 42–47, `app/api/shops/[id]/route.ts` lines 74–95.
-  - **Details:** `verificationStatus` lacks `DRAFT`, `UNDER_REVIEW`, and `ADDITIONAL_INFORMATION_REQUIRED`; editing an approved shop's name, address, or coordinates in `PUT /api/shops/[id]` updates the live public listing immediately rather than holding pending changes for admin approval (B4).
+- **[HIGH-04] Multi-Store Ownership Blocked by `User.shopId` & JWT Caching** — **RESOLVED IN PHASE 3**
+  - **Where:** `lib/storeAuth.ts`, `lib/auth.ts`, `app/api/auth/{login,switch-role,apply-role}/route.ts`, `app/api/business/*`, `app/api/shops/*`, `app/api/products*`, `app/api/orders*`, `app/api/uploads*`.
+  - **Resolution:** Replaced operational reliance on `User.shopId` and `JWT.shopId` with `Shop.ownerId` checks via `authorizeBusinessStoreAccess()`, validating `storeId` across body, query, and headers, indexing `{ ownerId: 1, createdAt: -1 }`, ignoring legacy `JWT.shopId`, and providing idempotent Migration `002`.
+- **[HIGH-05] Incomplete Verification Lifecycle & Approved Shop Edits** — **PARTIALLY MITIGATED IN PHASE 3 (REMAINING IN PHASE 4)**
+  - **Where:** `models/Shop.ts`, `lib/shopMutation.ts`, `components/shop/ShopProfileForm.tsx`.
+  - **Details:** Phase 3 added server-side sensitive-field locks (`businessName`, `contactName`, `category`, `address`, `location`, `businessRegistrationNumber`, `ownerId`) on `VERIFIED` stores (`403`) until Phase 4 introduces `DRAFT` / `UNDER_REVIEW` / `ADDITIONAL_INFORMATION_REQUIRED` statuses, `pendingChanges` re-review staging, red-flag scoring, and optimistic concurrency.
 - **[HIGH-06] Mixed-Role UI Shells & Client-Side-Only Page Guards** — **RESOLVED IN PHASE 2**
   - **Where:** `components/shells/{CustomerShell,BusinessShell,PartnerShell,AdminShell,RoleSwitcher,RoleAccessDenied,PublicStorefrontChrome}.tsx`, `lib/serverPageAuth.ts`, `lib/redirects.ts`, `app/{customer,business,partner,admin}/layout.tsx`, `app/api/auth/switch-role/route.ts`.
   - **Resolution:** Separated all four workspaces onto independent layouts with server-side `requirePageRole()` guards, database-authoritative `roles[]` and `activeRole` session checks, isolated `ADMIN` authentication, server-validated role switching, open-redirect sanitization (`sanitizeRelativeRedirect`), and guarded legacy URL redirects.
@@ -93,9 +93,10 @@ Each item required by Phase 0 was verified directly against the current source f
 | `CRIT-01`, `MED-05` | **Resolved** | Phase 1: Upgraded `mongoose@^9.x` and `semver`, `npm audit` -> `0 vulnerabilities`. |
 | `HIGH-01`, `HIGH-02`, `HIGH-08`, `MED-01` | **Resolved** | Phase 1: Verified-shop product enforcement, removed `deliveryOtp` from `toAdminOrderDTO`, DTO allowlists across APIs, removed `?all=true` from public `/api/shops`. |
 | `HIGH-06` | **Resolved** | Phase 2: 4 role shells (`/customer/*`, `/business/*`, `/partner/*`, `/admin/*`), SSR `requirePageRole`, `roles[]`/`activeRole`, `POST /api/auth/switch-role`, legacy redirects + open-redirect protection. |
+| `HIGH-04` | **Resolved** | Phase 3: `Shop.ownerId` multi-store model, removed `User/JWT.shopId` operational reliance, spoofing defense across body/query/headers, safe image upload validation, `toShopOrderDTO` address masking. |
+| `HIGH-05` | **Partial (Phase 4)** | Phase 3 locks sensitive `VERIFIED` store fields (`403`); full `DRAFT`/`UNDER_REVIEW`/`ADDITIONAL_INFORMATION_REQUIRED` statuses, `pendingChanges`, and red flags remain for Phase 4. |
 | `MED-04` | **Confirmed (Dev-only)** | Verified in Phase 2: Production fails closed; dev fallback applies only outside production when `JWT_SECRET` is unset locally. |
 | `MED-06` | **Open (Staging Gate)** | Legacy plaintext OTP fallback cannot be removed without a migration; **mandatory prerequisite before first staging deployment**. |
-| `HIGH-04`, `HIGH-05` | **Open (Tier 1 Phases 3–4)** | Scheduled for Phase 3 (`ownerId` multi-store decoupling, `User.shopId` removal) and Phase 4 (full verification lifecycle, staged edits, admin red flags). |
 | `HIGH-03`, `HIGH-07`, `MED-02` | **Open (Tier 2 Phases 5–7)** | Scheduled for Phases 5–7 (`$geoNear` pagination, corridor route matching, Pickup PIN & custody). |
 
 ### LOW

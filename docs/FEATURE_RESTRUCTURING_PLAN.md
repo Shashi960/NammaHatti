@@ -44,27 +44,15 @@
 
 ### Tier 1 — Required for Jan 15 Shop Registration Launch
 
-- **Phase 1: Remaining Security & Data Integrity Closing**
-  - Close verified gaps from `docs/SECURITY_AUDIT.md`:
-    - Enforce `VERIFIED` parent shop check on `GET /api/products?shopId=...` and `GET /api/products/[id]` for non-owner/non-admin callers (`[HIGH-01]`).
-    - Remove `deliveryOtp` from `toAdminOrderDTO()` (`[HIGH-02]`).
-    - Remove `?all=true` from public `GET /api/shops` and add dedicated `GET /api/admin/shops` (`[MED-01]`).
-    - Add strict allowlist DTOs for `Product`, `Review`, `ProblemReport`, `Notification`, `TravellerTrip`, and `RoutePool` (`[HIGH-08]`).
-    - Require explicit `.env` or non-static secret handling and evaluate `mongoose@9.x` + `semver` upgrade (`[CRIT-01]`, `[MED-04]`, `[MED-05]`).
-    - Document & provide `rs0` replica-set configuration (using existing `docker-compose.yml` or local Windows `mongod --replSet rs0`) so `REQUIRE_DB_TRANSACTIONS=true` works for real ACID transactions.
-    - Add failing-first HTTP security tests for every remaining gap in `scripts/test-api-security.ts`.
+- **Phase 1: Core Security & Data Integrity — COMPLETED**
+  - Fixed `HIGH-01`, `HIGH-02`, `HIGH-08`, `MED-01`, `CRIT-01`/`MED-05`, real `null` initial shop rating, ACID replica-set (`rs0`) verification (`40 PASSED, 0 FAILED`).
 
-- **Phase 2: Role-Based Shells, Guards & Multi-Role Switching**
-  - Implement multi-role user support (`roles: UserRole[]`, `activeRole: UserRole`, plus server-validated `/api/auth/switch-role`).
-  - Build Next.js App Router route groups & layouts for `/customer/*`, `/business/*`, `/partner/*`, `/admin/*`, each with server-side `getAuthenticatedSession()` layout guards and API checks on `activeRole`.
-  - Add post-login redirect logic based on `activeRole`, role switcher in header, and backwards-compatible redirects for legacy URLs (`/shop/*`, `/traveller/*`).
-  - Verify automated authorization tests confirming `CUSTOMER` cannot reach `/api/business/*`, `/api/partner/*`, `/api/traveller/*`, or `/api/admin/*`.
+- **Phase 2: Role-Based Shells, Guards & Multi-Role Switching — COMPLETED**
+  - Implemented `roles[]`, `activeRole`, server-validated `/api/auth/switch-role`, Migration `001`, 4 isolated workspace shells (`/customer/*`, `/business/*`, `/partner/*`, `/admin/*`), SSR `requirePageRole` guards, legacy URL redirects with open-redirect protection.
 
-- **Phase 3: Multi-Store Ownership & Shop Onboarding**
-  - Remove single `shopId` reliance from `UserModel`, `UserSession` JWT, and business APIs; enforce `Shop.ownerId === session.userId` across `/business/*` and store-scoped endpoints (`storeId` parameter/header).
-  - Add **My Stores**, **Add New Store**, **Store Switcher**, **Edit Store Details & Location**, **Product Add/Edit/Archive** with image upload abstraction, inventory state management, and shop order queue (`NEW ORDER` -> `COMPLETED`).
-  - Ensure newly registered stores start in `DRAFT` or `PENDING_VERIFICATION` and are excluded from public discovery and checkout until independently verified by Admin.
-  - Strip customer phone numbers and exact addresses from all shop-facing DTOs (showing destination locality only).
+- **Phase 3: Multi-Store Ownership & Shop Onboarding — COMPLETED**
+  - Replaced operational `User.shopId` / `JWT.shopId` reliance with authoritative `Shop.ownerId` and `authorizeBusinessStoreAccess()` spoofing guards across body, query, and headers.
+  - Added **My Stores**, **Add New Store**, **Store Switcher**, **Store Details**, **Edit Store** (with verified-store sensitive field locks & support guidance), **Products** (weight/dimensions, historical-order safe archive), **Inventory** (reserved stock aggregation), store-scoped **Orders** (locality-only DTOs), magic-byte-verified **Image Uploads** (`/api/uploads`), Customer **Role Applications** (`/api/auth/apply-role`), and idempotent Migration `002`.
 
 - **Phase 4: Admin Verification Workflow, Red Flags & Basic Monitoring**
   - Implement full lifecycle statuses (`DRAFT`, `PENDING_VERIFICATION`, `UNDER_REVIEW`, `ADDITIONAL_INFORMATION_REQUIRED`, `VERIFIED`, `REJECTED`, `SUSPENDED`) for Shops and Travellers (without `DRAFT`).

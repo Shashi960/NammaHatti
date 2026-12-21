@@ -1,4 +1,4 @@
-# WayBasket — Automated Verification & Test Report (Through Phase 2)
+# WayBasket — Automated Verification & Test Report (Through Phase 3)
 
 **Last Updated:** 2026-12-21  
 **Branch:** `feat/waybasket-tier1`  
@@ -6,38 +6,44 @@
 
 ---
 
-## 1. Phase 2 Failing-First Evidence
+## 1. Failing-First Evidence
 
-Before implementing Phase 2 multi-role authorization, shells, redirects, or migrations, `scripts/test-phase2-roles.ts` ran against the Phase 1 baseline:
-- **Failing-Before Baseline:** Exit code `1` (`2 PASSED, 14 FAILED`).
-  - Failed checks prior to Phase 2 implementation included: missing `001-multi-role-backfill.ts` migration script, `Customer` permitted or missing dedicated `/api/business/dashboard` & `/api/partner/dashboard` boundaries, missing `POST /api/auth/switch-role`, non-isolated `roles[]`/`activeRole` login payloads, unguarded legacy `/shop/*` & `/traveller/*` redirects, and admin isolation checks.
-- **Passing-After Fix:** Exit code `0` (`16 PASSED, 0 FAILED`).
+### Phase 2 Failing-First Baseline
+- **Failing-Before:** `npx tsx scripts/test-phase2-roles.ts` exited `1` (`2 PASSED, 14 FAILED`).
+- **Passing-After:** `npm run test:phase2` exits `0` (`16 PASSED, 0 FAILED`).
 
----
-
-## 2. Suite Summary (Run Against Replica Set `rs0`)
-
-| Check / Suite | Command | Exit Code | Result | Notes |
-| :--- | :--- | :---: | :--- | :--- |
-| TypeScript Check | `npx tsc --noEmit` | `0` | **PASS** | 0 type errors |
-| ESLint | `npm run lint` | `0` | **PASS** | 0 errors, 131 non-blocking unused/hook warnings |
-| Unit & Domain Suite | `npm test` | `0` | **37 PASSED, 0 FAILED** | Auth, Haversine/MapService fallback, integer paise pricing, order state machine, KYC/locality cap, route matching, cryptographic Delivery OTP |
-| HTTP Security & Concurrency Suite (`rs0`) | `npm run test:api` | `0` | **40 PASSED, 0 FAILED** | Verified `transactionsSupported === true`; RBAC, CSRF origin, immediate suspension invalidation, multi-shop ACID rollback, concurrent stock anti-oversell (`2 succeeded, 3 rejected, stock=0`), single-winner route-pool concurrency, `toAdminOrderDTO` OTP privacy, review ownership |
-| Phase 2 Multi-Role, Redirect & Migration Suite (`rs0`) | `npm run test:phase2` | `0` | **16 PASSED, 0 FAILED** | Dry-run & idempotent backfill on copied collection (`MODIFIED=3` then `MODIFIED=0`), `ADMIN` escalation blocked across register & switch-role, role switching + token rotation, KYC gate preserved across switch, open-redirect blocking, legacy param/query redirect preservation |
-| Playwright Browser Isolation Suite (`rs0`) | `npm run test:browser` | `0` | **7 PASSED, 0 FAILED** | Verified real browser redirects, `403` Access Denied screen, navigation isolation across all 4 shells, multi-role `RoleSwitcher`, mobile Partner KYC gate, Admin isolation, and captured 4 role dashboard screenshots |
-| Production Build | `npm run build` | `0` | **PASS** | 30/30 static workers, all App Router pages & APIs compiled |
-| Dependency Audit | `npm audit` | `0` | **0 vulnerabilities** | Clean after `mongoose@^9.x` & `semver` upgrades |
+### Phase 3 Failing-First Baseline
+- **Failing-Before:** `npm run test:phase3` exited `1` before Phase 3 implementation (`1 PASSED, 21 FAILED`, failing on 2nd-store `409`, missing `/api/business/stores`, `storeId` spoofing, verified sensitive locks, historical order archiving, `/api/uploads`, `/api/auth/apply-role`, and missing `002-multi-store-ownership.ts`).
+- **Passing-After:** `npm run test:phase3` exits `0` (`24 PASSED, 0 FAILED`).
 
 ---
 
-## 3. Regression Discovery & Fix During Verification
-During `rs0` verification after Phase 2 commits, `npm run test:api` caught a regression in `models/User.ts`: static schema defaults (`activeRole: 'CUSTOMER'`, `roles: ['CUSTOMER']`) overrode `role: 'ADMIN'` / `'SHOP'` / `'TRAVELLER'` when legacy callers omitted `roles` and `activeRole` on creation. Updating `UserSchema` defaults to derive dynamically from `this.role` resolved the issue and restored `test:api` to `40 PASSED, 0 FAILED`.
+## 2. Full Verification Suite Summary (`rs0`)
+
+| Check / Suite | Command | Expected Gate | Coverage Summary |
+| :--- | :--- | :---: | :--- |
+| TypeScript Check | `npx tsc --noEmit` | Exit `0` | Zero compiler errors across App Router, services, schemas, models, tests |
+| ESLint | `npm run lint` | Exit `0` | Zero lint errors |
+| Unit & Domain Suite | `npm test` | `37 PASSED, 0 FAILED` | Auth, MapService fallback, integer paise pricing, state machine, KYC/locality cap, route matching, OTP |
+| HTTP Security & Concurrency (`rs0`) | `npm run test:api` | `40 PASSED, 0 FAILED` | RBAC, CSRF, immediate suspension, multi-shop ACID transactions & concurrency, OTP privacy, review DTOs |
+| Multi-Role, Redirect & Migration 001 | `npm run test:phase2` | `16 PASSED, 0 FAILED` | Migration 001 dry-run/apply/idempotency, switch-role guards, admin isolation, legacy redirects |
+| Multi-Store, Spoofing, Upload, Apply & Migration 002 | `npm run test:phase3` | `24 PASSED, 0 FAILED` | Multi-store registration, independent verification, body/query/header `storeId` spoofing, old `JWT.shopId` session compatibility, verified locks, historical order archiving, magic-byte image uploads, role applications (`SHOP_OWNER` & `DELIVERY_PARTNER`), Migration 002 orphan/conflict reporting & idempotency |
+| Playwright Browser Suite | `npm run test:browser` | `14 PASSED, 0 FAILED` | Role shell isolation, 0-store onboarding, Add 2nd store, independent verification badges, Store Switcher, Verified locked edit notice, Add/Edit Product, Inventory columns, mobile viewport check |
+| Production Build | `npm run build` | Exit `0` | All static/dynamic routes and API handlers built cleanly |
+| Dependency Audit | `npm audit` | `0 vulnerabilities` | Zero known security advisories |
 
 ---
 
-## 4. Captured Role Dashboard Screenshots
+## 3. Bugs Caught & Fixed During Phase 3 Testing
+1. **Form User Hydration Race (`components/shop/ShopProfileForm.tsx`):** Playwright's `/business/stores/new` test revealed that `contactName`, `phone`, and `email` initialized empty if `AuthContext` finished fetching `/api/auth/me` after form mount. Fixed via `useEffect([mode, user])` to populate empty contact defaults on load.
+2. **Multipart Content-Type in CSRF Origin Check (`lib/security.ts`, `app/api/uploads/route.ts`):** `verifyCsrfOrigin()` strictly required `application/json`, blocking multipart image uploads (`415`), and Node Undici `Blob`/`File` realm differences failed `instanceof File`. Added `{ allowMultipart: true }` opt-in scoped strictly to `/api/uploads` (preserving Origin/Referer CSRF checks) and structural `Blob`/`File` duck-typing.
+
+---
+
+## 4. Captured Phase 3 Screenshots
 Real headless Chromium screenshots generated during `npm run test:browser`:
-- `customer-dashboard.png` (`WayBasket` customer portal, desktop `1280x800`)
-- `business-dashboard.png` (`WayBasket Business` shop workspace, desktop `1280x800`)
-- `partner-home.png` (`WayBasket Partner` mobile-first `412x892` layout with KYC warning & bottom nav)
-- `admin-dashboard.png` (`WayBasket Admin` platform operations dashboard, desktop `1280x800`)
+- `business-add-store.png` (`Add New Store`)
+- `business-my-stores.png` (`My Stores` showing independent `✓ Verified Shop` vs `PENDING` badges)
+- `business-store-switcher.png` (`Business Dashboard` after switching via header Store Switcher)
+- `business-products.png` (`Products` table with Add/Edit, package weight & dimensions)
+- `business-inventory.png` (`Inventory Control` with Current, Reserved & Available stock)
