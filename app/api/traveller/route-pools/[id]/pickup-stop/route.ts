@@ -52,7 +52,7 @@ export async function POST(
             'pickupStops.$.pickedUpAt': new Date(),
           },
         },
-        { new: true, ...opt }
+        { returnDocument: 'after', ...opt }
       );
 
       if (!pool) {

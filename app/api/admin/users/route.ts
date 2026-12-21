@@ -55,7 +55,7 @@ export async function PUT(req: NextRequest) {
       updateOps.$inc = { tokenVersion: 1 };
     }
 
-    const user = await UserModel.findByIdAndUpdate(userId, updateOps, { new: true }).lean();
+    const user = await UserModel.findByIdAndUpdate(userId, updateOps, { returnDocument: 'after' }).lean();
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }

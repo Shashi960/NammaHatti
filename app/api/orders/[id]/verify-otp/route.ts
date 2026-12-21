@@ -114,7 +114,7 @@ export async function POST(
         const incremented: any = await OrderModel.findOneAndUpdate(
           { _id: order._id, otpAttempts: { $lt: MAX_OTP_ATTEMPTS } },
           { $inc: { otpAttempts: 1 } },
-          { new: true, ...opt }
+          { returnDocument: 'after', ...opt }
         ).lean();
 
         const attempts = incremented?.otpAttempts ?? MAX_OTP_ATTEMPTS;
@@ -166,7 +166,7 @@ export async function POST(
             },
           },
         },
-        { new: true, ...opt }
+        { returnDocument: 'after', ...opt }
       );
 
       if (!completedOrder) {

@@ -299,7 +299,7 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
             acceptedAt: new Date(),
           },
         },
-        { new: true, ...opt }
+        { returnDocument: 'after', ...opt }
       );
 
       if (!lockedPool) {
@@ -337,7 +337,7 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
               currentWeightKg: lockedPool.totalWeightKg,
             },
           },
-          { new: true, ...opt }
+          { returnDocument: 'after', ...opt }
         );
 
         if (!tripUpdate) {

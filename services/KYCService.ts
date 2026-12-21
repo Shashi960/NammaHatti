@@ -48,7 +48,7 @@ export class MockKYCService implements IKYCService {
         documentType,
         verifiedAt: null,
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     ).lean();
 
     return verification as unknown as KYCVerification;
@@ -63,7 +63,7 @@ export class MockKYCService implements IKYCService {
         reviewedBy,
         rejectionReason: null,
       },
-      { new: true }
+      { returnDocument: 'after' }
     ).lean();
 
     if (!verification) {
@@ -90,7 +90,7 @@ export class MockKYCService implements IKYCService {
         rejectionReason: reason,
         reviewedBy,
       },
-      { new: true }
+      { returnDocument: 'after' }
     ).lean();
 
     if (!verification) {

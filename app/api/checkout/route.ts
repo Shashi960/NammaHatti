@@ -250,7 +250,7 @@ export async function POST(req: NextRequest) {
                 availability: { $nin: ['OUT_OF_STOCK', 'UNAVAILABLE'] },
               },
               { $inc: { stock: -line.quantity } },
-              { new: true, ...opt }
+              { returnDocument: 'after', ...opt }
             );
 
             if (!updatedProd) {

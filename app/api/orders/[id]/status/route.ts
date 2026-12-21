@@ -110,7 +110,7 @@ export async function PUT(
               },
             },
           },
-          { new: true, ...opt }
+          { returnDocument: 'after', ...opt }
         );
 
         if (!lockedCancel) {
@@ -125,7 +125,7 @@ export async function PUT(
           const restoredProd = await ProductModel.findOneAndUpdate(
             { _id: item.productId },
             { $inc: { stock: item.quantity } },
-            { new: true, ...opt }
+            { returnDocument: 'after', ...opt }
           );
           if (restoredProd && restoredProd.availability !== 'UNAVAILABLE') {
             const nextAvail =
@@ -173,7 +173,7 @@ export async function PUT(
             },
           },
         },
-        { new: true, ...opt }
+        { returnDocument: 'after', ...opt }
       );
 
       if (!updatedOrder) {
