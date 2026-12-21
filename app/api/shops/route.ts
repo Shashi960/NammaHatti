@@ -7,19 +7,39 @@ import { getAuthenticatedSession, requireAuthenticatedRequest } from '@/lib/auth
 import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
 import { PUBLIC_VERIFIED_SHOP_FILTER } from '@/lib/shopVerification';
 import { createLocation } from '@/types/location';
-import { haversineDistanceKm } from '@/services/MapService';
+import {
+  escapeRegex,
+  normalizePagination,
+  normalizeRadiusKm,
+  parseValidatedCoordinates,
+} from '@/lib/geospatial';
 import { toOwnerOrAdminShopDTO, toPublicShopDTO } from '@/lib/dto';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   try {
     await connectDB();
     const url = new URL(req.url);
-    const search = url.searchParams.get('search') || '';
-    const category = url.searchParams.get('category') || '';
-    const latStr = url.searchParams.get('lat');
-    const lngStr = url.searchParams.get('lng');
-    const radiusKm = parseFloat(url.searchParams.get('radius') || '25');
+    const searchEscaped = escapeRegex(url.searchParams.get('search') || '', 80);
+    const categoryEscaped = escapeRegex(url.searchParams.get('category') || '', 60);
+    const coords = parseValidatedCoordinates(
+      url.searchParams.get('lat'),
+      url.searchParams.get('lng')
+    );
+    if (coords.error) {
+      return NextResponse.json({ error: coords.error }, { status: 400 });
+    }
+
+    const radiusKm = normalizeRadiusKm(url.searchParams.get('radius'), 25, 100);
+    const mode = (url.searchParams.get('mode') || 'nearby').toLowerCase();
     const mineOnly = url.searchParams.get('mine') === 'true';
+    const { page, limit } = normalizePagination(
+      url.searchParams.get('page'),
+      url.searchParams.get('limit'),
+      30,
+      50
+    );
 
     if (url.searchParams.has('all')) {
       return NextResponse.json(
@@ -28,7 +48,7 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const session = mineOnly ? await getAuthenticatedSession(req) : await getAuthenticatedSession(req);
+    const session = await getAuthenticatedSession(req);
 
     if (mineOnly && !session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -41,58 +61,100 @@ export async function GET(req: NextRequest) {
       Object.assign(query, PUBLIC_VERIFIED_SHOP_FILTER);
     }
 
-    if (category && category !== 'all') {
-      query.category = { $regex: new RegExp(`^${category}$`, 'i') };
+    if (categoryEscaped && categoryEscaped.toLowerCase() !== 'all') {
+      query.category = { $regex: new RegExp(`^${categoryEscaped}$`, 'i') };
     }
 
-    if (search) {
+    if (searchEscaped) {
       query.$or = [
-        { businessName: { $regex: search, $options: 'i' } },
-        { description: { $regex: search, $options: 'i' } },
-        { category: { $regex: search, $options: 'i' } },
-        { 'location.city': { $regex: search, $options: 'i' } },
+        { businessName: { $regex: searchEscaped, $options: 'i' } },
+        { description: { $regex: searchEscaped, $options: 'i' } },
+        { category: { $regex: searchEscaped, $options: 'i' } },
+        { 'location.city': { $regex: searchEscaped, $options: 'i' } },
       ];
     }
 
-    const shops: any[] = await ShopModel.find(query).lean();
+    let shops: any[] = [];
+    let total = 0;
 
-    const userLat = latStr ? parseFloat(latStr) : null;
-    const userLng = lngStr ? parseFloat(lngStr) : null;
-
-    const shopsWithDetails = await Promise.all(
-      shops.map(async (shop: any) => {
-        const productCount = await ProductModel.countDocuments({
-          shopId: shop._id.toString(),
-          availability: { $ne: 'UNAVAILABLE' },
-        });
-
-        let distanceKm: number | null = null;
-        if (userLat !== null && userLng !== null && shop.location?.latitude && shop.location?.longitude) {
-          distanceKm = haversineDistanceKm(
-            userLat,
-            userLng,
-            shop.location.latitude,
-            shop.location.longitude
-          );
-        }
-
-        const isAdminOrOwner =
-          session?.role === 'ADMIN' || (session && shop.ownerId === session.userId);
-        const dto = isAdminOrOwner
-          ? toOwnerOrAdminShopDTO({ ...shop, productCount, distanceKm })
-          : toPublicShopDTO({ ...shop, productCount, distanceKm });
-
-        return dto!;
-      })
-    );
-
-    let results = shopsWithDetails;
-    if (userLat !== null && userLng !== null) {
-      results = results.filter((s) => s.distanceKm == null || s.distanceKm <= radiusKm);
-      results.sort((a, b) => (a.distanceKm || 0) - (b.distanceKm || 0));
+    if (!mineOnly && coords.provided && coords.lat !== null && coords.lng !== null) {
+      const pipeline: any[] = [
+        {
+          $geoNear: {
+            near: { type: 'Point', coordinates: [coords.lng, coords.lat] },
+            distanceField: 'distanceMeters',
+            spherical: true,
+            query,
+            ...(mode === 'nearby' ? { maxDistance: radiusKm * 1000 } : {}),
+          },
+        },
+        {
+          $facet: {
+            metadata: [{ $count: 'total' }],
+            items: [{ $skip: (page - 1) * limit }, { $limit: limit }],
+          },
+        },
+      ];
+      const [resAgg] = await ShopModel.aggregate(pipeline);
+      total = resAgg?.metadata?.[0]?.total || 0;
+      shops = (resAgg?.items || []).map((s: any) => ({
+        ...s,
+        distanceKm:
+          typeof s.distanceMeters === 'number'
+            ? Math.round((s.distanceMeters / 1000) * 100) / 100
+            : undefined,
+      }));
+    } else {
+      total = await ShopModel.countDocuments(query);
+      shops = await ShopModel.find(query)
+        .sort({ createdAt: -1, _id: 1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean();
     }
 
-    return NextResponse.json({ success: true, count: results.length, shops: results });
+    const shopIds = shops.map((s: any) => s._id.toString());
+    const productCountsRaw: any[] =
+      shopIds.length > 0
+        ? await ProductModel.aggregate([
+            {
+              $match: {
+                shopId: { $in: shopIds },
+                isArchived: { $ne: true },
+                availability: { $ne: 'UNAVAILABLE' },
+              },
+            },
+            { $group: { _id: '$shopId', count: { $sum: 1 } } },
+          ])
+        : [];
+    const countMap = new Map<string, number>(
+      productCountsRaw.map((c: any) => [String(c._id), Number(c.count || 0)])
+    );
+
+    const results = shops.map((shop: any) => {
+      const sid = shop._id.toString();
+      const productCount = countMap.get(sid) ?? 0;
+      const isAdminOrOwner =
+        session?.activeRole === 'ADMIN' || (session && shop.ownerId === session.userId);
+      return (
+        isAdminOrOwner
+          ? toOwnerOrAdminShopDTO({ ...shop, productCount })
+          : toPublicShopDTO({ ...shop, productCount })
+      )!;
+    });
+
+    return NextResponse.json(
+      {
+        success: true,
+        total,
+        count: results.length,
+        page,
+        limit,
+        distanceIsEstimate: !mineOnly && coords.provided,
+        shops: results,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err: any) {
     console.error('Get shops error:', err);
     return NextResponse.json({ error: 'Failed to fetch shops' }, { status: 500 });

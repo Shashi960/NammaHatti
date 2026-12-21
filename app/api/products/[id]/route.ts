@@ -2,10 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { ProductModel } from '@/models/Product';
 import { ShopModel } from '@/models/Shop';
+import { ReviewModel } from '@/models/Review';
 import { OrderModel } from '@/models/Order';
 import { getAuthenticatedSession, requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
-import { isStorePubliclyOrderable } from '@/lib/shopVerification';
+import { isStorePubliclyOrderable, PUBLIC_VERIFIED_SHOP_FILTER } from '@/lib/shopVerification';
+import { hasValidShopCoordinates, parseValidatedCoordinates } from '@/lib/geospatial';
+import { evaluateProductDeliveryEligibility } from '@/lib/deliveryEligibility';
+import { haversineDistanceKm } from '@/services/MapService';
 import { productUpdateSchema } from '@/schemas/index';
 import { toOwnerOrAdminShopDTO, toProductDTO, toPublicShopDTO } from '@/lib/dto';
 
@@ -15,6 +19,15 @@ export async function GET(
 ) {
   try {
     const { id } = await context.params;
+    const url = new URL(req.url);
+    const coords = parseValidatedCoordinates(
+      url.searchParams.get('lat'),
+      url.searchParams.get('lng')
+    );
+    if (coords.error) {
+      return NextResponse.json({ error: coords.error }, { status: 400 });
+    }
+
     await connectDB();
 
     const product: any = await ProductModel.findById(id).lean();
@@ -31,12 +44,117 @@ export async function GET(
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
-    return NextResponse.json({
-      success: true,
-      product: toProductDTO(product, {
-        shop: isAdminOrOwner ? toOwnerOrAdminShopDTO(shop) : toPublicShopDTO(shop),
-      }),
+    let distanceKm: number | null = null;
+    if (
+      coords.provided &&
+      coords.lat !== null &&
+      coords.lng !== null &&
+      hasValidShopCoordinates(shop)
+    ) {
+      distanceKm =
+        Math.round(
+          haversineDistanceKm(coords.lat, coords.lng, shop.location.latitude, shop.location.longitude) *
+            100
+        ) / 100;
+    }
+
+    const deliveryEligibility = evaluateProductDeliveryEligibility({
+      product,
+      shop,
+      hasCoordinates: coords.provided,
+      distanceKm,
     });
+
+    const shopDto = isAdminOrOwner
+      ? toOwnerOrAdminShopDTO({ ...shop, distanceKm })
+      : toPublicShopDTO({ ...shop, distanceKm });
+
+    // Load genuine reviews for the selling shop + up to 4 verified alternatives in same category
+    const [rawReviews, otherVerifiedShops]: [any[], any[]] = await Promise.all([
+      ReviewModel.find({ targetId: shop._id.toString(), targetType: 'SHOP' })
+        .sort({ createdAt: -1 })
+        .limit(8)
+        .lean(),
+      ShopModel.find({
+        ...PUBLIC_VERIFIED_SHOP_FILTER,
+        _id: { $ne: shop._id },
+      })
+        .select('_id businessName rating reviewCount verificationStatus location address category openingTime closingTime minOrderAmount')
+        .limit(20)
+        .lean(),
+    ]);
+
+    const otherShopMap = new Map<string, any>(
+      otherVerifiedShops.map((s) => [s._id.toString(), s])
+    );
+
+    const similarRaw =
+      otherShopMap.size > 0
+        ? await ProductModel.find({
+            _id: { $ne: product._id },
+            shopId: { $in: Array.from(otherShopMap.keys()) },
+            categoryId: product.categoryId,
+            isArchived: { $ne: true },
+            availability: { $in: ['IN_STOCK', 'LOW_STOCK'] },
+            stock: { $gt: 0 },
+          })
+            .sort({ createdAt: -1 })
+            .limit(4)
+            .lean()
+        : [];
+
+    const similarProducts = similarRaw.map((sp: any) => {
+      const otherShop = otherShopMap.get(sp.shopId);
+      let spDist: number | null = null;
+      if (
+        coords.provided &&
+        coords.lat !== null &&
+        coords.lng !== null &&
+        hasValidShopCoordinates(otherShop)
+      ) {
+        spDist =
+          Math.round(
+            haversineDistanceKm(
+              coords.lat,
+              coords.lng,
+              otherShop.location.latitude,
+              otherShop.location.longitude
+            ) * 100
+          ) / 100;
+      }
+      return toProductDTO(sp, {
+        shopName: otherShop?.businessName || 'Verified Shop',
+        shopRating:
+          typeof otherShop?.rating === 'number' && (otherShop?.reviewCount || 0) > 0
+            ? otherShop.rating
+            : null,
+        shop: otherShop ? toPublicShopDTO({ ...otherShop, distanceKm: spDist }) : null,
+        distanceKm: spDist,
+      });
+    });
+
+    return NextResponse.json(
+      {
+        success: true,
+        product: toProductDTO(product, {
+          shopName: shop.businessName,
+          shopRating: shopDto?.rating ?? null,
+          shop: shopDto,
+          distanceKm,
+        }),
+        distanceIsEstimate: coords.provided && distanceKm !== null,
+        deliveryEligibility,
+        reviews: rawReviews.map((r: any) => ({
+          _id: r._id.toString(),
+          authorName: r.authorName,
+          rating: r.rating,
+          comment: r.comment || '',
+          createdAt: r.createdAt,
+        })),
+        similarProducts,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err: any) {
     console.error('Get product error:', err);
     return NextResponse.json({ error: 'Failed to retrieve product' }, { status: 500 });

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/mongodb';
 import { ProductModel } from '@/models/Product';
 import { ShopModel } from '@/models/Shop';
@@ -6,32 +7,98 @@ import { productSchema } from '@/schemas/index';
 import { getAuthenticatedSession, requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
 import { isStorePubliclyOrderable, PUBLIC_VERIFIED_SHOP_FILTER } from '@/lib/shopVerification';
+import {
+  escapeRegex,
+  hasValidShopCoordinates,
+  normalizePagination,
+  normalizeRadiusKm,
+  parseValidatedCoordinates,
+} from '@/lib/geospatial';
+import { evaluateProductDeliveryEligibility } from '@/lib/deliveryEligibility';
 import { haversineDistanceKm } from '@/services/MapService';
 import { toProductDTO, toPublicShopDTO } from '@/lib/dto';
+
+export const dynamic = 'force-dynamic';
+
+type DiscoverySort = 'relevance' | 'nearest' | 'price_asc' | 'price_desc' | 'rating';
+const ALLOWED_SORTS = new Set<DiscoverySort>([
+  'relevance',
+  'nearest',
+  'price_asc',
+  'price_desc',
+  'rating',
+]);
 
 export async function GET(req: NextRequest) {
   try {
     await connectDB();
     const url = new URL(req.url);
-    const search = url.searchParams.get('search') || '';
-    const categoryId = url.searchParams.get('categoryId') || '';
-    const shopId = url.searchParams.get('shopId') || url.searchParams.get('storeId') || '';
+    const searchRaw = url.searchParams.get('search') || url.searchParams.get('q') || '';
+    const searchEscaped = escapeRegex(searchRaw, 80);
+    const categoryId = (url.searchParams.get('categoryId') || '').trim();
+    const brandRaw = (url.searchParams.get('brand') || '').trim();
+    const brandEscaped = escapeRegex(brandRaw, 80);
+    const shopId = (url.searchParams.get('shopId') || url.searchParams.get('storeId') || '').trim();
     const includeArchived = url.searchParams.get('includeArchived') === 'true';
-    const availability = url.searchParams.get('availability') || '';
-    const minPrice = url.searchParams.get('minPrice') ? parseFloat(url.searchParams.get('minPrice')!) : null;
-    const maxPrice = url.searchParams.get('maxPrice') ? parseFloat(url.searchParams.get('maxPrice')!) : null;
-    const latStr = url.searchParams.get('lat');
-    const lngStr = url.searchParams.get('lng');
-    const radiusKm = parseFloat(url.searchParams.get('radius') || '30');
-    const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
-    const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '40', 10) || 40, 1), 100);
+    const availability = (url.searchParams.get('availability') || '').trim();
+    const inStockOnly = url.searchParams.get('inStockOnly') === 'true';
+    const discountOnly = url.searchParams.get('discountOnly') === 'true';
 
-    const query: any = {};
+    const minPriceParam = url.searchParams.get('minPrice');
+    const maxPriceParam = url.searchParams.get('maxPrice');
+    const minPrice =
+      minPriceParam !== null && minPriceParam !== '' && Number.isFinite(Number(minPriceParam))
+        ? Math.max(0, Number(minPriceParam))
+        : null;
+    const maxPrice =
+      maxPriceParam !== null && maxPriceParam !== '' && Number.isFinite(Number(maxPriceParam))
+        ? Math.max(0, Number(maxPriceParam))
+        : null;
+
+    const coords = parseValidatedCoordinates(
+      url.searchParams.get('lat'),
+      url.searchParams.get('lng')
+    );
+    if (coords.error) {
+      return NextResponse.json({ error: coords.error }, { status: 400 });
+    }
+
+    const modeParam = (url.searchParams.get('mode') || '').trim().toLowerCase();
+    const mode: 'nearby' | 'all' =
+      modeParam === 'all' ? 'all' : modeParam === 'nearby' ? 'nearby' : coords.provided ? 'nearby' : 'all';
+
+    const radiusKm = normalizeRadiusKm(url.searchParams.get('radius'), 15, 100);
+    const sortParam = (url.searchParams.get('sort') || 'relevance').trim() as DiscoverySort;
+    const sortBy: DiscoverySort = ALLOWED_SORTS.has(sortParam) ? sortParam : 'relevance';
+    const { page, limit } = normalizePagination(
+      url.searchParams.get('page'),
+      url.searchParams.get('limit'),
+      24,
+      50
+    );
+
+    const shopMap = new Map<string, any>();
+    const shopDistanceMetersMap = new Map<string, number>();
+    let eligibleShopIds: string[] = [];
+    let forceArchiveFilter = true;
 
     if (shopId) {
-      const requestedShop: any = await ShopModel.findById(shopId)
-        .select('verificationStatus ownerId')
-        .lean();
+      if (!mongoose.Types.ObjectId.isValid(shopId)) {
+        return NextResponse.json({
+          success: true,
+          total: 0,
+          page,
+          limit,
+          totalPages: 0,
+          mode,
+          radiusKm,
+          distanceIsEstimate: coords.provided,
+          products: [],
+          availableBrands: [],
+        });
+      }
+
+      const requestedShop: any = await ShopModel.findById(shopId).lean();
       const session =
         (requestedShop && !isStorePubliclyOrderable(requestedShop)) || includeArchived
           ? await getAuthenticatedSession(req)
@@ -46,97 +113,314 @@ export async function GET(req: NextRequest) {
           total: 0,
           page,
           limit,
+          totalPages: 0,
+          mode,
+          radiusKm,
+          distanceIsEstimate: coords.provided,
           products: [],
+          availableBrands: [],
         });
       }
-      query.shopId = shopId;
-      if (!includeArchived || !isAdminOrOwner) {
-        query.isArchived = { $ne: true };
+
+      if (includeArchived && isAdminOrOwner) {
+        forceArchiveFilter = false;
+      }
+
+      let distKm: number | null = null;
+      if (coords.provided && coords.lat !== null && coords.lng !== null && hasValidShopCoordinates(requestedShop)) {
+        distKm = haversineDistanceKm(
+          coords.lat,
+          coords.lng,
+          requestedShop.location.latitude,
+          requestedShop.location.longitude
+        );
+        if (mode === 'nearby' && distKm > radiusKm) {
+          return NextResponse.json({
+            success: true,
+            total: 0,
+            page,
+            limit,
+            totalPages: 0,
+            mode,
+            radiusKm,
+            distanceIsEstimate: true,
+            products: [],
+            availableBrands: [],
+          });
+        }
+        shopDistanceMetersMap.set(shopId, Math.round(distKm * 1000));
+      }
+
+      shopMap.set(shopId, requestedShop);
+      eligibleShopIds = [shopId];
+    } else if (coords.provided && coords.lat !== null && coords.lng !== null) {
+      // Indexed MongoDB $geoNear on verified shops using 2dsphere index BEFORE product pagination
+      const geoNearStage: any = {
+        $geoNear: {
+          near: { type: 'Point', coordinates: [coords.lng, coords.lat] },
+          distanceField: 'distanceMeters',
+          spherical: true,
+          query: PUBLIC_VERIFIED_SHOP_FILTER,
+          ...(mode === 'nearby' ? { maxDistance: radiusKm * 1000 } : {}),
+        },
+      };
+
+      const geoShops: any[] = await ShopModel.aggregate([geoNearStage]);
+      for (const s of geoShops) {
+        const sid = s._id.toString();
+        shopMap.set(sid, s);
+        if (typeof s.distanceMeters === 'number' && Number.isFinite(s.distanceMeters)) {
+          shopDistanceMetersMap.set(sid, s.distanceMeters);
+        }
+        eligibleShopIds.push(sid);
+      }
+
+      // In 'all' mode, safely include verified shops missing valid GeoJSON coordinates without fabricating distance
+      if (mode === 'all') {
+        const unlocatedShops: any[] = await ShopModel.find({
+          ...PUBLIC_VERIFIED_SHOP_FILTER,
+          'location.geoJSON.coordinates.0': { $exists: false },
+        }).lean();
+        for (const s of unlocatedShops) {
+          const sid = s._id.toString();
+          if (!shopMap.has(sid)) {
+            shopMap.set(sid, s);
+            eligibleShopIds.push(sid);
+          }
+        }
       }
     } else {
-      // Public product browsing should only expose active products belonging to VERIFIED shops
-      const verifiedShops: any[] = await ShopModel.find(PUBLIC_VERIFIED_SHOP_FILTER)
-        .select('_id')
-        .lean();
-      query.shopId = { $in: verifiedShops.map((s) => s._id.toString()) };
-      query.isArchived = { $ne: true };
+      const verifiedShops: any[] = await ShopModel.find(PUBLIC_VERIFIED_SHOP_FILTER).lean();
+      for (const s of verifiedShops) {
+        const sid = s._id.toString();
+        shopMap.set(sid, s);
+        eligibleShopIds.push(sid);
+      }
     }
 
+    if (eligibleShopIds.length === 0) {
+      return NextResponse.json(
+        {
+          success: true,
+          total: 0,
+          page,
+          limit,
+          totalPages: 0,
+          mode,
+          radiusKm,
+          distanceIsEstimate: coords.provided,
+          products: [],
+          availableBrands: [],
+        },
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
+    // Build DB-level product filter pipeline
+    const baseMatch: Record<string, any> = {
+      shopId: { $in: eligibleShopIds },
+    };
+    if (forceArchiveFilter) {
+      baseMatch.isArchived = { $ne: true };
+    }
     if (categoryId && categoryId !== 'all') {
-      query.categoryId = categoryId;
+      baseMatch.categoryId = categoryId;
+    }
+    if (brandEscaped && brandRaw.toLowerCase() !== 'all') {
+      baseMatch.brand = { $regex: `^${brandEscaped}$`, $options: 'i' };
+    }
+    if (inStockOnly) {
+      baseMatch.stock = { $gt: 0 };
+      baseMatch.availability = { $in: ['IN_STOCK', 'LOW_STOCK'] };
+    } else if (availability && availability !== 'all') {
+      baseMatch.availability = availability;
+    } else if (forceArchiveFilter) {
+      baseMatch.availability = { $ne: 'UNAVAILABLE' };
     }
 
-    if (availability && availability !== 'all') {
-      query.availability = availability;
-    }
-
-    if (minPrice !== null || maxPrice !== null) {
-      query.price = {};
-      if (minPrice !== null) query.price.$gte = minPrice;
-      if (maxPrice !== null) query.price.$lte = maxPrice;
-    }
-
-    if (search) {
-      query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { description: { $regex: search, $options: 'i' } },
-        { sku: { $regex: search, $options: 'i' } },
-        { categoryName: { $regex: search, $options: 'i' } },
+    if (searchEscaped) {
+      baseMatch.$or = [
+        { name: { $regex: searchEscaped, $options: 'i' } },
+        { brand: { $regex: searchEscaped, $options: 'i' } },
+        { description: { $regex: searchEscaped, $options: 'i' } },
+        { sku: { $regex: searchEscaped, $options: 'i' } },
+        { categoryName: { $regex: searchEscaped, $options: 'i' } },
       ];
     }
 
-    const rawProducts: any[] = await ProductModel.find(query)
-      .sort({ createdAt: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .lean();
+    const distBranches = Array.from(shopDistanceMetersMap.entries()).map(([sid, meters]) => ({
+      case: { $eq: ['$shopId', sid] },
+      then: meters,
+    }));
 
-    const totalCount = await ProductModel.countDocuments(query);
+    const ratingBranches = Array.from(shopMap.entries()).map(([sid, s]) => ({
+      case: { $eq: ['$shopId', sid] },
+      then: typeof s.rating === 'number' && (s.reviewCount || 0) > 0 ? s.rating : -1,
+    }));
 
-    const shopIds = Array.from(new Set(rawProducts.map((p: any) => p.shopId)));
-    const shops: any[] = await ShopModel.find({ _id: { $in: shopIds } }).lean();
-    const shopMap = new Map<string, any>(shops.map((s: any) => [s._id.toString(), s]));
+    const addFieldsStage: Record<string, any> = {
+      hasValidDiscount: {
+        $and: [
+          { $gt: [{ $ifNull: ['$discountPrice', 0] }, 0] },
+          { $lt: ['$discountPrice', '$price'] },
+        ],
+      },
+      effectivePrice: {
+        $cond: [
+          {
+            $and: [
+              { $gt: [{ $ifNull: ['$discountPrice', 0] }, 0] },
+              { $lt: ['$discountPrice', '$price'] },
+            ],
+          },
+          '$discountPrice',
+          '$price',
+        ],
+      },
+      shopDistanceMeters:
+        distBranches.length > 0
+          ? {
+              $switch: {
+                branches: distBranches,
+                default: 999999999,
+              },
+            }
+          : 999999999,
+      shopRatingSort:
+        ratingBranches.length > 0
+          ? {
+              $switch: {
+                branches: ratingBranches,
+                default: -1,
+              },
+            }
+          : -1,
+      nameMatchScore: searchEscaped
+        ? {
+            $cond: [
+              { $regexMatch: { input: '$name', regex: `^${searchEscaped}`, options: 'i' } },
+              2,
+              {
+                $cond: [
+                  { $regexMatch: { input: '$name', regex: searchEscaped, options: 'i' } },
+                  1,
+                  0,
+                ],
+              },
+            ],
+          }
+        : 0,
+    };
 
-    const userLat = latStr ? parseFloat(latStr) : null;
-    const userLng = lngStr ? parseFloat(lngStr) : null;
+    const postComputedMatch: Record<string, any> = {};
+    if (discountOnly) {
+      postComputedMatch.hasValidDiscount = true;
+    }
+    if (minPrice !== null || maxPrice !== null) {
+      postComputedMatch.effectivePrice = {};
+      if (minPrice !== null) postComputedMatch.effectivePrice.$gte = minPrice;
+      if (maxPrice !== null) postComputedMatch.effectivePrice.$lte = maxPrice;
+    }
 
-    let productsWithShop = rawProducts.map((p: any) => {
+    let sortStage: Record<string, 1 | -1>;
+    switch (sortBy) {
+      case 'nearest':
+        sortStage = coords.provided
+          ? { shopDistanceMeters: 1, effectivePrice: 1, createdAt: -1, _id: 1 }
+          : { createdAt: -1, _id: 1 };
+        break;
+      case 'price_asc':
+        sortStage = { effectivePrice: 1, shopDistanceMeters: 1, _id: 1 };
+        break;
+      case 'price_desc':
+        sortStage = { effectivePrice: -1, shopDistanceMeters: 1, _id: 1 };
+        break;
+      case 'rating':
+        sortStage = { shopRatingSort: -1, shopDistanceMeters: 1, createdAt: -1, _id: 1 };
+        break;
+      case 'relevance':
+      default:
+        sortStage = searchEscaped
+          ? { nameMatchScore: -1, shopDistanceMeters: 1, effectivePrice: 1, _id: 1 }
+          : coords.provided
+          ? { shopDistanceMeters: 1, createdAt: -1, _id: 1 }
+          : { createdAt: -1, _id: 1 };
+        break;
+    }
+
+    const pipeline: any[] = [
+      { $match: baseMatch },
+      { $addFields: addFieldsStage },
+      ...(Object.keys(postComputedMatch).length > 0 ? [{ $match: postComputedMatch }] : []),
+      {
+        $facet: {
+          metadata: [{ $count: 'total' }],
+          brands: [
+            { $match: { brand: { $nin: ['', null] } } },
+            { $group: { _id: '$brand' } },
+            { $sort: { _id: 1 } },
+            { $limit: 40 },
+          ],
+          items: [
+            { $sort: sortStage },
+            { $skip: (page - 1) * limit },
+            { $limit: limit },
+          ],
+        },
+      },
+    ];
+
+    const [aggResult] = await ProductModel.aggregate(pipeline);
+    const totalCount = aggResult?.metadata?.[0]?.total || 0;
+    const rawProducts: any[] = aggResult?.items || [];
+    const availableBrands: string[] = (aggResult?.brands || []).map((b: any) => String(b._id));
+
+    const productsWithShop = rawProducts.map((p: any) => {
       const shop = shopMap.get(p.shopId);
-      let distanceKm: number | null = null;
-
-      if (userLat !== null && userLng !== null && shop?.location?.latitude && shop?.location?.longitude) {
-        distanceKm = haversineDistanceKm(
-          userLat,
-          userLng,
-          shop.location.latitude,
-          shop.location.longitude
-        );
-      }
+      const meters = shopDistanceMetersMap.get(p.shopId);
+      const distanceKm =
+        coords.provided && typeof meters === 'number'
+          ? Math.round((meters / 1000) * 100) / 100
+          : null;
 
       const publicShop = shop ? toPublicShopDTO({ ...shop, distanceKm }) : null;
+      const eligibility = evaluateProductDeliveryEligibility({
+        product: p,
+        shop,
+        hasCoordinates: coords.provided,
+        distanceKm,
+        nearbyRadiusKm: radiusKm,
+      });
 
-      return toProductDTO(p, {
+      const dto = toProductDTO(p, {
         shopName: shop?.businessName || 'Local Shop',
         shopRating: publicShop?.rating ?? null,
         shop: publicShop,
         distanceKm,
       })!;
+
+      return {
+        ...dto,
+        distanceIsEstimate: coords.provided && distanceKm !== null,
+        deliveryEligibility: eligibility,
+      };
     });
 
-    if (userLat !== null && userLng !== null) {
-      productsWithShop = productsWithShop.filter(
-        (p) => p.distanceKm == null || p.distanceKm <= radiusKm
-      );
-      productsWithShop.sort((a, b) => (a.distanceKm || 0) - (b.distanceKm || 0));
-    }
-
-    return NextResponse.json({
-      success: true,
-      total: totalCount,
-      page,
-      limit,
-      products: productsWithShop,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        total: totalCount,
+        page,
+        limit,
+        totalPages: Math.ceil(totalCount / limit),
+        mode,
+        radiusKm,
+        distanceIsEstimate: coords.provided,
+        availableBrands,
+        products: productsWithShop,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err: any) {
     console.error('Products search error:', err);
     return NextResponse.json({ error: 'Failed to fetch products' }, { status: 500 });
