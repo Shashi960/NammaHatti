@@ -53,34 +53,45 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Multipart form data required' }, { status: 400 });
     }
 
-    const purposeRaw = formData.get('purpose')
-      ? String(formData.get('purpose')).trim()
-      : '';
-    if (!purposeRaw) {
+    const hasPurposeField = formData.has('purpose');
+    const purposeRaw = hasPurposeField ? String(formData.get('purpose')).trim() : '';
+    const formStoreId = formData.get('storeId');
+
+    // Legacy Phase 3/4A shop callers supply storeId without an explicit purpose field;
+    // any supplied purpose is strictly validated and TRAVELLER must explicitly pass 'partner_profile'.
+    const resolvedPurposeRaw = hasPurposeField
+      ? purposeRaw
+      : (session.activeRole === 'SHOP' || session.activeRole === 'ADMIN') &&
+          typeof formStoreId === 'string' &&
+          formStoreId.trim()
+        ? 'store_asset'
+        : '';
+
+    if (!resolvedPurposeRaw) {
       return NextResponse.json(
         { error: 'Explicit upload purpose is required (store_asset or partner_profile).' },
         { status: 400 }
       );
     }
 
-    if (DISABLED_PILOT_PURPOSES.has(purposeRaw)) {
+    if (DISABLED_PILOT_PURPOSES.has(resolvedPurposeRaw)) {
       return NextResponse.json(
         {
           error:
-            `Upload category "${purposeRaw}" is disabled under WayBasket pilot policy. Partners may upload a profile photograph only (no document, vehicle/number-plate, or video files).`,
+            `Upload category "${resolvedPurposeRaw}" is disabled under WayBasket pilot policy. Partners may upload a profile photograph only (no document, vehicle/number-plate, or video files).`,
         },
         { status: 400 }
       );
     }
 
-    if (purposeRaw !== 'store_asset' && purposeRaw !== 'partner_profile') {
+    if (resolvedPurposeRaw !== 'store_asset' && resolvedPurposeRaw !== 'partner_profile') {
       return NextResponse.json(
-        { error: `Invalid upload purpose "${purposeRaw}".` },
+        { error: `Invalid upload purpose "${resolvedPurposeRaw}".` },
         { status: 400 }
       );
     }
 
-    const purpose: UploadPurpose = purposeRaw;
+    const purpose: UploadPurpose = resolvedPurposeRaw;
     const allowedForRole = ALLOWED_UPLOAD_PURPOSES_BY_ROLE[session.activeRole] || [];
     if (!allowedForRole.includes(purpose)) {
       return NextResponse.json(
@@ -114,7 +125,6 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const formStoreId = formData.get('storeId');
     const visibilityRaw = formData.get('visibility');
     const visibility: UploadVisibility =
       purpose === 'partner_profile'

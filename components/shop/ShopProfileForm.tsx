@@ -131,6 +131,7 @@ export function ShopProfileForm({
     setUploadingImage(true);
     try {
       const formData = new FormData();
+      formData.append('purpose', 'store_asset');
       formData.append('storeId', initialShop._id);
       formData.append('visibility', visibility);
       formData.append('file', file);

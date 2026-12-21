@@ -113,6 +113,7 @@ export default function BusinessProductsPage() {
     setUploadingImg(true);
     try {
       const fd = new FormData();
+      fd.append('purpose', 'store_asset');
       fd.append('storeId', selectedStoreId);
       fd.append('file', file);
       const res = await fetch('/api/uploads', { method: 'POST', body: fd });
