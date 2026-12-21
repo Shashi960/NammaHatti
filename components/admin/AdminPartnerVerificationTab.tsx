@@ -413,14 +413,18 @@ export function AdminPartnerVerificationTab() {
                           void recordCheck(selected.user._id, selected.profile?.reviewVersion ?? 0, {
                             identityChecked: true,
                             identityCheckMethod: 'VIDEO_CHECK',
+                            identityCheckNote: 'Verified via live unrecorded video call',
                           })
                         }
                         className="rounded-full border border-slate-300 bg-white px-3 py-1 font-bold text-slate-700 hover:bg-slate-100"
                       >
-                        Mark Video Checked
+                        Mark Live Video Checked
                       </button>
                     </div>
                   </div>
+                  <p className="text-[10px] text-slate-500">
+                    Video checks are LIVE calls only — never record audio/video or accept uploaded ID screenshots or vehicle plate photos. Reject/fail any partner portrait containing an ID card or number plate.
+                  </p>
 
                   {/* Manual Contact */}
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-2.5">

@@ -6,6 +6,7 @@ import { AdminActionModel } from '@/models/AdminAction';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { getClientIp } from '@/lib/security';
 import { isMotorizedVehicleType } from '@/lib/partnerVerification';
+import { findDisallowedSensitivePatterns } from '@/schemas/index';
 import { toPartnerLocalityDTO, toPartnerProfileDTO } from '@/lib/dto';
 import { notificationService } from '@/services/NotificationService';
 
@@ -33,10 +34,23 @@ export async function POST(
     const expectedReviewVersion =
       typeof body.expectedReviewVersion === 'number' ? body.expectedReviewVersion : undefined;
 
+    for (const noteField of [body.identityCheckNote, body.contactVerificationNote, body.vehicleCheckNote]) {
+      if (typeof noteField === 'string') {
+        const sensitiveErr = findDisallowedSensitivePatterns(noteField);
+        if (sensitiveErr) {
+          return NextResponse.json(
+            { error: `Admin note rejected under privacy rules: ${sensitiveErr}` },
+            { status: 400 }
+          );
+        }
+      }
+    }
+
     const now = new Date();
     const setFields: Record<string, any> = {};
     const changedFields: string[] = [];
 
+    // NOTE: VIDEO_CHECK is strictly a live call only — nothing is recorded or stored, and no ID screenshots may be saved.
     if (body.identityChecked === true) {
       const method = body.identityCheckMethod;
       if (method !== 'IN_PERSON' && method !== 'VIDEO_CHECK') {

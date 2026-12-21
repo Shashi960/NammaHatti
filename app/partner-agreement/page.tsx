@@ -34,7 +34,8 @@ export default function PartnerAgreementPage() {
           <p>
             Applying for a Delivery Partner account does not grant access to customer orders,
             customer addresses, or route pools until an authorized administrator completes manual
-            identity verification (in person or video check), manual contact verification, age 18+
+            identity verification (in person or via a LIVE video call only — nothing is recorded or
+            stored, and no ID screenshots may be uploaded), manual contact verification, age 18+
             confirmation, residential locality approval (within 5–7 km delivery cap), and vehicle
             eligibility review where legally applicable. Manual review is an operational trust check
             and does not represent government-certified KYC.
@@ -46,8 +47,9 @@ export default function PartnerAgreementPage() {
           <p>
             WayBasket minimizes sensitive personal data during pilot operations. You must not submit
             Aadhaar numbers, PAN numbers, driving licence numbers, vehicle registration numbers,
-            dates of birth, emergency contacts, or scanned identity documents into forms or upload
-            endpoints.
+            dates of birth, emergency contacts, vehicle number-plate photos, video recordings, or
+            scanned identity documents into forms or upload endpoints. Only a clear profile photograph
+            is permitted.
           </p>
         </section>
 

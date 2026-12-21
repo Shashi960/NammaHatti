@@ -7,6 +7,7 @@ import { KYCVerificationModel } from '@/models/KYCVerification';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { checkRateLimit, getClientIp } from '@/lib/security';
 import {
+  findDisallowedSensitivePatterns,
   findForbiddenPartnerFields,
   partnerApplicationSchema,
 } from '@/schemas/index';
@@ -87,6 +88,34 @@ export async function PUT(req: NextRequest) {
       );
     }
 
+    if (Array.isArray((rawBody as any).supportingEvidenceUrls) && (rawBody as any).supportingEvidenceUrls.length > 0) {
+      return NextResponse.json(
+        {
+          error:
+            'Partner supporting evidence, document scans, and vehicle photo uploads are disabled during the pilot; only a face profile photograph is permitted.',
+        },
+        { status: 400 }
+      );
+    }
+
+    const textToInspect = [
+      rawBody.fullName,
+      rawBody.residentialAddress,
+      rawBody.responseNote,
+      ...(Array.isArray(rawBody.preferredTravelAreas) ? rawBody.preferredTravelAreas : []),
+    ];
+    for (const val of textToInspect) {
+      if (typeof val === 'string') {
+        const match = findDisallowedSensitivePatterns(val);
+        if (match) {
+          return NextResponse.json(
+            { error: `Rejected under pilot privacy policy: ${match}` },
+            { status: 400 }
+          );
+        }
+      }
+    }
+
     const parsed = partnerApplicationSchema.safeParse(rawBody);
     if (!parsed.success) {
       return NextResponse.json(
@@ -137,9 +166,7 @@ export async function PUT(req: NextRequest) {
       preferredTravelAreas: Array.isArray(data.preferredTravelAreas)
         ? data.preferredTravelAreas.map((s) => s.trim()).filter(Boolean)
         : [],
-      supportingEvidenceUrls: Array.isArray(data.supportingEvidenceUrls)
-        ? data.supportingEvidenceUrls.slice(0, 6)
-        : existingProfile?.supportingEvidenceUrls || [],
+      supportingEvidenceUrls: [],
       age18PlusDeclared: Boolean(data.age18PlusDeclared),
     };
 

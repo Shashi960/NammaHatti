@@ -48,7 +48,6 @@ export default function PartnerVerificationPage() {
   const [maxPackageCapacity, setMaxPackageCapacity] = useState(5);
   const [maxWeightKg, setMaxWeightKg] = useState(15);
   const [preferredAreasInput, setPreferredAreasInput] = useState('');
-  const [supportingEvidenceUrls, setSupportingEvidenceUrls] = useState<string[]>([]);
   const [age18PlusDeclared, setAge18PlusDeclared] = useState(false);
 
   // Locality Centroid Fields (1-7 km cap)
@@ -71,7 +70,6 @@ export default function PartnerVerificationPage() {
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [responseNote, setResponseNote] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
-  const [uploadingEvidence, setUploadingEvidence] = useState(false);
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -96,9 +94,6 @@ export default function PartnerVerificationPage() {
         setMaxWeightKg(p.maxWeightKg ?? 15);
         setPreferredAreasInput(
           Array.isArray(p.preferredTravelAreas) ? p.preferredTravelAreas.join(', ') : ''
-        );
-        setSupportingEvidenceUrls(
-          Array.isArray(p.supportingEvidenceUrls) ? p.supportingEvidenceUrls : []
         );
         setAge18PlusDeclared(Boolean(p.age18PlusDeclared));
       }
@@ -133,37 +128,28 @@ export default function PartnerVerificationPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
-  const handleUpload = async (
-    e: React.ChangeEvent<HTMLInputElement>,
-    purpose: 'partner_profile' | 'partner_evidence'
-  ) => {
+  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setFeedback(null);
-    if (purpose === 'partner_profile') setUploadingPhoto(true);
-    else setUploadingEvidence(true);
+    setUploadingPhoto(true);
 
     try {
       const fd = new FormData();
-      fd.append('purpose', purpose);
-      fd.append('visibility', purpose === 'partner_evidence' ? 'private' : 'public');
+      fd.append('purpose', 'partner_profile');
+      fd.append('visibility', 'public');
       fd.append('file', file);
       const res = await fetch('/api/uploads', { method: 'POST', body: fd });
       const data = await res.json();
       if (!res.ok) {
         setFeedback({ type: 'err', text: data.error || 'Upload failed' });
       } else if (data.url) {
-        if (purpose === 'partner_profile') {
-          setProfilePhotoUrl(data.url);
-        } else {
-          setSupportingEvidenceUrls((prev) => [...prev, data.url].slice(0, 6));
-        }
+        setProfilePhotoUrl(data.url);
       }
     } catch {
       setFeedback({ type: 'err', text: 'Network error uploading image' });
     } finally {
-      if (purpose === 'partner_profile') setUploadingPhoto(false);
-      else setUploadingEvidence(false);
+      setUploadingPhoto(false);
       e.target.value = '';
     }
   };
@@ -183,7 +169,6 @@ export default function PartnerVerificationPage() {
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean),
-    supportingEvidenceUrls,
     age18PlusDeclared,
     ...(locality?.verificationStatus !== 'ADMIN_APPROVED' && (localityName || city)
       ? {
@@ -289,7 +274,6 @@ export default function PartnerVerificationPage() {
           longitude: selectedLoc.longitude,
           radiusKm: Math.min(Math.max(Number(radiusKm) || 5, 1), 7),
           reason: changeReason.trim() || 'Requested residential locality change',
-          supportingEvidenceUrls,
         }),
       });
       const data = await res.json();
@@ -365,7 +349,7 @@ export default function PartnerVerificationPage() {
               Delivery operations become available only after administrator approval.
             </p>
             <p className="leading-relaxed">
-              During pilot onboarding, WayBasket administrators verify identity manually (in-person or live video check) and call/visit to verify mobile contact. Manual review is an operational trust check and not government-certified KYC.
+              During pilot onboarding, WayBasket administrators verify identity manually (in-person or via a <strong>LIVE video call only</strong> — nothing is recorded or stored, and no ID screenshots may be uploaded) and call or visit to verify mobile contact. Manual review is an operational trust check and not government-certified KYC.
             </p>
             {profile?.additionalInfoRequest && (
               <p className="rounded bg-white border border-amber-300 p-2 font-semibold mt-1">
@@ -401,7 +385,7 @@ export default function PartnerVerificationPage() {
         <div>
           <p className="font-bold text-slate-900">Pilot Data Minimization Rule</p>
           <p>
-            Do NOT enter Aadhaar numbers, PAN numbers, driving licence numbers, vehicle registration numbers, dates of birth, or emergency contacts. Do NOT upload scanned government identity cards.
+            Do NOT enter Aadhaar numbers, PAN numbers, driving licence numbers, vehicle registration numbers, dates of birth, or emergency contacts. Only a face profile photograph is accepted — never upload ID cards, vehicle/number-plate photos, or video recordings.
           </p>
         </div>
       </div>
@@ -467,11 +451,11 @@ export default function PartnerVerificationPage() {
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
-                onChange={(e) => void handleUpload(e, 'partner_profile')}
+                onChange={(e) => void handleUpload(e)}
                 className="hidden"
               />
             </label>
-            <p className="text-[11px] text-slate-500">Clear face portrait only — never an identity card scan.</p>
+            <p className="text-[11px] text-slate-500">Clear face portrait only — never an identity card or vehicle number-plate photo.</p>
           </div>
         </div>
 
@@ -602,31 +586,11 @@ export default function PartnerVerificationPage() {
           </div>
         )}
 
-        {/* Non-ID Private Supporting Evidence */}
-        <div className="space-y-2 border-t border-slate-100 pt-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="font-bold text-slate-900">Non-Identity Supporting Evidence (Optional, Private ACL)</p>
-              <p className="text-[11px] text-slate-500">
-                Upload non-ID address utility bill or vehicle carrying photo only. Aadhaar, PAN, passport, or DL images are strictly blocked.
-              </p>
-            </div>
-            <label className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer">
-              <Upload className="h-3.5 w-3.5" />
-              <span>{uploadingEvidence ? 'Uploading...' : 'Attach Private Evidence'}</span>
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                onChange={(e) => void handleUpload(e, 'partner_evidence')}
-                className="hidden"
-              />
-            </label>
-          </div>
-          {supportingEvidenceUrls.length > 0 && (
-            <p className="text-[11px] text-emerald-700 font-semibold">
-              {supportingEvidenceUrls.length} private file(s) attached (accessible only by you and administrators).
-            </p>
-          )}
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-[11px] text-slate-600">
+          <p className="font-bold text-slate-800">No Document or Vehicle Photo Uploads Required</p>
+          <p>
+            Under WayBasket pilot privacy rules, only your profile photograph above may be uploaded. Residence, identity, and any applicable vehicle eligibility are reviewed directly in person or via a LIVE unrecorded call.
+          </p>
         </div>
 
         <label className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 font-semibold text-slate-800 cursor-pointer">

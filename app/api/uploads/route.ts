@@ -14,7 +14,20 @@ import {
 } from '@/lib/uploads';
 
 const BANNED_ID_DOCUMENT_PATTERN =
-  /(aadhaar|aadhar|pan_?card|passport|voter_?id|driving_?licen[cs]e|dl_?(front|back|scan)|rc_?book|id_?card|gov_?id|identity_?doc)/i;
+  /(aadhaar|aadhar|pan_?card|passport|voter_?id|driving_?licen[cs]e|dl_?(front|back|scan|screenshot)|rc_?(book|card)|id_?card|gov_?id|identity_?doc|number_?plate|licen[cs]e_?plate|vehicle_?photo|vehicle_?rc|id_?screenshot|video_?call|video_?record)/i;
+
+const DISABLED_PILOT_PURPOSES = new Set([
+  'partner_evidence',
+  'vehicle_photo',
+  'id_document',
+  'video_recording',
+]);
+
+const ALLOWED_UPLOAD_PURPOSES_BY_ROLE: Record<string, readonly UploadPurpose[]> = {
+  SHOP: ['store_asset'],
+  TRAVELLER: ['partner_profile'],
+  ADMIN: ['store_asset', 'partner_profile'],
+};
 
 export async function POST(req: NextRequest) {
   try {
@@ -40,24 +53,49 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Multipart form data required' }, { status: 400 });
     }
 
-    const purposeRaw = String(formData.get('purpose') || 'store_asset');
-    const purpose: UploadPurpose =
-      purposeRaw === 'partner_profile' || purposeRaw === 'partner_evidence'
-        ? purposeRaw
-        : 'store_asset';
+    const purposeRaw = formData.get('purpose')
+      ? String(formData.get('purpose')).trim()
+      : '';
+    if (!purposeRaw) {
+      return NextResponse.json(
+        { error: 'Explicit upload purpose is required (store_asset or partner_profile).' },
+        { status: 400 }
+      );
+    }
+
+    if (DISABLED_PILOT_PURPOSES.has(purposeRaw)) {
+      return NextResponse.json(
+        {
+          error:
+            `Upload category "${purposeRaw}" is disabled under WayBasket pilot policy. Partners may upload a profile photograph only (no document, vehicle/number-plate, or video files).`,
+        },
+        { status: 400 }
+      );
+    }
+
+    if (purposeRaw !== 'store_asset' && purposeRaw !== 'partner_profile') {
+      return NextResponse.json(
+        { error: `Invalid upload purpose "${purposeRaw}".` },
+        { status: 400 }
+      );
+    }
+
+    const purpose: UploadPurpose = purposeRaw;
+    const allowedForRole = ALLOWED_UPLOAD_PURPOSES_BY_ROLE[session.activeRole] || [];
+    if (!allowedForRole.includes(purpose)) {
+      return NextResponse.json(
+        {
+          error: `Forbidden: Active role ${session.activeRole} is not permitted to upload purpose "${purpose}".`,
+        },
+        { status: 403 }
+      );
+    }
 
     const ip = getClientIp(req);
-    if (purpose === 'partner_profile' || purpose === 'partner_evidence') {
-      if (session.activeRole !== 'TRAVELLER' && session.activeRole !== 'ADMIN') {
-        return NextResponse.json(
-          { error: 'Forbidden: Partner role required for partner uploads' },
-          { status: 403 }
-        );
-      }
-      const limit = purpose === 'partner_profile' ? 10 : 12;
+    if (purpose === 'partner_profile') {
       const partnerRate = checkRateLimit(
         `uploads:${purpose}:${session.userId}:${ip}`,
-        limit,
+        10,
         15 * 60 * 1000
       );
       if (!partnerRate.allowed) {
@@ -67,12 +105,6 @@ export async function POST(req: NextRequest) {
         );
       }
     } else {
-      if (session.activeRole !== 'SHOP' && session.activeRole !== 'ADMIN') {
-        return NextResponse.json(
-          { error: 'Forbidden: Business role required for store uploads' },
-          { status: 403 }
-        );
-      }
       const rate = checkRateLimit(`uploads:store:${session.userId}:${ip}`, 40, 10 * 60 * 1000);
       if (!rate.allowed) {
         return NextResponse.json(
@@ -85,8 +117,8 @@ export async function POST(req: NextRequest) {
     const formStoreId = formData.get('storeId');
     const visibilityRaw = formData.get('visibility');
     const visibility: UploadVisibility =
-      purpose === 'partner_evidence'
-        ? 'private'
+      purpose === 'partner_profile'
+        ? 'public'
         : visibilityRaw === 'private'
         ? 'private'
         : 'public';
@@ -125,14 +157,14 @@ export async function POST(req: NextRequest) {
     }
 
     if (
-      (purpose === 'partner_evidence' || purpose === 'partner_profile') &&
+      purpose === 'partner_profile' &&
       (BANNED_ID_DOCUMENT_PATTERN.test(fileObj.name || '') ||
         BANNED_ID_DOCUMENT_PATTERN.test(documentKind))
     ) {
       return NextResponse.json(
         {
           error:
-            'Identity document scans (Aadhaar, PAN, driving licence, vehicle RC, or passport images) cannot be uploaded under pilot privacy rules. Identity is verified manually in person or via live check.',
+            'Identity document scans, vehicle/number-plate photos, and video recordings cannot be uploaded under pilot privacy rules. Upload a clear face portrait only.',
         },
         { status: 400 }
       );

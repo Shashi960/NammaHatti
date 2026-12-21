@@ -47,6 +47,15 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json().catch(() => null);
+    if (Array.isArray(body?.supportingEvidenceUrls) && body.supportingEvidenceUrls.length > 0) {
+      return NextResponse.json(
+        {
+          error:
+            'Partner document and vehicle photo uploads are disabled during the pilot; only a profile photograph is permitted.',
+        },
+        { status: 400 }
+      );
+    }
     const parsed = localityChangeRequestSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(

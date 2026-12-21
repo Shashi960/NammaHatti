@@ -120,8 +120,26 @@ export const FORBIDDEN_PARTNER_SENSITIVE_KEYS = [
   'aadhaarImageUrl',
   'panImage',
   'dlImage',
+  'vehiclePhoto',
+  'vehiclePhotoUrl',
+  'numberPlate',
+  'licencePlate',
+  'licensePlate',
+  'idScreenshot',
   'videoRecordingUrl',
+  'videoCheckRecording',
 ] as const;
+
+export function findDisallowedSensitivePatterns(text: string | undefined | null): string | null {
+  if (!text || typeof text !== 'string') return null;
+  if (/\b\d{4}[\s-]?\d{4}[\s-]?\d{4}\b/.test(text)) {
+    return '12-digit identity number pattern (e.g. Aadhaar) is not permitted';
+  }
+  if (/\b[A-Z]{5}\d{4}[A-Z]\b/i.test(text)) {
+    return 'PAN format identifier is not permitted';
+  }
+  return null;
+}
 
 export function findForbiddenPartnerFields(payload: Record<string, unknown> | null | undefined): string[] {
   if (!payload || typeof payload !== 'object') return [];
