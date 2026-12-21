@@ -201,20 +201,33 @@ async function run() {
       return s;
     };
 
-    const [nearShop1, nearShop2, farShop, pendingShop, rejectedShop, suspendedShop, draftShop] =
-      await Promise.all([
-        makeShop(`NearMart One ${tag}`, 'VERIFIED', 14.11, 75.5, {
-          rating: 4.9,
-          reviewCount: 5,
-          pendingName: `HIDDEN_STAGED_NAME_${tag}`,
-        }),
-        makeShop(`NearMart Two ${tag}`, 'VERIFIED', 14.14, 75.5, { rating: null, reviewCount: 0 }),
-        makeShop(`DistantHub Three ${tag}`, 'VERIFIED', 14.44, 75.5, { rating: 4.2, reviewCount: 2 }),
-        makeShop(`PendingHidden ${tag}`, 'PENDING_VERIFICATION', 14.105, 75.5),
-        makeShop(`RejectedHidden ${tag}`, 'REJECTED', 14.105, 75.5),
-        makeShop(`SuspendedHidden ${tag}`, 'SUSPENDED', 14.105, 75.5),
-        makeShop(`DraftHidden ${tag}`, 'DRAFT', 14.105, 75.5),
-      ]);
+    const [
+      nearShop1,
+      nearShop2,
+      farShop,
+      pendingShop,
+      underReviewShop,
+      infoReqShop,
+      rejectedShop,
+      suspendedShop,
+      draftShop,
+      minOrderShop,
+    ] = await Promise.all([
+      makeShop(`NearMart One ${tag}`, 'VERIFIED', 14.11, 75.5, {
+        rating: 4.9,
+        reviewCount: 5,
+        pendingName: `HIDDEN_STAGED_NAME_${tag}`,
+      }),
+      makeShop(`NearMart Two ${tag}`, 'VERIFIED', 14.14, 75.5, { rating: null, reviewCount: 0 }),
+      makeShop(`DistantHub Three ${tag}`, 'VERIFIED', 14.44, 75.5, { rating: 4.2, reviewCount: 2 }),
+      makeShop(`PendingHidden ${tag}`, 'PENDING_VERIFICATION', 14.105, 75.5),
+      makeShop(`UnderReviewHidden ${tag}`, 'UNDER_REVIEW', 14.105, 75.5),
+      makeShop(`InfoReqHidden ${tag}`, 'ADDITIONAL_INFORMATION_REQUIRED', 14.105, 75.5),
+      makeShop(`RejectedHidden ${tag}`, 'REJECTED', 14.105, 75.5),
+      makeShop(`SuspendedHidden ${tag}`, 'SUSPENDED', 14.105, 75.5),
+      makeShop(`DraftHidden ${tag}`, 'DRAFT', 14.105, 75.5),
+      makeShop(`MinOrderShop ${tag}`, 'VERIFIED', 14.11, 75.5, { minOrder: 500 }),
+    ]);
 
     const makeProd = async (shop: any, data: Record<string, any>) => {
       const p: any = await ProductModel.create({
@@ -248,9 +261,12 @@ async function run() {
       pNear2Arch,
       pFarRice,
       pPendingProd,
+      pUnderReviewProd,
+      pInfoReqProd,
       pRejectedProd,
       pSuspendedProd,
       pDraftProd,
+      pMinOrderItem,
     ] = await Promise.all([
       makeProd(nearShop1, {
         name: `P5_${tag} Heritage Sona Rice`,
@@ -305,21 +321,36 @@ async function run() {
         stock: 4,
       }),
       makeProd(pendingShop, { name: `P5_${tag} Pending Rice`, price: 70, stock: 5 }),
+      makeProd(underReviewShop, { name: `P5_${tag} UnderReview Rice`, price: 70, stock: 5 }),
+      makeProd(infoReqShop, { name: `P5_${tag} InfoReq Rice`, price: 70, stock: 5 }),
       makeProd(rejectedShop, { name: `P5_${tag} Rejected Rice`, price: 70, stock: 5 }),
       makeProd(suspendedShop, { name: `P5_${tag} Suspended Rice`, price: 70, stock: 5 }),
       makeProd(draftShop, { name: `P5_${tag} Draft Rice`, price: 70, stock: 5 }),
+      makeProd(minOrderShop, { name: `P5_${tag} Small Item`, price: 120, stock: 5 }),
     ]);
 
     console.log('\n[1] Visibility, Archived Exclusion & Direct URL Security:');
     const allSearch = await httpReq(`/api/products?mode=all&search=${encodeURIComponent(`P5_${tag}`)}&limit=50`);
     const idsInAll = new Set((allSearch.data?.products || []).map((x: any) => x._id));
     const namesInAll = (allSearch.data?.products || []).map((x: any) => x.shopName).join('|');
-    const [directPending, directRej, directSusp, directDraft, directArch] = await Promise.all([
+    const [
+      directPending,
+      directUnderRev,
+      directInfoReq,
+      directRej,
+      directSusp,
+      directDraft,
+      directArch,
+      shopFilterSusp,
+    ] = await Promise.all([
       httpReq(`/api/products/${pPendingProd._id}`),
+      httpReq(`/api/products/${pUnderReviewProd._id}`),
+      httpReq(`/api/products/${pInfoReqProd._id}`),
       httpReq(`/api/products/${pRejectedProd._id}`),
       httpReq(`/api/products/${pSuspendedProd._id}`),
       httpReq(`/api/products/${pDraftProd._id}`),
       httpReq(`/api/products/${pNear2Arch._id}`),
+      httpReq(`/api/products?shopId=${suspendedShop._id}`),
     ]);
     assert(
       allSearch.status === 200 &&
@@ -327,18 +358,23 @@ async function run() {
         idsInAll.has(pNear2Rice._id.toString()) &&
         idsInAll.has(pFarRice._id.toString()) &&
         !idsInAll.has(pPendingProd._id.toString()) &&
+        !idsInAll.has(pUnderReviewProd._id.toString()) &&
+        !idsInAll.has(pInfoReqProd._id.toString()) &&
         !idsInAll.has(pRejectedProd._id.toString()) &&
         !idsInAll.has(pSuspendedProd._id.toString()) &&
         !idsInAll.has(pDraftProd._id.toString()) &&
         !idsInAll.has(pNear2Arch._id.toString()) &&
         !namesInAll.includes(`HIDDEN_STAGED_NAME_${tag}`) &&
         directPending.status === 404 &&
+        directUnderRev.status === 404 &&
+        directInfoReq.status === 404 &&
         directRej.status === 404 &&
         directSusp.status === 404 &&
         directDraft.status === 404 &&
-        directArch.status === 404,
+        directArch.status === 404 &&
+        shopFilterSusp.data?.total === 0,
       'Verified multi-store search returns active items only, excludes non-verified/archived/staged names, and blocks direct URL bypass',
-      `status=${allSearch.status} count=${idsInAll.size} dirs=${[directPending.status, directRej.status, directSusp.status, directDraft.status, directArch.status].join('/')}`
+      `status=${allSearch.status} count=${idsInAll.size} dirs=${[directPending.status, directUnderRev.status, directInfoReq.status, directRej.status, directSusp.status, directDraft.status, directArch.status].join('/')}`
     );
 
     console.log('\n[2] Geospatial $geoNear Filtering BEFORE Pagination & Mode Separation:');
@@ -359,7 +395,7 @@ async function run() {
 
     assert(
       nearbyPage1.status === 200 &&
-        nearbyPage1.data?.total === 4 && // near1Rice, near1Oil, near2Rice, near2Out (farRice excluded!)
+        nearbyPage1.data?.total === 5 && // near1Rice, near1Oil, near2Rice, near2Out, minOrderItem (farRice excluded!)
         p1Ids.length === 2 &&
         p2Ids.length === 2 &&
         !overlap &&
@@ -367,7 +403,7 @@ async function run() {
         !p2Ids.includes(pFarRice._id.toString()) &&
         nearbyPage1.data?.distanceIsEstimate === true &&
         nearbyPage1.data?.products?.[0]?.shopId === nearShop1._id.toString() &&
-        allModePage1.data?.total === 5 &&
+        allModePage1.data?.total === 6 &&
         (allModePage1.data?.products || []).some((p: any) => p._id === pFarRice._id.toString()),
       'Geospatial $geoNear filters before pagination, returns exact filtered totals, separates nearby vs all-products, and labels straight-line estimates',
       `np1Tot=${nearbyPage1.data?.total} p1=${p1Ids.length} p2=${p2Ids.length} est=${nearbyPage1.data?.distanceIsEstimate} allTot=${allModePage1.data?.total}`
@@ -407,10 +443,10 @@ async function run() {
         partialCoords.status === 400 &&
         noCoords.status === 200 &&
         !noCoordsHasDist &&
-        priceFilter.data?.total === 2 && // pNear1Rice (effective 95) & pFarRice (effective 130)
+        priceFilter.data?.total === 3 && // pNear1Rice (95), pMinOrderItem (120) & pFarRice (130)
         brandDiscountFilter.data?.total === 1 &&
         brandDiscountFilter.data?.products?.[0]?._id === pNear1Rice._id.toString() &&
-        catStockFilter.data?.total === 3 && // near1Rice, near1Oil, near2Rice (excludes near2Out & farRice in bakery)
+        catStockFilter.data?.total === 4 && // near1Rice, near1Oil, near2Rice, minOrderItem (excludes near2Out & farRice in bakery)
         ascPrices[0] <= ascPrices[ascPrices.length - 1] &&
         descPrices[0] >= descPrices[descPrices.length - 1] &&
         sortRating.data?.products?.[0]?.shopId === nearShop1._id.toString() &&
@@ -422,10 +458,11 @@ async function run() {
     );
 
     console.log('\n[4] Product Detail Honesty, Similar Verified Items & Shop $geoNear:');
-    const [detNoLoc, detOutOfStock, detNear, shopsNearby] = await Promise.all([
+    const [detNoLoc, detOutOfStock, detNear, detFar, shopsNearby] = await Promise.all([
       httpReq(`/api/products/${pNear1Rice._id}`),
       httpReq(`/api/products/${pNear2Out._id}?lat=${refLat}&lng=${refLng}`),
       httpReq(`/api/products/${pNear1Rice._id}?lat=${refLat}&lng=${refLng}`),
+      httpReq(`/api/products/${pFarRice._id}?lat=${refLat}&lng=${refLng}`),
       httpReq(`/api/shops?lat=${refLat}&lng=${refLng}&radius=10&search=${encodeURIComponent(tag)}`),
     ]);
     assert(
@@ -434,16 +471,19 @@ async function run() {
         detNoLoc.data?.deliveryEligibility?.promisedEta == null &&
         detOutOfStock.data?.deliveryEligibility?.code === 'OUT_OF_STOCK' &&
         detNear.data?.deliveryEligibility?.code === 'REQUIRES_ROUTE_CONFIRMATION' &&
+        detFar.data?.deliveryEligibility?.code === 'REQUIRES_ROUTE_CONFIRMATION' &&
+        String(detFar.data?.deliveryEligibility?.label || '').includes('distant store') &&
+        detFar.data?.deliveryEligibility?.promisedEta == null &&
         Array.isArray(detNear.data?.similarProducts) &&
         shopsNearby.status === 200 &&
-        shopsNearby.data?.count === 2 &&
+        shopsNearby.data?.count === 3 &&
         !(shopsNearby.data?.shops || []).some((s: any) => s.verificationStatus !== 'VERIFIED'),
       'Product detail exposes honest delivery eligibility, zero fabricated ratings/ETAs, similar verified items, and $geoNear verified shops',
-      `noLoc=${detNoLoc.data?.deliveryEligibility?.code} oos=${detOutOfStock.data?.deliveryEligibility?.code} near=${detNear.data?.deliveryEligibility?.code} shops=${shopsNearby.data?.count}`
+      `noLoc=${detNoLoc.data?.deliveryEligibility?.code} oos=${detOutOfStock.data?.deliveryEligibility?.code} near=${detNear.data?.deliveryEligibility?.code} far=${detFar.data?.deliveryEligibility?.code} shops=${shopsNearby.data?.count}`
     );
 
     console.log('\n[5] Multi-Store Checkout Integrity & Concurrent Stock Lock:');
-    const [tamperPrice, buyOos, buySuspended, raceResults] = await Promise.all([
+    const [tamperPrice, buyOos, buySuspended, buyBelowMin, tamperFeeRes, raceResults] = await Promise.all([
       httpReq('/api/checkout', {
         method: 'POST',
         cookie: custCookie,
@@ -474,6 +514,28 @@ async function run() {
           items: [{ productId: pSuspendedProd._id.toString(), quantity: 1 }],
         },
       }),
+      httpReq('/api/checkout', {
+        method: 'POST',
+        cookie: custCookie,
+        body: {
+          deliveryLocation: nearShop1.location,
+          deliveryType: 'STANDARD',
+          paymentMethod: 'COD',
+          items: [{ productId: pMinOrderItem._id.toString(), quantity: 1 }],
+        },
+      }),
+      httpReq('/api/checkout', {
+        method: 'POST',
+        cookie: custCookie,
+        body: {
+          deliveryLocation: nearShop1.location,
+          deliveryType: 'STANDARD',
+          paymentMethod: 'COD',
+          deliveryFee: 0,
+          travellerEarnings: 99999,
+          items: [{ productId: pNear1Oil._id.toString(), quantity: 1 }],
+        },
+      }),
       // pFarRice has stock=4; run 5 concurrent qty=2 requests -> max 2 succeed, 3 fail, stock=0!
       Promise.all(
         [1, 2, 3, 4, 5].map(() =>
@@ -494,15 +556,20 @@ async function run() {
     for (const r of okRaces) {
       for (const o of r.data?.orders || []) createdOrderIds.push(o._id);
     }
+    for (const o of tamperFeeRes.data?.orders || []) createdOrderIds.push(o._id);
     const farAfter: any = await ProductModel.findById(pFarRice._id).lean();
     assert(
       tamperPrice.status === 400 &&
         buyOos.status === 400 &&
         buySuspended.status === 400 &&
+        buyBelowMin.status === 400 &&
+        tamperFeeRes.status === 200 &&
+        (tamperFeeRes.data?.orders?.[0]?.deliveryFee || 0) >= 35 &&
+        (tamperFeeRes.data?.orders?.[0]?.travellerEarnings || 0) < 9999 &&
         okRaces.length === 2 &&
         farAfter?.stock === 0,
-      'Checkout blocks price manipulation/OOS/suspended stores and prevents overselling under concurrency',
-      `tamper=${tamperPrice.status} oos=${buyOos.status} susp=${buySuspended.status} okRaces=${okRaces.length} stock=${farAfter?.stock}`
+      'Checkout blocks price manipulation/OOS/suspended/minOrderAmount stores, overrides client fee tampering, and prevents overselling under concurrency',
+      `tamper=${tamperPrice.status} oos=${buyOos.status} susp=${buySuspended.status} min=${buyBelowMin.status} fee=${tamperFeeRes.data?.orders?.[0]?.deliveryFee} okRaces=${okRaces.length} stock=${farAfter?.stock}`
     );
 
     console.log('\n[6] Migration 005 Dry-Run Safety, Null-Coord Reporting & Idempotency:');
