@@ -184,9 +184,15 @@ async function runMigration() {
     for (const msg of legacyMockFlags) {
       console.log(msg);
     }
-    console.log(
-      `PARTNERS_SCANNED=${allPartnerIds.length} LEGACY_MOCK_COUNT=${legacyMockFlags.length} MODIFIED_PROFILES=${modifiedProfiles} MODIFIED_KYC=${modifiedKyc} MODIFIED_LOCALITIES=${modifiedLocalities}`
-    );
+    if (!apply) {
+      console.log(
+        `PARTNERS_SCANNED=${allPartnerIds.length} LEGACY_MOCK_COUNT=${legacyMockFlags.length} PROPOSED_PROFILES=${modifiedProfiles} PROPOSED_KYC=${modifiedKyc} PROPOSED_LOCALITIES=${modifiedLocalities} ACTUAL_WRITES=0`
+      );
+    } else {
+      console.log(
+        `PARTNERS_SCANNED=${allPartnerIds.length} LEGACY_MOCK_COUNT=${legacyMockFlags.length} APPLIED_PROFILES=${modifiedProfiles} APPLIED_KYC=${modifiedKyc} APPLIED_LOCALITIES=${modifiedLocalities} MODIFIED_PROFILES=${modifiedProfiles} MODIFIED_KYC=${modifiedKyc} MODIFIED_LOCALITIES=${modifiedLocalities}`
+      );
+    }
   } finally {
     await mongoose.disconnect();
   }
