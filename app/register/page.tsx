@@ -18,6 +18,7 @@ function RegisterForm() {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
+  const [consentAccepted, setConsentAccepted] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -25,6 +26,10 @@ function RegisterForm() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!consentAccepted) {
+      setError('Please accept the Draft Terms and Privacy Policy to register.');
+      return;
+    }
     setError('');
     setLoading(true);
 
@@ -32,7 +37,7 @@ function RegisterForm() {
       const res = await fetch('/api/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, phone, password, role }),
+        body: JSON.stringify({ name, email, phone, password, role, consentAccepted }),
       });
 
       const data = await res.json();
@@ -173,6 +178,27 @@ function RegisterForm() {
               />
             </div>
           </div>
+
+          <label className="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer pt-1">
+            <input
+              type="checkbox"
+              required
+              checked={consentAccepted}
+              onChange={(e) => setConsentAccepted(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600"
+            />
+            <span>
+              I agree to the{' '}
+              <Link href="/terms" target="_blank" className="font-semibold text-brand-600 underline">
+                Draft Terms of Service
+              </Link>{' '}
+              and{' '}
+              <Link href="/privacy" target="_blank" className="font-semibold text-brand-600 underline">
+                Draft Privacy Policy
+              </Link>{' '}
+              (subject to legal review before public launch).
+            </span>
+          </label>
 
           <button
             type="submit"

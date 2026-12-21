@@ -71,14 +71,24 @@ export default function AdminDashboardPage() {
     }
   }, [user]);
 
-  const handleVerifyShop = async (shopId: string, status: 'VERIFIED' | 'REJECTED' | 'SUSPENDED') => {
+  const handleVerifyShop = async (shop: any, status: 'VERIFIED' | 'REJECTED' | 'SUSPENDED') => {
     setActionError('');
     setActionSuccess('');
     try {
+      const reason =
+        status === 'REJECTED' || status === 'SUSPENDED'
+          ? `Admin marked ${status.toLowerCase()} from dashboard`
+          : undefined;
       const res = await fetch('/api/admin/verify-shop', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ shopId, status, note: `Admin updated on ${new Date().toISOString()}` }),
+        body: JSON.stringify({
+          shopId: shop._id,
+          status,
+          reason,
+          expectedReviewVersion: shop.reviewVersion,
+          note: reason || `Admin updated on ${new Date().toISOString()}`,
+        }),
       });
       const data = await res.json();
       if (res.ok) {
@@ -360,8 +370,43 @@ export default function AdminDashboardPage() {
             </div>
 
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-              <span className="text-[11px] font-medium text-slate-400">Verified Shops</span>
-              <p className="text-xl font-black text-slate-900 mt-1">{stats?.verifiedShops || 0}</p>
+              <span className="text-[11px] font-medium text-slate-400">Verified Stores</span>
+              <p className="text-xl font-black text-emerald-700 mt-1">{stats?.verifiedShops || 0}</p>
+              <span className="text-[10px] text-slate-400">of {stats?.totalShops || 0} total stores</span>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <span className="text-[11px] font-medium text-slate-400">Shop Owners</span>
+              <p className="text-xl font-black text-slate-900 mt-1">{stats?.totalShopOwners || 0}</p>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <span className="text-[11px] font-medium text-slate-400">Pending Shop Apps</span>
+              <p className="text-xl font-black text-amber-700 mt-1">
+                {(stats?.pendingShops || 0) + (stats?.underReviewShops || 0) + (stats?.additionalInfoShops || 0)}
+              </p>
+              <span className="text-[10px] text-slate-400">
+                Draft: {stats?.draftShops || 0} · Info req: {stats?.additionalInfoShops || 0}
+              </span>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <span className="text-[11px] font-medium text-slate-400">Staged Shop Edits</span>
+              <p className="text-xl font-black text-amber-700 mt-1">{stats?.pendingShopChanges || 0}</p>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <span className="text-[11px] font-medium text-slate-400">Rejected / Suspended</span>
+              <p className="text-xl font-black text-rose-700 mt-1">
+                {(stats?.rejectedShops || 0)} / {(stats?.suspendedShops || 0)}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <span className="text-[11px] font-medium text-slate-400">Reports / Flagged Orders</span>
+              <p className="text-xl font-black text-rose-700 mt-1">
+                {stats?.pendingReports || 0} / {stats?.flaggedOrders || 0}
+              </p>
             </div>
           </div>
 
@@ -392,7 +437,15 @@ export default function AdminDashboardPage() {
               <h3 className="font-bold text-sm text-slate-900">Merchant Business Verifications</h3>
               <p className="text-xs text-slate-500">Review shop authenticity and physical location before enabling orders</p>
             </div>
-            <span className="text-xs font-semibold text-slate-700">{shops.length} Total</span>
+            <div className="flex items-center gap-3">
+              <Link
+                href="/admin/verification"
+                className="rounded-full bg-[#0f766e] px-3 py-1 text-[11px] font-bold text-white hover:bg-teal-800"
+              >
+                Open Verification Workspace
+              </Link>
+              <span className="text-xs font-semibold text-slate-700">{shops.length} Total</span>
+            </div>
           </div>
 
           <div className="divide-y divide-slate-100">
@@ -429,19 +482,19 @@ export default function AdminDashboardPage() {
                   >
                     Edit Details
                   </Link>
-                  {s.verificationStatus !== 'VERIFIED' && (
+                  {['PENDING_VERIFICATION', 'UNDER_REVIEW', 'SUSPENDED'].includes(s.verificationStatus) && (
                     <button
                       type="button"
-                      onClick={() => handleVerifyShop(s._id, 'VERIFIED')}
+                      onClick={() => handleVerifyShop(s, 'VERIFIED')}
                       className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 transition-colors"
                     >
                       ✓ Approve Shop
                     </button>
                   )}
-                  {s.verificationStatus !== 'REJECTED' && (
+                  {s.verificationStatus !== 'REJECTED' && ['PENDING_VERIFICATION', 'UNDER_REVIEW', 'ADDITIONAL_INFORMATION_REQUIRED'].includes(s.verificationStatus) && (
                     <button
                       type="button"
-                      onClick={() => handleVerifyShop(s._id, 'REJECTED')}
+                      onClick={() => handleVerifyShop(s, 'REJECTED')}
                       className="rounded-lg border border-rose-300 bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition-colors"
                     >
                       Reject

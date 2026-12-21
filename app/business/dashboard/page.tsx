@@ -8,6 +8,7 @@ import { Order, OrderStatus } from '@/types/order';
 import { Shop } from '@/types/shop';
 import { Badge } from '@/components/ui/Badge';
 import { formatRupeesFromPaise } from '@/lib/money';
+import { getShopSubmissionChecklist, OWNER_SUBMITTABLE_FROM } from '@/lib/shopVerification';
 import {
   Store,
   Package,
@@ -20,6 +21,8 @@ import {
   Clock,
   CheckCircle2,
   ShieldAlert,
+  Check,
+  Send,
 } from 'lucide-react';
 
 interface StoreDashboardStats {
@@ -45,7 +48,7 @@ interface AllStoresSummary {
 
 export default function BusinessDashboardPage() {
   const { user } = useAuth();
-  const { selectedStoreId } = useBusinessStore();
+  const { selectedStoreId, refreshStores } = useBusinessStore();
   const [shop, setShop] = useState<Shop | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [stats, setStats] = useState<StoreDashboardStats>({
@@ -62,6 +65,11 @@ export default function BusinessDashboardPage() {
   const [allSummary, setAllSummary] = useState<AllStoresSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+
+  const [submitConsent, setSubmitConsent] = useState(false);
+  const [responseNote, setResponseNote] = useState('');
+  const [submittingVerification, setSubmittingVerification] = useState(false);
+  const [submitFeedback, setSubmitFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const loadDashboard = useCallback(async () => {
     try {
@@ -102,6 +110,45 @@ export default function BusinessDashboardPage() {
     }
   };
 
+  const handleSubmitVerification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!shop) return;
+    setSubmitFeedback(null);
+    if (!submitConsent) {
+      setSubmitFeedback({
+        type: 'err',
+        text: 'Please accept the Draft Shop Agreement before submitting for verification.',
+      });
+      return;
+    }
+    setSubmittingVerification(true);
+    try {
+      const res = await fetch(`/api/business/stores/${shop._id}/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          consentAccepted: submitConsent,
+          responseNote,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setSubmitFeedback({ type: 'err', text: data.error || 'Submission failed' });
+      } else {
+        setSubmitFeedback({
+          type: 'ok',
+          text: 'Store submitted for admin verification.',
+        });
+        setResponseNote('');
+        await Promise.all([loadDashboard(), refreshStores()]);
+      }
+    } catch {
+      setSubmitFeedback({ type: 'err', text: 'Network error submitting store' });
+    } finally {
+      setSubmittingVerification(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
@@ -116,7 +163,7 @@ export default function BusinessDashboardPage() {
         <Store className="mx-auto h-12 w-12 text-[#0f766e]" />
         <h1 className="text-2xl font-extrabold text-slate-900">Register Your First Store</h1>
         <p className="text-xs text-slate-500">
-          Your business account does not have any stores yet. Register your store profile, operating hours, and physical map coordinates to start adding draft products.
+          Your business account does not have any stores yet. Create your store draft, complete your required checklist, and submit for independent admin verification.
         </p>
         <Link
           href="/business/stores/new"
@@ -128,6 +175,9 @@ export default function BusinessDashboardPage() {
       </div>
     );
   }
+
+  const checklist = getShopSubmissionChecklist(shop);
+  const canSubmit = OWNER_SUBMITTABLE_FROM.includes(shop.verificationStatus);
 
   return (
     <div className="p-4 sm:p-8 space-y-6">
@@ -157,24 +207,123 @@ export default function BusinessDashboardPage() {
       {shop.verificationStatus !== 'VERIFIED' && (
         <div
           data-testid="pending-verification-screen"
-          className="rounded-2xl border border-amber-300 bg-amber-50/90 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+          className="rounded-2xl border border-amber-300 bg-amber-50/90 p-5 space-y-4"
         >
-          <div className="flex items-start gap-3">
-            <ShieldAlert className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
-            <div className="space-y-1 text-xs text-amber-950">
-              <p className="font-bold text-sm">
-                Store Verification Status: {shop.verificationStatus}
-              </p>
-              <p>
-                This store is hidden from customer discovery and cannot receive orders until approved by an admin. You can prepare your store profile, upload shopfront photos, add draft products, and set initial inventory now.
-              </p>
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <ShieldAlert className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
+              <div className="space-y-1 text-xs text-amber-950">
+                <p className="font-bold text-sm">
+                  Store Verification Status: {shop.verificationStatus.replace(/_/g, ' ')}
+                </p>
+                <p>
+                  This store remains hidden from public discovery and cannot receive customer orders until independently approved by an admin. You may manage your store profile and draft catalog while awaiting approval.
+                </p>
+                {shop.decisionReason && (
+                  <p className="mt-1 rounded bg-white/80 px-2.5 py-1.5 border border-amber-200 font-semibold">
+                    Admin Note: {shop.decisionReason}
+                  </p>
+                )}
+              </div>
             </div>
+            <Link
+              href={`/business/products?storeId=${shop._id}`}
+              className="shrink-0 rounded-full bg-amber-800 px-4 py-2 text-xs font-bold text-white hover:bg-amber-900 text-center"
+            >
+              Manage Draft Catalog
+            </Link>
           </div>
-          <Link
-            href={`/business/products?storeId=${shop._id}`}
-            className="shrink-0 rounded-full bg-amber-800 px-4 py-2 text-xs font-bold text-white hover:bg-amber-900 text-center"
-          >
-            Prepare Draft Catalog
+
+          {canSubmit && (
+            <form
+              onSubmit={handleSubmitVerification}
+              className="rounded-xl border border-amber-200 bg-white p-4 space-y-3 text-xs"
+            >
+              <p className="font-bold text-slate-900">Verification Submission Checklist</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {checklist.items.map((it) => (
+                  <div key={it.key} className="flex items-center gap-2 text-slate-700">
+                    <span
+                      className={`h-4 w-4 rounded-full flex items-center justify-center text-[10px] font-bold ${
+                        it.complete ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
+                      }`}
+                    >
+                      {it.complete ? <Check className="h-3 w-3" /> : '!'}
+                    </span>
+                    <span>{it.label}</span>
+                  </div>
+                ))}
+              </div>
+
+              {shop.verificationStatus === 'ADDITIONAL_INFORMATION_REQUIRED' && (
+                <div>
+                  <label className="block font-medium text-slate-700 mb-1">
+                    Response to Admin Request
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={responseNote}
+                    onChange={(e) => setResponseNote(e.target.value)}
+                    placeholder="Confirm updated details requested by reviewer..."
+                    className="w-full rounded-lg border border-slate-300 p-2 text-xs"
+                  />
+                </div>
+              )}
+
+              <label className="flex items-start gap-2 text-slate-700 cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={submitConsent}
+                  onChange={(e) => setSubmitConsent(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#0f766e]"
+                />
+                <span>
+                  I confirm all store details are accurate and agree to the{' '}
+                  <Link href="/shop-agreement" target="_blank" className="font-bold text-[#0f766e] underline">
+                    Draft Shop Agreement
+                  </Link>
+                  .
+                </span>
+              </label>
+
+              {submitFeedback && (
+                <p
+                  className={`font-semibold ${
+                    submitFeedback.type === 'ok' ? 'text-emerald-700' : 'text-rose-700'
+                  }`}
+                >
+                  {submitFeedback.text}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={submittingVerification || !checklist.ready}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#0f766e] px-5 py-2 font-bold text-white hover:bg-teal-800 disabled:opacity-50"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>
+                  {submittingVerification
+                    ? 'Submitting...'
+                    : shop.verificationStatus === 'DRAFT'
+                    ? 'Submit Store for Verification'
+                    : 'Resubmit for Verification'}
+                </span>
+              </button>
+            </form>
+          )}
+        </div>
+      )}
+
+      {shop.pendingChanges?.status === 'PENDING_REVIEW' && (
+        <div className="rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-950 flex items-center justify-between gap-3">
+          <span>
+            <strong>Pending Profile Changes Under Review:</strong> Updated{' '}
+            {Object.keys(shop.pendingChanges.proposedFields || {}).join(', ')} awaiting admin approval. Currently approved store details remain live.
+          </span>
+          <Link href={`/business/stores/edit?storeId=${shop._id}`} className="font-bold underline shrink-0">
+            View Edit Store
           </Link>
         </div>
       )}
@@ -195,7 +344,8 @@ export default function BusinessDashboardPage() {
           </div>
           <p className="text-xs text-slate-500 mt-1">
             {shop.address}, {shop.location?.city} · Hours: {shop.openingTime} – {shop.closingTime}
-            {shop.minOrderAmount ? ` · Min Order: ₹${shop.minOrderAmount}` : ''}
+            {shop.minOrderAmount ? ` · Min Order: ₹${shop.minOrderAmount}` : ''} ·{' '}
+            {shop.contactVerified ? 'Contact Verified ✓' : 'Contact Unverified'}
           </p>
         </div>
 

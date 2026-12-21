@@ -8,7 +8,7 @@ import { useOptionalBusinessStore } from '@/context/BusinessStoreContext';
 import { LocationPicker } from '@/components/maps/LocationPicker';
 import { Location, createLocation } from '@/types/location';
 import { Shop } from '@/types/shop';
-import { Loader2, CheckCircle2, AlertCircle, Lock, Upload, Trash2 } from 'lucide-react';
+import { Loader2, CheckCircle2, AlertCircle, Clock, Upload, Trash2, Shield } from 'lucide-react';
 
 interface ShopProfileFormProps {
   mode: 'create' | 'edit';
@@ -27,8 +27,10 @@ export function ShopProfileForm({
   const { user, refreshUser } = useAuth();
   const businessCtx = useOptionalBusinessStore();
 
-  const isSensitiveLocked =
-    mode === 'edit' && initialShop?.verificationStatus === 'VERIFIED';
+  const isVerifiedStagedMode =
+    mode === 'edit' &&
+    user?.activeRole !== 'ADMIN' &&
+    initialShop?.verificationStatus === 'VERIFIED';
 
   const [businessName, setBusinessName] = useState(initialShop?.businessName || '');
   const [contactName, setContactName] = useState(
@@ -50,6 +52,10 @@ export function ShopProfileForm({
     initialShop?.businessRegistrationNumber || ''
   );
   const [images, setImages] = useState<string[]>(initialShop?.images || []);
+  const [evidenceImages, setEvidenceImages] = useState<string[]>(
+    initialShop?.verificationEvidenceImages || []
+  );
+  const [submissionNote, setSubmissionNote] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
 
   const [location, setLocation] = useState<Location>(
@@ -90,6 +96,11 @@ export function ShopProfileForm({
       setMinOrderAmount(initialShop.minOrderAmount ?? 0);
       setBusinessRegistrationNumber(initialShop.businessRegistrationNumber || '');
       setImages(Array.isArray(initialShop.images) ? initialShop.images : []);
+      setEvidenceImages(
+        Array.isArray(initialShop.verificationEvidenceImages)
+          ? initialShop.verificationEvidenceImages
+          : []
+      );
       if (initialShop.location) {
         setLocation(initialShop.location);
       }
@@ -110,7 +121,10 @@ export function ShopProfileForm({
       .catch(() => {});
   }, [mode, initialShop?.category]);
 
-  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    visibility: 'public' | 'private'
+  ) => {
     const file = e.target.files?.[0];
     if (!file || !initialShop?._id) return;
     setError('');
@@ -118,13 +132,18 @@ export function ShopProfileForm({
     try {
       const formData = new FormData();
       formData.append('storeId', initialShop._id);
+      formData.append('visibility', visibility);
       formData.append('file', file);
       const res = await fetch('/api/uploads', { method: 'POST', body: formData });
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || 'Image upload failed');
       } else if (data.url) {
-        setImages((prev) => [...prev, data.url].slice(0, 8));
+        if (visibility === 'private') {
+          setEvidenceImages((prev) => [...prev, data.url].slice(0, 6));
+        } else {
+          setImages((prev) => [...prev, data.url].slice(0, 8));
+        }
       }
     } catch {
       setError('Network error uploading image');
@@ -145,44 +164,50 @@ export function ShopProfileForm({
 
     try {
       if (mode === 'edit' && initialShop?._id) {
-        const updatePayload: any = {
-          phone,
-          email,
-          description,
-          landmark,
-          openingTime,
-          closingTime,
-          minOrderAmount: Number(minOrderAmount),
-          images,
-        };
+        const endpoint =
+          user?.activeRole === 'ADMIN'
+            ? `/api/shops/${initialShop._id}`
+            : `/api/business/stores/${initialShop._id}`;
 
-        if (!isSensitiveLocked) {
-          updatePayload.businessName = businessName;
-          updatePayload.contactName = contactName;
-          updatePayload.category = category;
-          updatePayload.address = effectiveAddress;
-          updatePayload.businessRegistrationNumber = businessRegistrationNumber;
-          updatePayload.location = {
-            ...location,
-            formattedAddress: location.formattedAddress || effectiveAddress,
-            landmark,
-          };
-        }
-
-        const res = await fetch(`/api/business/stores/${initialShop._id}`, {
+        const res = await fetch(endpoint, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(updatePayload),
+          body: JSON.stringify({
+            businessName,
+            contactName,
+            phone,
+            email,
+            category,
+            description,
+            address: effectiveAddress,
+            landmark,
+            openingTime,
+            closingTime,
+            minOrderAmount: Number(minOrderAmount),
+            businessRegistrationNumber,
+            images,
+            verificationEvidenceImages: evidenceImages,
+            submissionNote,
+            location: {
+              ...location,
+              formattedAddress: location.formattedAddress || effectiveAddress,
+              landmark,
+            },
+          }),
         });
 
         const data = await res.json();
         if (!res.ok) {
-          setError(data.error || 'Failed to update shop details');
+          setError(data.error || 'Failed to update store details');
           setLoading(false);
           return;
         }
 
-        setSuccess('Store details updated successfully.');
+        setSuccess(
+          data.shop?.pendingChanges?.status === 'PENDING_REVIEW'
+            ? 'Operational edits saved. Sensitive profile changes were queued for admin re-review while your verified store details remain live.'
+            : 'Store details updated successfully.'
+        );
         setLoading(false);
         await businessCtx?.refreshStores();
         onSaved?.(data.shop);
@@ -216,7 +241,7 @@ export function ShopProfileForm({
 
       const data = await res.json();
       if (!res.ok) {
-        setError(data.error || 'Failed to register store');
+        setError(data.error || 'Failed to create store draft');
         setLoading(false);
         return;
       }
@@ -229,11 +254,7 @@ export function ShopProfileForm({
       onSaved?.(data.shop);
       router.push('/business/stores');
     } catch {
-      setError(
-        mode === 'edit'
-          ? 'Network error updating store details'
-          : 'An error occurred during store registration'
-      );
+      setError('Network error saving store details');
       setLoading(false);
     }
   };
@@ -245,23 +266,26 @@ export function ShopProfileForm({
 
   return (
     <div className="space-y-5">
-      {isSensitiveLocked && (
+      {isVerifiedStagedMode && (
         <div
-          data-testid="verified-lock-notice"
-          className="flex items-start gap-2.5 rounded-xl bg-amber-50 p-4 text-xs text-amber-950 border border-amber-300"
+          data-testid="staged-review-notice"
+          className="flex items-start gap-2.5 rounded-xl bg-blue-50 p-4 text-xs text-blue-950 border border-blue-200"
         >
-          <Lock className="h-4 w-4 text-amber-700 shrink-0 mt-0.5" />
+          <Clock className="h-4 w-4 text-blue-700 shrink-0 mt-0.5" />
           <div className="space-y-1">
-            <p className="font-bold">Sensitive Approved Details Are Locked</p>
+            <p className="font-bold">Approved Store — Sensitive Edits Require Re-Review</p>
             <p>
-              Ownership, business name, category, registration number, contact identity, and
-              verified map location are locked until admin change requests are supported. Please{' '}
-              <Link href="/business/support" className="underline font-bold text-[#0f766e]">
-                contact WayBasket Support
-              </Link>{' '}
-              to request changes to locked fields. Hours, phone, email, description, minimum order,
-              and store photos remain editable.
+              Changes to verified fields (Business Name, Category, Contact Name, Phone, Email,
+              Address, Registration Reference, or Map Location) are staged in{' '}
+              <strong>Pending Changes</strong> for admin approval. Your currently verified profile
+              stays active until approved.
             </p>
+            {initialShop?.pendingChanges?.status === 'PENDING_REVIEW' && (
+              <p className="font-bold text-amber-800 pt-1">
+                Currently awaiting admin review:{' '}
+                {Object.keys(initialShop.pendingChanges.proposedFields || {}).join(', ')}
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -295,28 +319,26 @@ export function ShopProfileForm({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">
-              Business / Store Name {isSensitiveLocked && '(Locked)'}
+              Business / Store Name {isVerifiedStagedMode && '(Re-review if changed)'}
             </label>
             <input
               type="text"
               required
-              disabled={isSensitiveLocked}
               value={businessName}
               onChange={(e) => setBusinessName(e.target.value)}
               placeholder="e.g. Apex Hardware & Electricals"
-              className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:border-[#0f766e] focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
+              className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:border-[#0f766e] focus:outline-none"
             />
           </div>
 
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">
-              Category {isSensitiveLocked && '(Locked)'}
+              Category {isVerifiedStagedMode && '(Re-review if changed)'}
             </label>
             <select
-              disabled={isSensitiveLocked}
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs focus:border-[#0f766e] focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
+              className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs focus:border-[#0f766e] focus:outline-none"
             >
               {categoryOptions.length > 0 ? (
                 categoryOptions.map((c) => (
@@ -334,15 +356,14 @@ export function ShopProfileForm({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">
-              Contact Person Name {isSensitiveLocked && '(Locked)'}
+              Contact Person Name
             </label>
             <input
               type="text"
               required
-              disabled={isSensitiveLocked}
               value={contactName}
               onChange={(e) => setContactName(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:border-[#0f766e] focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
+              className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:border-[#0f766e] focus:outline-none"
             />
           </div>
 
@@ -376,16 +397,15 @@ export function ShopProfileForm({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">
-              Business Registration / Licence Ref (Optional) {isSensitiveLocked && '(Locked)'}
+              Business Registration / Licence Ref (Optional where legally applicable)
             </label>
             <input
               type="text"
-              disabled={isSensitiveLocked}
               maxLength={64}
               value={businessRegistrationNumber}
               onChange={(e) => setBusinessRegistrationNumber(e.target.value)}
               placeholder="Optional: Udyam / Shop Act / FSSAI Ref"
-              className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:border-[#0f766e] focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
+              className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:border-[#0f766e] focus:outline-none"
             />
           </div>
 
@@ -446,16 +466,15 @@ export function ShopProfileForm({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">
-              Store Street Address {isSensitiveLocked && '(Locked)'}
+              Store Street Address
             </label>
             <input
               type="text"
               required
-              disabled={isSensitiveLocked}
               value={address}
               onChange={(e) => setAddress(e.target.value)}
               placeholder="Shop No, Building, Street, Area"
-              className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:border-[#0f766e] focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
+              className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:border-[#0f766e] focus:outline-none"
             />
           </div>
 
@@ -473,27 +492,27 @@ export function ShopProfileForm({
           </div>
         </div>
 
-        {/* Shopfront Photos (Local Dev Safe Storage) */}
-        <div className="space-y-2 border-t border-slate-100 pt-4">
+        {/* Shopfront Photos + Optional Private Verification Evidence */}
+        <div className="space-y-4 border-t border-slate-100 pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <p className="text-xs font-semibold text-slate-900">
-                Shopfront Photographs (PNG / JPEG / WebP, max 2 MB)
+                Shopfront Photographs (Public store photos, max 2 MB)
               </p>
               <p className="text-[11px] text-slate-500">
                 {mode === 'edit' && initialShop?._id
-                  ? 'Stored via local development upload storage (cloud S3/R2 used in production).'
-                  : 'Save store registration first to upload verified shopfront photographs.'}
+                  ? 'Validated PNG / JPEG / WebP uploads stored securely via configured storage driver.'
+                  : 'Save store draft first to upload shopfront photographs.'}
               </p>
             </div>
             {mode === 'edit' && initialShop?._id && (
               <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#0f766e] bg-teal-50 px-3.5 py-1.5 text-xs font-bold text-[#0f766e] hover:bg-teal-100">
                 <Upload className="h-3.5 w-3.5" />
-                <span>{uploadingImage ? 'Uploading...' : 'Upload Photo'}</span>
+                <span>{uploadingImage ? 'Uploading...' : 'Upload Shopfront Photo'}</span>
                 <input
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
-                  onChange={handlePhotoUpload}
+                  onChange={(e) => handlePhotoUpload(e, 'public')}
                   disabled={uploadingImage}
                   className="hidden"
                 />
@@ -502,7 +521,7 @@ export function ShopProfileForm({
           </div>
 
           {images.length > 0 && (
-            <div className="flex flex-wrap gap-3 pt-1">
+            <div className="flex flex-wrap gap-3">
               {images.map((url, idx) => (
                 <div key={`${url}-${idx}`} className="relative h-20 w-24 rounded-lg border border-slate-200 overflow-hidden bg-slate-100">
                   <img src={url} alt={`Store photo ${idx + 1}`} className="h-full w-full object-cover" />
@@ -518,34 +537,74 @@ export function ShopProfileForm({
               ))}
             </div>
           )}
+
+          {mode === 'edit' && initialShop?._id && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
+                    <Shield className="h-3.5 w-3.5 text-[#0f766e]" />
+                    <span>Optional Private Supporting Evidence (Admin & Owner Only)</span>
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Never upload Aadhaar numbers or personal ID cards. Optional shop utility bill or signage photo only.
+                  </p>
+                </div>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100">
+                  <Upload className="h-3 w-3" />
+                  <span>Add Evidence</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={(e) => handlePhotoUpload(e, 'private')}
+                    disabled={uploadingImage}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+              {evidenceImages.length > 0 && (
+                <p className="text-[11px] font-semibold text-[#0f766e]">
+                  {evidenceImages.length} private evidence file(s) attached.
+                </p>
+              )}
+            </div>
+          )}
         </div>
+
+        {isVerifiedStagedMode && (
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              Note for Admin Reviewer (If requesting sensitive profile changes)
+            </label>
+            <input
+              type="text"
+              value={submissionNote}
+              onChange={(e) => setSubmissionNote(e.target.value)}
+              placeholder="Optional explanation for updated address, name, or contact details"
+              className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:border-[#0f766e] focus:outline-none"
+            />
+          </div>
+        )}
 
         {/* Location Picker */}
         <div className="space-y-2 pt-2">
           <label className="block text-xs font-semibold text-slate-900">
             Store Location Coordinates (Map Picker or Manual Address Entry)
           </label>
-          {isSensitiveLocked ? (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600">
-              Verified coordinates locked: <strong>{location.city}</strong> —{' '}
-              {location.formattedAddress} ({location.latitude.toFixed(4)}, {location.longitude.toFixed(4)})
-            </div>
-          ) : (
-            <LocationPicker
-              initialLocation={location}
-              onConfirm={(loc) => {
-                setLocation(loc);
-                if (loc.formattedAddress) {
-                  setAddress(loc.formattedAddress);
-                }
-                if (loc.landmark) {
-                  setLandmark(loc.landmark);
-                }
-              }}
-              title="Set Shop Physical Coordinates"
-              confirmButtonText="Apply Map Location"
-            />
-          )}
+          <LocationPicker
+            initialLocation={location}
+            onConfirm={(loc) => {
+              setLocation(loc);
+              if (loc.formattedAddress) {
+                setAddress(loc.formattedAddress);
+              }
+              if (loc.landmark) {
+                setLandmark(loc.landmark);
+              }
+            }}
+            title="Set Shop Physical Coordinates"
+            confirmButtonText="Apply Map Location"
+          />
         </div>
 
         <div className="flex flex-col sm:flex-row gap-3">
@@ -557,12 +616,12 @@ export function ShopProfileForm({
             {loading && <Loader2 className="h-4 w-4 animate-spin" />}
             <span>
               {loading
-                ? mode === 'edit'
-                  ? 'Saving Changes...'
-                  : 'Registering Store...'
+                ? 'Saving...'
                 : mode === 'edit'
-                ? 'Save Store Changes'
-                : 'Register Store (Pending Verification)'}
+                ? isVerifiedStagedMode
+                  ? 'Save / Submit Profile Changes'
+                  : 'Save Draft Changes'
+                : 'Save Store Draft'}
             </span>
           </button>
 

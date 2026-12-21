@@ -20,6 +20,8 @@ import {
   ArrowLeft,
   Check,
   MessageSquare,
+  Flag,
+  X,
 } from 'lucide-react';
 
 export default function ShopDetailPage() {
@@ -37,6 +39,46 @@ export default function ShopDetailPage() {
   const [rating, setRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
+
+  // Report shop modal state
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportCategory, setReportCategory] = useState<
+    'FAKE_SHOP' | 'INCORRECT_INFO' | 'MISLEADING_LISTING' | 'SUSPICIOUS_PRICE' | 'SHOP_MISCONDUCT' | 'OTHER'
+  >('INCORRECT_INFO');
+  const [reportDescription, setReportDescription] = useState('');
+  const [reportSubmitting, setReportSubmitting] = useState(false);
+  const [reportMessage, setReportMessage] = useState('');
+  const [reportError, setReportError] = useState('');
+
+  const handleReportSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!shop) return;
+    setReportError('');
+    setReportMessage('');
+    setReportSubmitting(true);
+    try {
+      const res = await fetch('/api/reports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          shopId: shop._id,
+          category: reportCategory,
+          description: reportDescription.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setReportError(data.error || 'Could not submit report.');
+        return;
+      }
+      setReportMessage('Report submitted for admin review. Thank you.');
+      setReportDescription('');
+    } catch {
+      setReportError('Network error submitting report.');
+    } finally {
+      setReportSubmitting(false);
+    }
+  };
 
   useEffect(() => {
     async function loadShop() {
@@ -188,6 +230,21 @@ export default function ShopDetailPage() {
                 <MapPin className="h-3.5 w-3.5 text-slate-400" />
                 <span>{shop.address}, {shop.location.city}</span>
               </div>
+              {user && (
+                <button
+                  type="button"
+                  data-testid="report-shop-button"
+                  onClick={() => {
+                    setReportError('');
+                    setReportMessage('');
+                    setReportOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100"
+                >
+                  <Flag className="h-3 w-3" />
+                  <span>Report This Shop</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -358,6 +415,80 @@ export default function ShopDetailPage() {
           )}
         </div>
       </div>
+
+      {reportOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-bold text-slate-900 flex items-center gap-1.5">
+                <Flag className="h-4 w-4 text-rose-600" />
+                <span>Report {shop.businessName}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setReportOpen(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Your report goes privately to WayBasket Administrators for investigation. Your identity is not shared with the shop owner.
+            </p>
+            {reportError && (
+              <div className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-700">{reportError}</div>
+            )}
+            {reportMessage && (
+              <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-2.5 text-xs text-emerald-800">{reportMessage}</div>
+            )}
+            <form onSubmit={handleReportSubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Reason Category</label>
+                <select
+                  value={reportCategory}
+                  onChange={(e) => setReportCategory(e.target.value as any)}
+                  className="w-full rounded-lg border border-slate-300 p-2 bg-white"
+                >
+                  <option value="INCORRECT_INFO">Incorrect shop information / location</option>
+                  <option value="FAKE_SHOP">Suspected fake or non-existent shop</option>
+                  <option value="MISLEADING_LISTING">Misleading product listings</option>
+                  <option value="SUSPICIOUS_PRICE">Suspicious pricing</option>
+                  <option value="SHOP_MISCONDUCT">Shop misconduct</option>
+                  <option value="OTHER">Other concern</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Details (minimum 5 characters)</label>
+                <textarea
+                  required
+                  minLength={5}
+                  rows={3}
+                  value={reportDescription}
+                  onChange={(e) => setReportDescription(e.target.value)}
+                  placeholder="Describe what looks incorrect or concerning..."
+                  className="w-full rounded-lg border border-slate-300 p-2"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setReportOpen(false)}
+                  className="rounded-full border border-slate-300 px-4 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  disabled={reportSubmitting}
+                  className="rounded-full bg-rose-600 px-4 py-1.5 font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+                >
+                  {reportSubmitting ? 'Submitting...' : 'Submit Report'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

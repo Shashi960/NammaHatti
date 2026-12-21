@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, Suspense } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Store, Loader2 } from 'lucide-react';
 import { ShopProfileForm } from '@/components/shop/ShopProfileForm';
@@ -36,16 +37,39 @@ function AdminShopsContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editParam]);
 
-  const handleStatus = async (shopId: string, status: 'VERIFIED' | 'REJECTED' | 'SUSPENDED') => {
+  const handleStatus = async (
+    shop: any,
+    status: 'VERIFIED' | 'REJECTED' | 'SUSPENDED'
+  ) => {
     setMessage('');
+    let reason: string | undefined;
+    if (status === 'REJECTED' || status === 'SUSPENDED' || (status === 'VERIFIED' && shop.verificationStatus === 'SUSPENDED')) {
+      const entered = typeof window !== 'undefined'
+        ? window.prompt(`Enter reason for setting ${shop.businessName} to ${status}:`, `Admin ${status.toLowerCase()} after review`)
+        : `Admin ${status.toLowerCase()} after review`;
+      if (!entered || entered.trim().length < 5) {
+        setMessage('A decision reason (at least 5 characters) is required for rejection, suspension, or restoration.');
+        return;
+      }
+      reason = entered.trim();
+    }
     const res = await fetch('/api/admin/verify-shop', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ shopId, status, note: `Admin set ${status}` }),
+      body: JSON.stringify({
+        shopId: shop._id,
+        status,
+        reason,
+        expectedReviewVersion: shop.reviewVersion,
+        note: reason || `Admin set ${status}`,
+      }),
     });
+    const data = await res.json();
     if (res.ok) {
       setMessage(`Shop status updated to ${status}.`);
       await loadShops();
+    } else {
+      setMessage(data.error || 'Could not update shop status.');
     }
   };
 
@@ -112,11 +136,27 @@ function AdminShopsContent() {
                 <span className="font-bold text-sm text-slate-900">{s.businessName}</span>
                 <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">{s.category}</span>
                 <span className="rounded bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-[#0f766e]">{s.verificationStatus}</span>
+                {s.contactVerified && (
+                  <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                    Contact Verified ({s.contactVerificationMethod || 'MANUAL'})
+                  </span>
+                )}
+                {s.pendingChanges?.status === 'PENDING_REVIEW' && (
+                  <span className="rounded bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                    Pending Edit Review
+                  </span>
+                )}
               </div>
               <p className="text-xs text-slate-600">{s.address}, {s.location?.city}</p>
               <p className="text-[11px] text-slate-500">Contact: {s.contactName} · {s.phone} · {s.email}</p>
             </div>
             <div className="flex flex-wrap gap-2">
+              <Link
+                href="/admin/verification"
+                className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-[#0f766e] hover:bg-teal-100"
+              >
+                Review
+              </Link>
               <button
                 type="button"
                 onClick={() => setEditingShop(s)}
@@ -124,19 +164,19 @@ function AdminShopsContent() {
               >
                 Edit Details
               </button>
-              {s.verificationStatus !== 'VERIFIED' && (
+              {['PENDING_VERIFICATION', 'UNDER_REVIEW', 'SUSPENDED'].includes(s.verificationStatus) && (
                 <button
                   type="button"
-                  onClick={() => void handleStatus(s._id, 'VERIFIED')}
+                  onClick={() => void handleStatus(s, 'VERIFIED')}
                   className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white"
                 >
-                  Approve
+                  {s.verificationStatus === 'SUSPENDED' ? 'Restore' : 'Approve'}
                 </button>
               )}
-              {s.verificationStatus !== 'SUSPENDED' && (
+              {s.verificationStatus !== 'SUSPENDED' && s.verificationStatus !== 'DRAFT' && (
                 <button
                   type="button"
-                  onClick={() => void handleStatus(s._id, 'SUSPENDED')}
+                  onClick={() => void handleStatus(s, 'SUSPENDED')}
                   className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700"
                 >
                   Suspend

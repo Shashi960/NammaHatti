@@ -18,6 +18,7 @@ export default function CustomerProfilePage() {
   const [applyMode, setApplyMode] = useState<'NONE' | 'SHOP_OWNER' | 'DELIVERY_PARTNER'>('NONE');
   const [submitting, setSubmitting] = useState(false);
   const [applyError, setApplyError] = useState('');
+  const [consentAccepted, setConsentAccepted] = useState(false);
 
   // Become Shop Owner fields
   const [shopName, setShopName] = useState('');
@@ -43,6 +44,10 @@ export default function CustomerProfilePage() {
   const handleApplySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+    if (!consentAccepted) {
+      setApplyError('Please review and accept the draft terms before submitting your application.');
+      return;
+    }
     setApplyError('');
     setSubmitting(true);
 
@@ -51,6 +56,7 @@ export default function CustomerProfilePage() {
         applyMode === 'SHOP_OWNER'
           ? {
               applicationType: 'SHOP_OWNER',
+              consentAccepted: true,
               businessName: shopName,
               contactName: user.name,
               phone: user.phone || '+91 9000000000',
@@ -64,6 +70,7 @@ export default function CustomerProfilePage() {
             }
           : {
               applicationType: 'DELIVERY_PARTNER',
+              consentAccepted: true,
               localityName: localityName || partnerCity,
               city: partnerCity || currentLocation.city || 'Local Town',
               latitude: currentLocation.latitude || 12.9716,
@@ -339,6 +346,26 @@ export default function CustomerProfilePage() {
                   </div>
                 </>
               )}
+              <label className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={consentAccepted}
+                  onChange={(e) => setConsentAccepted(e.target.checked)}
+                  className="mt-0.5 rounded border-slate-300"
+                />
+                <span>
+                  I accept the{' '}
+                  <Link href="/terms" target="_blank" className="font-semibold text-[#0f766e] underline">Terms (Draft)</Link>,{' '}
+                  <Link href="/privacy" target="_blank" className="font-semibold text-[#0f766e] underline">Privacy Policy (Draft)</Link>
+                  {applyMode === 'SHOP_OWNER' && (
+                    <>
+                      {' '}and{' '}
+                      <Link href="/shop-agreement" target="_blank" className="font-semibold text-[#0f766e] underline">Shop Owner Agreement (Draft)</Link>
+                    </>
+                  )}
+                  .
+                </span>
+              </label>
               <button
                 type="submit"
                 disabled={submitting}

@@ -120,7 +120,7 @@ export function BusinessShell({ children }: { children: React.ReactNode }) {
               aria-label="Mobile Active Store Switcher"
               value={selectedStoreId}
               onChange={(e) => setSelectedStoreId(e.target.value)}
-              className="flex-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-white"
+              className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-white"
             >
               {stores.map((s) => (
                 <option key={s._id} value={s._id}>

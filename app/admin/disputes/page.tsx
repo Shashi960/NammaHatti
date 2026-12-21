@@ -55,13 +55,45 @@ export default function AdminDisputesPage() {
           {reports.map((r) => (
             <div key={r._id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
               <div>
-                <p className="font-bold text-slate-900">{r.reportNumber} · {r.category} ({r.status})</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="font-bold text-slate-900">{r.reportNumber} · {r.category} ({r.status})</p>
+                  {r.shopName && (
+                    <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                      Shop: {r.shopName}
+                    </span>
+                  )}
+                </div>
                 <p className="text-slate-600 mt-0.5">{r.description}</p>
                 <p className="text-slate-400 mt-0.5">Reported by {r.reporterName} ({r.reporterRole})</p>
               </div>
-              <div className="flex gap-2">
-                <button type="button" onClick={() => void resolve(r._id, 'RESOLVED')} className="rounded bg-emerald-600 px-3 py-1 font-bold text-white">Resolve</button>
-                <button type="button" onClick={() => void resolve(r._id, 'DISMISSED')} className="rounded border border-slate-300 px-3 py-1 font-semibold text-slate-700">Dismiss</button>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                {r.status !== 'INVESTIGATING' && (
+                  <button
+                    type="button"
+                    onClick={() => resolve(r._id, 'INVESTIGATING')}
+                    className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 font-semibold text-amber-800 hover:bg-amber-100"
+                  >
+                    Investigate
+                  </button>
+                )}
+                {r.status !== 'RESOLVED' && (
+                  <button
+                    type="button"
+                    onClick={() => resolve(r._id, 'RESOLVED')}
+                    className="rounded-lg bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-700"
+                  >
+                    Resolve
+                  </button>
+                )}
+                {r.status !== 'DISMISSED' && (
+                  <button
+                    type="button"
+                    onClick={() => resolve(r._id, 'DISMISSED')}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    Dismiss
+                  </button>
+                )}
               </div>
             </div>
           ))}
