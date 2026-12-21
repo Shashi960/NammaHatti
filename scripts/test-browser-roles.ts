@@ -17,6 +17,11 @@ import { ReviewModel } from '../models/Review';
 import { OrderModel } from '../models/Order';
 import { CheckoutSessionModel } from '../models/CheckoutSession';
 import { InventoryReservationModel } from '../models/InventoryReservation';
+import { PartnerProfileModel } from '../models/PartnerProfile';
+import { PartnerLocalityModel } from '../models/PartnerLocality';
+import { TravellerTripModel } from '../models/TravellerTrip';
+import { RoutePoolModel } from '../models/RoutePool';
+import { generateSecureOtp, hashOtp, encryptOtp } from '../lib/crypto';
 import { createLocation } from '../types/location';
 
 const PORT = 3097;
@@ -890,6 +895,286 @@ async function run() {
       ]);
     }
 
+    // 9. Phase 6: Destination-Wise Pooling, Navigation Deep Links, Capacity Warnings, Live Tracking & Mobile
+    {
+      const p6Partner = await UserModel.create({
+        name: `P6 Corridor Rider ${tag}`,
+        email: `ui.p6partner.${tag}@waybasket.test`,
+        passwordHash: pwdHash,
+        phone: '+91 9877771111',
+        role: 'TRAVELLER',
+        activeRole: 'TRAVELLER',
+        roles: ['TRAVELLER'],
+        status: 'ACTIVE',
+      });
+      createdUserIds.push(p6Partner._id.toString());
+
+      await Promise.all([
+        PartnerProfileModel.create({
+          partnerId: p6Partner._id.toString(),
+          verificationStatus: 'VERIFIED',
+          fullName: p6Partner.name,
+          email: p6Partner.email,
+          phone: p6Partner.phone,
+          profilePhotoUrl: '/api/uploads/p6-ui.png',
+          residentialAddress: 'Verified Residence, Sector 2',
+          vehicleType: 'TWO_WHEELER',
+          requiresLicence: true,
+          hasValidDrivingLicenceDeclared: true,
+          hasVehicleEligibilityDeclared: true,
+          drivingLicenceChecked: true,
+          vehicleDocsChecked: true,
+          maxPackageCapacity: 6,
+          maxWeightKg: 20,
+          preferredTravelAreas: ['Sector 2'],
+          age18PlusDeclared: true,
+          age18PlusConfirmed: true,
+          identityChecked: true,
+          identityCheckMethod: 'IN_PERSON',
+          contactVerified: true,
+          contactVerificationMethod: 'PHONE_CALL',
+          isDevelopmentMockVerification: false,
+          consentAcceptedAt: new Date(),
+          submissionAttempts: 1,
+        }),
+        PartnerLocalityModel.create({
+          partnerId: p6Partner._id.toString(),
+          localityName: 'Sector 2 Core',
+          city: 'Sector 2',
+          postalCode: '560001',
+          centroid: {
+            latitude: 12.9716,
+            longitude: 77.5946,
+            geoJSON: { type: 'Point', coordinates: [77.5946, 12.9716] },
+          },
+          radiusKm: 5,
+          verificationStatus: 'ADMIN_APPROVED',
+        }),
+      ]);
+
+      const p6Shop1 = await ShopModel.create({
+        ownerId: shopUser._id.toString(),
+        businessName: `P6 Corridor Hub ${tag}`,
+        contactName: 'Ramesh Merchant',
+        phone: '+91 9822222222',
+        email: shopUser.email,
+        category: 'Grocery',
+        address: 'Corridor Point, Sector 1',
+        openingTime: '06:00',
+        closingTime: '23:30',
+        verificationStatus: 'VERIFIED',
+        rating: null,
+        reviewCount: 0,
+        location: createLocation({
+          formattedAddress: 'Corridor Point, Sector 1',
+          latitude: 12.95,
+          longitude: 77.56,
+          city: 'Sector 1',
+          postalCode: '560001',
+        }),
+      });
+      createdShopIds.push(p6Shop1._id.toString());
+
+      const makeP6Order = async (suffix: string, weightKg: number) => {
+        const oid = new mongoose.Types.ObjectId();
+        const otp = generateSecureOtp();
+        return OrderModel.create({
+          _id: oid,
+          orderNumber: `P6UI-${tag.slice(-4)}-${suffix}`,
+          customerId: custUser._id.toString(),
+          customerName: custUser.name,
+          customerPhone: custUser.phone,
+          shopId: p6Shop1._id.toString(),
+          shopName: p6Shop1.businessName,
+          shopLocation: p6Shop1.location,
+          items: [
+            {
+              productId: new mongoose.Types.ObjectId().toString(),
+              name: `Corridor Item ${suffix}`,
+              price: 150,
+              unitPricePaise: 15000,
+              quantity: 1,
+              unit: 'box',
+              weightKg,
+              subtotal: 150,
+              subtotalPaise: 15000,
+            },
+          ],
+          subtotal: 150,
+          subtotalPaise: 15000,
+          deliveryFee: 35,
+          deliveryFeePaise: 3500,
+          platformFee: 8,
+          platformFeePaise: 800,
+          shopCommissionPaise: 800,
+          travellerEarnings: 28,
+          travellerEarningsPaise: 2800,
+          total: 193,
+          totalPaise: 19300,
+          deliveryLocation: createLocation({
+            formattedAddress: `Secret Street House 901-${suffix}, Sector 2`,
+            latitude: 12.972,
+            longitude: 77.595,
+            city: 'Sector 2',
+            postalCode: '560001',
+          }),
+          deliveryType: 'STANDARD',
+          paymentMethod: 'COD',
+          paymentStatus: 'PENDING',
+          orderStatus: 'READY_FOR_PICKUP',
+          deliveryOtpHash: hashOtp(oid.toString(), otp),
+          deliveryOtpEncrypted: encryptOtp(otp),
+          deliveryOtpExpiresAt: new Date(Date.now() + 24 * 3600 * 1000),
+        });
+      };
+
+      const [p6Ord1, p6Ord2] = await Promise.all([makeP6Order('A', 4), makeP6Order('B', 4)]);
+
+      const p6Ctx = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        geolocation: { latitude: 12.9505, longitude: 77.5605 },
+        permissions: ['geolocation'],
+      });
+      const p6Page = await p6Ctx.newPage();
+      await loginInBrowser(p6Page, p6Partner.email, 'BrowserPass123!');
+      await p6Page.waitForURL('**/partner/home', { timeout: 15000 });
+
+      // Declare trip with origin (12.935, 77.540) -> dest (12.9716, 77.5946) & maxWeightKg=6 (so 4+4=8 exceeds cap!)
+      const p6Trip = await TravellerTripModel.create({
+        travellerId: p6Partner._id.toString(),
+        travellerName: p6Partner.name,
+        origin: createLocation({
+          formattedAddress: 'Start Stand, South Ridge',
+          latitude: 12.935,
+          longitude: 77.54,
+          city: 'South Ridge',
+        }),
+        destination: createLocation({
+          formattedAddress: 'Sector 2 Market',
+          latitude: 12.9716,
+          longitude: 77.5946,
+          city: 'Sector 2',
+        }),
+        travelDate: new Date().toISOString().slice(0, 10),
+        departureTime: '06:00',
+        estimatedArrivalTime: '23:00',
+        vehicleType: 'TWO_WHEELER',
+        maxPackageCapacity: 4,
+        maxWeightKg: 6,
+        maxDetourKm: 5,
+        routeDistanceKm: 7.2,
+        routeIsEstimate: true,
+        status: 'PLANNED',
+      });
+
+      await p6Page.goto(`${BASE_URL}/partner/trips/${p6Trip._id.toString()}/matches`, {
+        waitUntil: 'domcontentloaded',
+      });
+      await p6Page.waitForSelector('text=Destination: Sector 2', { timeout: 10000 });
+      await p6Page.waitForSelector(`[data-testid="goto-shop-${p6Shop1._id.toString()}"]`, {
+        timeout: 10000,
+      });
+      const preAssignHtml = await p6Page.content();
+      assert(
+        !preAssignHtml.includes('Secret Street House 901'),
+        'Grouped opportunities view masks exact customer street address before assignment'
+      );
+      await p6Page.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'partner-dest-groups.png'),
+        fullPage: false,
+      });
+
+      // Test capacity warning when selecting both 4kg orders (8kg > 6kg limit)
+      await p6Page.click(`[data-testid="select-order-${p6Ord1._id.toString()}"]`);
+      await p6Page.click(`[data-testid="select-order-${p6Ord2._id.toString()}"]`);
+      await p6Page.waitForSelector('[data-testid="capacity-warning-banner"]', { timeout: 10000 });
+      assert(
+        await p6Page.locator('[data-testid="capacity-warning-banner"]').isVisible(),
+        'Selecting orders above trip weight limit triggers live capacity warning banner'
+      );
+      await p6Page.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'partner-shop-selection.png'),
+        fullPage: false,
+      });
+
+      // Deselect 2nd order so 4kg <= 6kg, accept atomically
+      await p6Page.click(`[data-testid="select-order-${p6Ord2._id.toString()}"]`);
+      await p6Page.click('[data-testid="accept-selected-orders-btn"]');
+      await p6Page.waitForURL('**/partner/route-pools/**', { timeout: 15000 });
+      await p6Page.waitForSelector('text=Secret Street House 901-A', { timeout: 10000 });
+      assert(
+        (await p6Page.locator(`[data-testid="navigate-shop-${p6Shop1._id.toString()}"]`).count()) > 0 &&
+          (await p6Page.locator(`[data-testid="navigate-customer-${p6Ord1._id.toString()}"]`).count()) > 0,
+        'Accepted pool view unlocks exact customer address and renders Navigate to Shop & Navigate to Customer buttons'
+      );
+
+      // Start consent-based live pickup GPS sharing
+      await p6Page.click('[data-testid="start-location-sharing-btn"]');
+      await p6Page.waitForSelector('text=Last updated', { timeout: 10000 });
+      await p6Page.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'partner-accepted-delivery.png'),
+        fullPage: false,
+      });
+
+      // Mobile view responsiveness (390x844)
+      await p6Page.setViewportSize({ width: 390, height: 844 });
+      const p6MobileOverflow = await p6Page.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+      );
+      assert(!p6MobileOverflow, 'Mobile partner accepted delivery route view has 0px horizontal overflow');
+      await p6Page.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'partner-mobile-pooling.png'),
+        fullPage: false,
+      });
+      await p6Ctx.close();
+
+      // Verify Business Shop Owner sees live assigned partner tracking
+      const shopTrackCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const shopTrackPage = await shopTrackCtx.newPage();
+      await loginInBrowser(shopTrackPage, shopUser.email, 'BrowserPass123!');
+      await shopTrackPage.waitForURL('**/business/dashboard', { timeout: 15000 });
+      await shopTrackPage.goto(
+        `${BASE_URL}/business/orders?storeId=${p6Shop1._id.toString()}`,
+        { waitUntil: 'domcontentloaded' }
+      );
+      await shopTrackPage.waitForSelector('[data-testid="shop-partner-tracking-panel"]', {
+        timeout: 10000,
+      });
+      assert(
+        await shopTrackPage.locator(`text=P6 Corridor Rider ${tag}`).first().isVisible(),
+        'Business Orders panel displays live assigned delivery partner telemetry for the store'
+      );
+      await shopTrackPage.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'business-partner-tracking.png'),
+        fullPage: false,
+      });
+      await shopTrackCtx.close();
+
+      // Verify Admin Monitoring Console displays accepted route pool & active trip counts
+      const admCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const admPage = await admCtx.newPage();
+      await loginInBrowser(admPage, adminUser.email, 'BrowserPass123!');
+      await admPage.waitForURL('**/admin/dashboard', { timeout: 15000 });
+      await admPage.goto(`${BASE_URL}/admin/route-pools`, { waitUntil: 'domcontentloaded' });
+      await admPage.waitForSelector(`text=P6 Corridor Rider ${tag}`, { timeout: 10000 });
+      assert(
+        await admPage.locator(`text=P6 Corridor Rider ${tag}`).first().isVisible(),
+        'Admin Route Pools monitoring view displays real DB active pools and trip metrics'
+      );
+      await admPage.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'admin-monitoring.png'),
+        fullPage: false,
+      });
+      await admCtx.close();
+
+      await Promise.all([
+        mongoose.connection.collection('partnerlivelocations').deleteMany({ partnerId: p6Partner._id.toString() }),
+        RoutePoolModel.deleteMany({ travellerId: p6Partner._id.toString() }),
+        TravellerTripModel.deleteMany({ _id: p6Trip._id }),
+        OrderModel.deleteMany({ _id: { $in: [p6Ord1._id, p6Ord2._id] } }),
+      ]);
+    }
+
     console.log('\n================================================================');
     console.log(`BROWSER ISOLATION SUITE RESULTS: ${passed} PASSED, ${failed} FAILED`);
     console.log(`Screenshots saved in: ${SCREENSHOT_DIR}`);
@@ -905,6 +1190,12 @@ async function run() {
       OrderModel.deleteMany({ customerId: { $in: createdUserIds } }),
       CheckoutSessionModel.deleteMany({ customerId: { $in: createdUserIds } }),
       InventoryReservationModel.deleteMany({ customerId: { $in: createdUserIds } }),
+      TravellerTripModel.deleteMany({ travellerId: { $in: createdUserIds } }),
+      RoutePoolModel.deleteMany({ travellerId: { $in: createdUserIds } }),
+      mongoose.connection
+        .collection('partnerlivelocations')
+        .deleteMany({ partnerId: { $in: createdUserIds } })
+        .catch(() => {}),
       mongoose.connection
         .collection('consentrecords')
         .deleteMany({
