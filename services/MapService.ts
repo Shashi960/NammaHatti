@@ -6,11 +6,24 @@ export interface RouteDistanceResult {
   isFallback: boolean;
 }
 
+export interface RouteCorridorResult {
+  points: Array<{ lat: number; lng: number }>;
+  distanceKm: number;
+  durationMinutes: number | null;
+  isEstimate: boolean;
+  geometryType: 'GOOGLE_DIRECTIONS' | 'STRAIGHT_LINE_FALLBACK';
+}
+
 export interface IMapService {
   calculateDistance(
     origin: { lat: number; lng: number },
     destination: { lat: number; lng: number }
   ): Promise<RouteDistanceResult>;
+  getRouteCorridor(
+    origin: { lat: number; lng: number },
+    destination: { lat: number; lng: number },
+    vehicleType?: string
+  ): Promise<RouteCorridorResult>;
   geocode(address: string): Promise<Location[]>;
   reverseGeocode(lat: number, lng: number): Promise<Location>;
 }
@@ -75,6 +88,80 @@ export class DefaultMapService implements IMapService {
       distanceKm: dist,
       durationMinutes: estMinutes,
       isFallback: true,
+    };
+  }
+
+  /**
+   * Returns verified road corridor geometry via Google Directions when configured,
+   * or cleanly falls back to straight-line endpoints marked `isEstimate: true` without
+   * claiming road distance or fabricated arrival times.
+   */
+  async getRouteCorridor(
+    origin: { lat: number; lng: number },
+    destination: { lat: number; lng: number },
+    vehicleType?: string
+  ): Promise<RouteCorridorResult> {
+    if (this.apiKey) {
+      try {
+        const gMode =
+          vehicleType === 'WALKING'
+            ? 'walking'
+            : vehicleType === 'BICYCLE'
+            ? 'bicycling'
+            : 'driving';
+        const url = `https://maps.googleapis.com/maps/api/directions/json?origin=${origin.lat},${origin.lng}&destination=${destination.lat},${destination.lng}&mode=${gMode}&key=${this.apiKey}`;
+        const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
+        const data = await res.json();
+        const route0 = data?.routes?.[0];
+        const leg0 = route0?.legs?.[0];
+        if (data?.status === 'OK' && route0 && leg0) {
+          const decoded: Array<{ lat: number; lng: number }> = [];
+          const encoded = route0.overview_polyline?.points;
+          if (typeof encoded === 'string' && encoded.length > 0) {
+            let idx = 0;
+            let lat = 0;
+            let lng = 0;
+            while (idx < encoded.length) {
+              let b = 0;
+              let shift = 0;
+              let result = 0;
+              do {
+                b = encoded.charCodeAt(idx++) - 63;
+                result |= (b & 0x1f) << shift;
+                shift += 5;
+              } while (b >= 0x20 && idx < encoded.length);
+              lat += result & 1 ? ~(result >> 1) : result >> 1;
+              shift = 0;
+              result = 0;
+              do {
+                b = encoded.charCodeAt(idx++) - 63;
+                result |= (b & 0x1f) << shift;
+                shift += 5;
+              } while (b >= 0x20 && idx < encoded.length);
+              lng += result & 1 ? ~(result >> 1) : result >> 1;
+              decoded.push({ lat: lat / 1e5, lng: lng / 1e5 });
+            }
+          }
+          return {
+            points: decoded.length >= 2 ? decoded : [origin, destination],
+            distanceKm: Math.round(((leg0.distance?.value || 0) / 1000) * 100) / 100,
+            durationMinutes: Math.max(1, Math.round((leg0.duration?.value || 0) / 60)),
+            isEstimate: false,
+            geometryType: 'GOOGLE_DIRECTIONS',
+          };
+        }
+      } catch {
+        console.warn('Google Directions API unavailable, falling back to straight-line corridor estimate');
+      }
+    }
+
+    const straightKm = haversineDistanceKm(origin.lat, origin.lng, destination.lat, destination.lng);
+    return {
+      points: [origin, destination],
+      distanceKm: straightKm,
+      durationMinutes: null,
+      isEstimate: true,
+      geometryType: 'STRAIGHT_LINE_FALLBACK',
     };
   }
 
