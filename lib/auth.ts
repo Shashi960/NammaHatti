@@ -133,9 +133,10 @@ export async function getAuthenticatedSession(req?: NextRequest): Promise<UserSe
  */
 export async function requireAuthenticatedRequest(
   req: NextRequest,
-  allowedRoles?: UserRole[]
+  allowedRoles?: UserRole[],
+  opts?: { allowMultipart?: boolean }
 ): Promise<{ session: UserSession; errorResponse?: undefined } | { session?: undefined; errorResponse: NextResponse }> {
-  const csrf = verifyCsrfOrigin(req);
+  const csrf = verifyCsrfOrigin(req, opts);
   if (!csrf.ok && csrf.response) {
     return { errorResponse: csrf.response };
   }

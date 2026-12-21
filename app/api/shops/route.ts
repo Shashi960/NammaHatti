@@ -2,11 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { ShopModel } from '@/models/Shop';
 import { ProductModel } from '@/models/Product';
-import { UserModel } from '@/models/User';
 import { shopRegisterSchema } from '@/schemas/index';
 import { getAuthenticatedSession, requireAuthenticatedRequest } from '@/lib/auth';
-import { createSessionToken, getSessionCookieName } from '@/lib/session';
-import { getSessionCookieOptions } from '@/lib/config';
+import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
 import { createLocation } from '@/types/location';
 import { haversineDistanceKm } from '@/services/MapService';
 import { toOwnerOrAdminShopDTO, toPublicShopDTO } from '@/lib/dto';
@@ -107,19 +105,21 @@ export async function POST(req: NextRequest) {
     const session = auth.session;
 
     const body = await req.json();
+    await connectDB();
+
+    const storeCheck = await authorizeBusinessStoreAccess(req, session, {
+      body,
+      rejectStoreSelection: true,
+      allowAdmin: true,
+    });
+    if (storeCheck.errorResponse) return storeCheck.errorResponse;
+
     const parsed = shopRegisterSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message || 'Invalid shop data' },
         { status: 400 }
       );
-    }
-
-    await connectDB();
-
-    const existing = await ShopModel.findOne({ ownerId: session.userId });
-    if (existing && session.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'You have already registered a business' }, { status: 409 });
     }
 
     const locationObj = createLocation({
@@ -136,42 +136,29 @@ export async function POST(req: NextRequest) {
 
     const shop = await ShopModel.create({
       ownerId: session.userId,
-      businessName: parsed.data.businessName,
-      contactName: parsed.data.contactName,
-      phone: parsed.data.phone,
-      email: parsed.data.email,
-      category: parsed.data.category,
+      businessName: parsed.data.businessName.trim(),
+      contactName: parsed.data.contactName.trim(),
+      phone: parsed.data.phone.trim(),
+      email: parsed.data.email.trim(),
+      category: parsed.data.category.trim(),
       description: parsed.data.description,
-      address: parsed.data.address,
+      address: parsed.data.address.trim(),
       landmark: parsed.data.landmark,
       openingTime: parsed.data.openingTime,
       closingTime: parsed.data.closingTime,
       minOrderAmount: parsed.data.minOrderAmount,
+      businessRegistrationNumber: parsed.data.businessRegistrationNumber || '',
+      images: parsed.data.images || [],
       location: locationObj,
       verificationStatus: 'PENDING',
       rating: null,
       reviewCount: 0,
     });
 
-    const newShopId = shop._id.toString();
-    await UserModel.findByIdAndUpdate(session.userId, { shopId: newShopId });
-
-    // Refresh JWT cookie with new shopId so shop owner sees dashboard/orders immediately without re-login
-    const updatedToken = await createSessionToken({
-      ...session,
-      shopId: newShopId,
-    });
-
-    const response = NextResponse.json({
+    return NextResponse.json({
       success: true,
       shop: toOwnerOrAdminShopDTO(shop.toObject()),
     });
-    response.cookies.set(
-      getSessionCookieName(),
-      updatedToken,
-      getSessionCookieOptions(7 * 24 * 60 * 60)
-    );
-    return response;
   } catch (err: any) {
     console.error('Create shop error:', err);
     return NextResponse.json({ error: 'Failed to create shop' }, { status: 500 });

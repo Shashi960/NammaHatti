@@ -70,7 +70,10 @@ export function clearRateLimitsForTest(): void {
  * Verifies same-origin for cookie-authenticated state-changing requests (CSRF defense).
  * Also validates Content-Type on JSON mutations when present so simple cross-site HTML forms are blocked.
  */
-export function verifyCsrfOrigin(req: NextRequest): { ok: boolean; response?: NextResponse } {
+export function verifyCsrfOrigin(
+  req: NextRequest,
+  opts?: { allowMultipart?: boolean }
+): { ok: boolean; response?: NextResponse } {
   const method = req.method.toUpperCase();
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
     return { ok: true };
@@ -118,16 +121,21 @@ export function verifyCsrfOrigin(req: NextRequest): { ok: boolean; response?: Ne
     }
   }
 
-  // Require application/json if a body content-type header is sent on JSON endpoints
+  // Require application/json on JSON endpoints (or multipart/form-data where explicitly allowed)
   const contentType = req.headers.get('content-type');
-  if (contentType && !contentType.toLowerCase().includes('application/json')) {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        { error: 'Invalid Content-Type: application/json required' },
-        { status: 415 }
-      ),
-    };
+  if (contentType) {
+    const lower = contentType.toLowerCase();
+    const isJson = lower.includes('application/json');
+    const isMultipart = Boolean(opts?.allowMultipart && lower.includes('multipart/form-data'));
+    if (!isJson && !isMultipart) {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          { error: 'Invalid Content-Type: application/json required' },
+          { status: 415 }
+        ),
+      };
+    }
   }
 
   return { ok: true };
