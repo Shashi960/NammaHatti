@@ -32,13 +32,17 @@ const UserSchema = new Schema<IUser>(
     activeRole: {
       type: String,
       enum: ['CUSTOMER', 'SHOP', 'TRAVELLER', 'ADMIN'],
-      default: 'CUSTOMER',
+      default: function (this: { role?: UserRole }) {
+        return this.role || 'CUSTOMER';
+      },
       index: true,
     },
     roles: {
       type: [String],
       enum: ['CUSTOMER', 'SHOP', 'TRAVELLER', 'ADMIN'],
-      default: ['CUSTOMER'],
+      default: function (this: { role?: UserRole }) {
+        return this.role ? [this.role] : ['CUSTOMER'];
+      },
     },
     status: {
       type: String,
