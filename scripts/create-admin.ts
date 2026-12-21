@@ -44,6 +44,8 @@ async function createAdmin() {
     passwordHash,
     phone,
     role: 'ADMIN',
+    activeRole: 'ADMIN',
+    roles: ['ADMIN'],
     status: 'ACTIVE',
     tokenVersion: 0,
   });

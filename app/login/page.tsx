@@ -4,6 +4,7 @@ import React, { useState, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
+import { getDashboardPathForRole, sanitizeRelativeRedirect } from '@/lib/redirects';
 import { Lock, Mail, Loader2, Sparkles, Shield, Store, Car, User } from 'lucide-react';
 
 function LoginForm() {
@@ -40,23 +41,11 @@ function LoginForm() {
 
       login(data.user);
 
-      if (redirectUrl) {
-        router.push(redirectUrl);
+      const safeTarget = sanitizeRelativeRedirect(redirectUrl);
+      if (safeTarget) {
+        router.push(safeTarget);
       } else {
-        switch (data.user.role) {
-          case 'SHOP':
-            router.push('/shop/dashboard');
-            break;
-          case 'TRAVELLER':
-            router.push('/traveller/dashboard');
-            break;
-          case 'ADMIN':
-            router.push('/admin/dashboard');
-            break;
-          default:
-            router.push('/customer/dashboard');
-            break;
-        }
+        router.push(getDashboardPathForRole(data.user.activeRole || data.user.role));
       }
     } catch (err: any) {
       setError('An error occurred during sign in');

@@ -45,9 +45,9 @@ function RegisterForm() {
       login(data.user);
 
       if (role === 'SHOP') {
-        router.push('/shop/setup');
+        router.push('/business/shop-details');
       } else if (role === 'TRAVELLER') {
-        router.push('/traveller/verification');
+        router.push('/partner/verification');
       } else {
         router.push('/customer/dashboard');
       }

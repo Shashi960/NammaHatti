@@ -15,7 +15,9 @@ export async function GET(req: NextRequest) {
 
     await connectDB();
 
-    const travellers: any[] = await UserModel.find({ role: 'TRAVELLER' })
+    const travellers: any[] = await UserModel.find({
+      $or: [{ role: 'TRAVELLER' }, { roles: 'TRAVELLER' }],
+    })
       .select('-passwordHash')
       .sort({ createdAt: -1 })
       .lean();

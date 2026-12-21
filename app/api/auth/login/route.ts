@@ -4,7 +4,7 @@ import { UserModel } from '@/models/User';
 import { ShopModel } from '@/models/Shop';
 import { KYCVerificationModel } from '@/models/KYCVerification';
 import { loginSchema } from '@/schemas/auth';
-import { verifyPassword } from '@/lib/auth';
+import { verifyPassword, resolveAuthoritativeRoles } from '@/lib/auth';
 import { createSessionToken, getSessionCookieName } from '@/lib/session';
 import { getSessionCookieOptions } from '@/lib/config';
 import { checkRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
@@ -60,8 +60,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 });
     }
 
+    const { roles, activeRole } = resolveAuthoritativeRoles(user);
+
     let shopId = user.shopId;
-    if (user.role === 'SHOP' && !shopId) {
+    if ((activeRole === 'SHOP' || roles.includes('SHOP')) && !shopId) {
       const shop = await ShopModel.findOne({ ownerId: user._id.toString() });
       if (shop) {
         shopId = shop._id.toString();
@@ -71,7 +73,7 @@ export async function POST(req: NextRequest) {
     }
 
     let isKycVerified = false;
-    if (user.role === 'TRAVELLER') {
+    if (activeRole === 'TRAVELLER' || roles.includes('TRAVELLER')) {
       const kyc = await KYCVerificationModel.findOne({ partnerId: user._id.toString() });
       isKycVerified = kyc?.status === 'VERIFIED';
     }
@@ -81,7 +83,9 @@ export async function POST(req: NextRequest) {
       name: user.name,
       email: user.email,
       phone: user.phone,
-      role: user.role,
+      role: activeRole,
+      activeRole,
+      roles,
       status: user.status,
       shopId,
       isKycVerified,

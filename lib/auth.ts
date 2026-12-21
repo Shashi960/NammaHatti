@@ -8,6 +8,41 @@ import { ShopModel } from '@/models/Shop';
 import { KYCVerificationModel } from '@/models/KYCVerification';
 import { verifyCsrfOrigin } from './security';
 
+const VALID_ROLES: readonly UserRole[] = ['CUSTOMER', 'SHOP', 'TRAVELLER', 'ADMIN'];
+
+export function resolveAuthoritativeRoles(dbUser: {
+  role?: unknown;
+  roles?: unknown;
+  activeRole?: unknown;
+}): { roles: UserRole[]; activeRole: UserRole } {
+  const legacyRole: UserRole = VALID_ROLES.includes(dbUser.role as UserRole)
+    ? (dbUser.role as UserRole)
+    : 'CUSTOMER';
+
+  const rawRoles = Array.isArray(dbUser.roles)
+    ? dbUser.roles.filter((r): r is UserRole => VALID_ROLES.includes(r as UserRole))
+    : [];
+
+  const roles = Array.from(new Set(rawRoles.length > 0 ? rawRoles : [legacyRole]));
+  const candidateActive = dbUser.activeRole as UserRole | undefined;
+  const activeRole: UserRole =
+    candidateActive && roles.includes(candidateActive)
+      ? candidateActive
+      : roles.includes(legacyRole)
+      ? legacyRole
+      : roles[0];
+
+  return { roles, activeRole };
+}
+
+export function getSwitchableMarketplaceRoles(
+  roles: UserRole[],
+  activeRole: UserRole
+): UserRole[] {
+  if (activeRole === 'ADMIN') return [];
+  return roles.filter((r) => r !== 'ADMIN');
+}
+
 export async function hashPassword(password: string): Promise<string> {
   const salt = await bcrypt.genSalt(10);
   return bcrypt.hash(password, salt);
@@ -33,7 +68,8 @@ export function requireRole(
   if (session.status === 'SUSPENDED') {
     return { allowed: false, error: 'Account suspended. Contact support.' };
   }
-  if (!allowedRoles.includes(session.role)) {
+  const activeRole = session.activeRole || session.role;
+  if (!allowedRoles.includes(activeRole)) {
     return { allowed: false, error: `Forbidden: Requires role ${allowedRoles.join(' or ')}` };
   }
   return { allowed: true };
@@ -43,7 +79,8 @@ export function requireRole(
  * Loads the authoritative session validated directly against MongoDB:
  * - Rejects revoked tokens (tokenVersion mismatch)
  * - Immediately blocks SUSPENDED users
- * - Resolves fresh shopId for SHOP owners and fresh isKycVerified for TRAVELLERs
+ * - Resolves authoritative roles[] and activeRole from the database
+ * - Resolves shopId for SHOP accounts and fresh isKycVerified for TRAVELLER accounts
  */
 export async function getAuthenticatedSession(req?: NextRequest): Promise<UserSession | null> {
   const tokenSession = req ? await getSessionFromRequest(req) : await getCurrentSession();
@@ -53,7 +90,7 @@ export async function getAuthenticatedSession(req?: NextRequest): Promise<UserSe
 
   await connectDB();
   const dbUser: any = await UserModel.findById(tokenSession.userId)
-    .select('name email phone role status shopId tokenVersion')
+    .select('name email phone role roles activeRole status shopId tokenVersion')
     .lean();
 
   if (!dbUser || dbUser.status === 'SUSPENDED') {
@@ -66,8 +103,10 @@ export async function getAuthenticatedSession(req?: NextRequest): Promise<UserSe
     return null;
   }
 
+  const { roles, activeRole } = resolveAuthoritativeRoles(dbUser);
+
   let shopId = dbUser.shopId;
-  if (dbUser.role === 'SHOP' && !shopId) {
+  if ((activeRole === 'SHOP' || roles.includes('SHOP')) && !shopId) {
     const shop: any = await ShopModel.findOne({ ownerId: dbUser._id.toString() })
       .select('_id')
       .lean();
@@ -78,7 +117,7 @@ export async function getAuthenticatedSession(req?: NextRequest): Promise<UserSe
   }
 
   let isKycVerified = false;
-  if (dbUser.role === 'TRAVELLER') {
+  if (activeRole === 'TRAVELLER' || roles.includes('TRAVELLER')) {
     const kyc: any = await KYCVerificationModel.findOne({ partnerId: dbUser._id.toString() })
       .select('status')
       .lean();
@@ -90,7 +129,9 @@ export async function getAuthenticatedSession(req?: NextRequest): Promise<UserSe
     name: dbUser.name,
     email: dbUser.email,
     phone: dbUser.phone,
-    role: dbUser.role,
+    role: activeRole,
+    activeRole,
+    roles,
     status: dbUser.status,
     shopId,
     isKycVerified,
@@ -100,7 +141,7 @@ export async function getAuthenticatedSession(req?: NextRequest): Promise<UserSe
 
 /**
  * Unified API route guard combining CSRF origin validation, DB-backed auth,
- * suspension rejection, and optional role checks.
+ * suspension rejection, and activeRole checks.
  */
 export async function requireAuthenticatedRequest(
   req: NextRequest,
@@ -121,10 +162,10 @@ export async function requireAuthenticatedRequest(
     };
   }
 
-  if (allowedRoles && !allowedRoles.includes(session.role)) {
+  if (allowedRoles && !allowedRoles.includes(session.activeRole)) {
     return {
       errorResponse: NextResponse.json(
-        { error: `Forbidden: Requires role ${allowedRoles.join(' or ')}` },
+        { error: `Forbidden: Requires active role ${allowedRoles.join(' or ')}` },
         { status: 403 }
       ),
     };

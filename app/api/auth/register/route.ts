@@ -24,11 +24,12 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
 
     // Explicit privilege-escalation defense before Zod parsing
-    if (
-      body &&
-      typeof body.role === 'string' &&
-      !PUBLIC_REGISTER_ROLES.includes(body.role as any)
-    ) {
+    const hasTamperedAdminRole =
+      (body && typeof body.role === 'string' && !PUBLIC_REGISTER_ROLES.includes(body.role as any)) ||
+      (body && typeof body.activeRole === 'string' && body.activeRole === 'ADMIN') ||
+      (body && Array.isArray(body.roles) && body.roles.includes('ADMIN'));
+
+    if (hasTamperedAdminRole) {
       return NextResponse.json(
         { error: 'Forbidden: Only CUSTOMER, SHOP, or TRAVELLER accounts can self-register.' },
         { status: 403 }
@@ -58,6 +59,8 @@ export async function POST(req: NextRequest) {
       passwordHash,
       phone: parsed.data.phone.trim(),
       role: parsed.data.role,
+      activeRole: parsed.data.role,
+      roles: [parsed.data.role],
       status: 'ACTIVE',
       tokenVersion: 0,
     });
@@ -67,7 +70,9 @@ export async function POST(req: NextRequest) {
       name: user.name,
       email: user.email,
       phone: user.phone,
-      role: user.role,
+      role: user.activeRole,
+      activeRole: user.activeRole,
+      roles: user.roles,
       status: user.status,
       tokenVersion: user.tokenVersion ?? 0,
     };

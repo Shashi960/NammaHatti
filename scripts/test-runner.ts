@@ -49,6 +49,8 @@ async function runTestSuite() {
     name: 'Test Customer',
     email: 'cust@test.local',
     role: 'CUSTOMER' as const,
+    activeRole: 'CUSTOMER' as const,
+    roles: ['CUSTOMER' as const],
     status: 'ACTIVE' as const,
   };
   const token = await createSessionToken(sessionPayload);

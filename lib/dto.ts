@@ -80,12 +80,17 @@ export function toProductDTO(
 
 export function toSafeUserDTO(user: any) {
   if (!user) return null;
+  const role = user.activeRole || user.role;
+  const roles =
+    Array.isArray(user.roles) && user.roles.length > 0 ? user.roles : [user.role || role];
   return {
     _id: stringifyId(user._id),
     name: user.name,
     email: user.email,
     phone: user.phone || '',
-    role: user.role,
+    role,
+    activeRole: role,
+    roles,
     status: user.status,
     shopId: user.shopId,
     createdAt: user.createdAt,

@@ -1,5 +1,7 @@
 export type UserRole = 'CUSTOMER' | 'SHOP' | 'TRAVELLER' | 'ADMIN';
 
+export type MarketplaceRole = 'CUSTOMER' | 'SHOP' | 'TRAVELLER';
+
 export type UserStatus = 'ACTIVE' | 'SUSPENDED';
 
 export interface UserSession {
@@ -7,7 +9,10 @@ export interface UserSession {
   name: string;
   email: string;
   phone?: string;
+  /** Active role used by existing guards; kept equal to activeRole. */
   role: UserRole;
+  activeRole: UserRole;
+  roles: UserRole[];
   status: UserStatus;
   shopId?: string;
   isKycVerified?: boolean;
@@ -21,6 +26,8 @@ export interface User {
   passwordHash: string;
   phone: string;
   role: UserRole;
+  activeRole: UserRole;
+  roles: UserRole[];
   status: UserStatus;
   shopId?: string;
   tokenVersion: number;

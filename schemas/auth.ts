@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const PUBLIC_REGISTER_ROLES = ['CUSTOMER', 'SHOP', 'TRAVELLER'] as const;
+export const MARKETPLACE_ROLES = ['CUSTOMER', 'SHOP', 'TRAVELLER'] as const;
 
 export const registerSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters').max(100),
@@ -15,5 +16,10 @@ export const loginSchema = z.object({
   password: z.string().min(1, 'Password is required'),
 });
 
+export const switchRoleSchema = z.object({
+  role: z.enum(MARKETPLACE_ROLES),
+});
+
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
+export type SwitchRoleInput = z.infer<typeof switchRoleSchema>;

@@ -7,6 +7,8 @@ export interface IUser extends Document {
   passwordHash: string;
   phone: string;
   role: UserRole;
+  activeRole: UserRole;
+  roles: UserRole[];
   status: UserStatus;
   shopId?: string;
   tokenVersion: number;
@@ -26,6 +28,17 @@ const UserSchema = new Schema<IUser>(
       enum: ['CUSTOMER', 'SHOP', 'TRAVELLER', 'ADMIN'],
       default: 'CUSTOMER',
       index: true,
+    },
+    activeRole: {
+      type: String,
+      enum: ['CUSTOMER', 'SHOP', 'TRAVELLER', 'ADMIN'],
+      default: 'CUSTOMER',
+      index: true,
+    },
+    roles: {
+      type: [String],
+      enum: ['CUSTOMER', 'SHOP', 'TRAVELLER', 'ADMIN'],
+      default: ['CUSTOMER'],
     },
     status: {
       type: String,
