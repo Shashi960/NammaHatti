@@ -1,9 +1,12 @@
+import mongoose from 'mongoose';
 import { OrderModel } from '@/models/Order';
 import { RoutePoolModel } from '@/models/RoutePool';
 import { PartnerLocalityModel } from '@/models/PartnerLocality';
 import { KYCVerificationModel } from '@/models/KYCVerification';
 import { BusinessRulesModel } from '@/models/BusinessRules';
 import { TravellerTripModel } from '@/models/TravellerTrip';
+import { ShopModel } from '@/models/Shop';
+import { isStorePubliclyOrderable } from '@/lib/shopVerification';
 import { Order } from '@/types/order';
 import { TravellerTrip } from '@/types/traveller';
 import { RoutePool, PickupStop } from '@/types/routePool';
@@ -72,11 +75,24 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
     const matchRadiusKm = rulesDoc?.orderMatchRadiusKm || DEFAULT_BUSINESS_RULES.orderMatchRadiusKm;
     const partnerRadiusKm = Math.min(locality.radiusKm || 5, rulesDoc?.partnerMaxRadiusKm || 7);
 
-    // 4. Query candidate orders: unassigned & ready/matching
+    // 4. Query candidate orders: unassigned & ready/matching from currently VERIFIED shops only
     const candidateOrders: any[] = await OrderModel.find({
       orderStatus: { $in: ['READY_FOR_PICKUP', 'SHOP_CONFIRMED', 'PREPARING', 'ROUTE_MATCHING'] },
       travellerId: { $in: [null, undefined, ''] },
     }).lean();
+
+    const candidateShopIds = Array.from(
+      new Set(candidateOrders.map((o) => String(o.shopId)).filter((id) => mongoose.Types.ObjectId.isValid(id)))
+    );
+    const candidateShops: any[] =
+      candidateShopIds.length > 0
+        ? await ShopModel.find({ _id: { $in: candidateShopIds } })
+            .select('_id verificationStatus')
+            .lean()
+        : [];
+    const verifiedShopSet = new Set(
+      candidateShops.filter((s) => isStorePubliclyOrderable(s)).map((s) => s._id.toString())
+    );
 
     const compatibleOrders: Order[] = [];
     const explanations: RouteMatchExplanation[] = [];
@@ -85,6 +101,9 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
     let currentWeight = trip.currentWeightKg || 0;
 
     for (const order of candidateOrders) {
+      if (!verifiedShopSet.has(String(order.shopId))) {
+        continue;
+      }
       const reasons: string[] = [];
       let isEligible = true;
 

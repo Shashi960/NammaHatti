@@ -41,6 +41,27 @@ export function toOwnerOrAdminShopDTO(shop: any) {
     phone: shop.phone,
     email: shop.email,
     businessRegistrationNumber: shop.businessRegistrationNumber || '',
+    reviewVersion: shop.reviewVersion ?? 0,
+    submissionAttempts: shop.submissionAttempts ?? 0,
+    submittedAt: shop.submittedAt || null,
+    lastReviewedBy: shop.lastReviewedBy || undefined,
+    lastReviewedAt: shop.lastReviewedAt || null,
+    decisionReason: shop.decisionReason || '',
+    additionalInfoRequest: shop.additionalInfoRequest || '',
+    contactVerified: Boolean(shop.contactVerified),
+    contactVerifiedBy: shop.contactVerifiedBy || undefined,
+    contactVerifiedAt: shop.contactVerifiedAt || null,
+    contactVerificationMethod: shop.contactVerificationMethod || '',
+    contactVerificationNote: shop.contactVerificationNote || '',
+    verificationEvidenceImages: Array.isArray(shop.verificationEvidenceImages)
+      ? shop.verificationEvidenceImages
+      : [],
+    pendingChanges: shop.pendingChanges || null,
+    verificationHistory: Array.isArray(shop.verificationHistory)
+      ? shop.verificationHistory
+      : [],
+    consentVersion: shop.consentVersion || '',
+    consentAcceptedAt: shop.consentAcceptedAt || null,
     updatedAt: shop.updatedAt,
   };
 }
@@ -147,6 +168,8 @@ export function toReportDTO(report: any) {
     reporterName: report.reporterName,
     reporterRole: report.reporterRole,
     orderId: report.orderId || undefined,
+    shopId: report.shopId || undefined,
+    shopName: report.shopName || undefined,
     category: report.category,
     description: report.description,
     status: report.status,
@@ -246,9 +269,14 @@ export function toAdminActionDTO(log: any) {
     _id: stringifyId(log._id),
     adminId: log.adminId,
     adminEmail: log.adminEmail,
+    actorRole: log.actorRole || 'ADMIN',
     action: log.action,
     targetType: log.targetType,
     targetId: log.targetId,
+    previousStatus: log.previousStatus || '',
+    newStatus: log.newStatus || '',
+    reason: log.reason || '',
+    changedFields: Array.isArray(log.changedFields) ? log.changedFields : [],
     details: log.details,
     createdAt: log.createdAt,
   };

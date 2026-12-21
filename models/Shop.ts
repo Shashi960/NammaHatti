@@ -1,6 +1,10 @@
 import mongoose, { Schema, Document } from 'mongoose';
 import { LocationSubSchema } from './LocationSchema';
-import { ShopVerificationStatus } from '@/types/shop';
+import {
+  ShopVerificationStatus,
+  ShopPendingChanges,
+  ShopVerificationHistoryEntry,
+} from '@/types/shop';
 import { Location } from '@/types/location';
 
 export interface IShop extends Document {
@@ -16,7 +20,24 @@ export interface IShop extends Document {
   openingTime: string;
   closingTime: string;
   images: string[];
+  verificationEvidenceImages: string[];
   verificationStatus: ShopVerificationStatus;
+  reviewVersion: number;
+  submissionAttempts: number;
+  submittedAt?: Date;
+  lastReviewedBy?: string;
+  lastReviewedAt?: Date;
+  decisionReason?: string;
+  additionalInfoRequest?: string;
+  contactVerified: boolean;
+  contactVerifiedBy?: string;
+  contactVerifiedAt?: Date;
+  contactVerificationMethod?: 'PHONE_CALL' | 'IN_PERSON_VISIT' | '';
+  contactVerificationNote?: string;
+  pendingChanges?: ShopPendingChanges | null;
+  verificationHistory: ShopVerificationHistoryEntry[];
+  consentVersion?: string;
+  consentAcceptedAt?: Date;
   businessRegistrationNumber?: string;
   minOrderAmount: number;
   location: Location;
@@ -40,12 +61,41 @@ const ShopSchema = new Schema<IShop>(
     openingTime: { type: String, default: '08:00' },
     closingTime: { type: String, default: '21:00' },
     images: { type: [String], default: [] },
+    verificationEvidenceImages: { type: [String], default: [] },
     verificationStatus: {
       type: String,
-      enum: ['PENDING', 'VERIFIED', 'REJECTED', 'SUSPENDED'],
-      default: 'PENDING',
+      enum: [
+        'DRAFT',
+        'PENDING_VERIFICATION',
+        'UNDER_REVIEW',
+        'ADDITIONAL_INFORMATION_REQUIRED',
+        'VERIFIED',
+        'REJECTED',
+        'SUSPENDED',
+      ],
+      default: 'DRAFT',
       index: true,
     },
+    reviewVersion: { type: Number, default: 0 },
+    submissionAttempts: { type: Number, default: 0 },
+    submittedAt: { type: Date },
+    lastReviewedBy: { type: String },
+    lastReviewedAt: { type: Date },
+    decisionReason: { type: String, default: '' },
+    additionalInfoRequest: { type: String, default: '' },
+    contactVerified: { type: Boolean, default: false },
+    contactVerifiedBy: { type: String },
+    contactVerifiedAt: { type: Date },
+    contactVerificationMethod: {
+      type: String,
+      enum: ['', 'PHONE_CALL', 'IN_PERSON_VISIT'],
+      default: '',
+    },
+    contactVerificationNote: { type: String, default: '' },
+    pendingChanges: { type: Schema.Types.Mixed, default: null },
+    verificationHistory: { type: Schema.Types.Mixed, default: [] },
+    consentVersion: { type: String, default: '' },
+    consentAcceptedAt: { type: Date },
     businessRegistrationNumber: { type: String, default: '', trim: true, maxlength: 64 },
     minOrderAmount: { type: Number, default: 0 },
     location: { type: LocationSubSchema, required: true },

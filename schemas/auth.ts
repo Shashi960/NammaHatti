@@ -9,6 +9,9 @@ export const registerSchema = z.object({
   password: z.string().min(8, 'Password must be at least 8 characters').max(128),
   phone: z.string().min(8, 'Phone number must be at least 8 digits').max(24),
   role: z.enum(PUBLIC_REGISTER_ROLES).default('CUSTOMER'),
+  consentAccepted: z.literal(true, {
+    error: 'You must agree to the Draft Terms and Privacy Policy before creating an account',
+  }),
 });
 
 export const loginSchema = z.object({

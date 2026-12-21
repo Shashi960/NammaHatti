@@ -46,6 +46,8 @@ export interface IOrder extends Document {
   deliveredAt?: Date;
   cancellationReason?: string;
   disputeReason?: string;
+  requiresAdminResolution?: boolean;
+  suspensionFlagReason?: string;
   statusHistory: StatusHistoryEntry[];
   createdAt: Date;
   updatedAt: Date;
@@ -152,6 +154,8 @@ const OrderSchema = new Schema<IOrder>(
     deliveredAt: { type: Date },
     cancellationReason: { type: String },
     disputeReason: { type: String },
+    requiresAdminResolution: { type: Boolean, default: false, index: true },
+    suspensionFlagReason: { type: String },
     statusHistory: { type: [StatusHistorySchema], default: [] },
   },
   { timestamps: true }

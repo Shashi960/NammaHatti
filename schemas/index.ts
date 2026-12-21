@@ -139,19 +139,29 @@ export const verifyOtpSchema = z.object({
   otp: z.string().length(6, 'OTP must be 6 digits'),
 });
 
-export const reportProblemSchema = z.object({
-  orderId: z.string().optional(),
-  category: z.enum([
-    'ORDER_NOT_RECEIVED',
-    'WRONG_PRODUCT',
-    'DAMAGED_ITEM',
-    'SHOP_ISSUE',
-    'TRAVELLER_ISSUE',
-    'PAYMENT_ISSUE',
-    'OTHER',
-  ]),
-  description: z.string().min(10, 'Description must be at least 10 characters'),
-});
+export const reportProblemSchema = z
+  .object({
+    orderId: z.string().optional(),
+    shopId: z.string().optional(),
+    category: z.enum([
+      'ORDER_NOT_RECEIVED',
+      'WRONG_PRODUCT',
+      'DAMAGED_ITEM',
+      'SHOP_ISSUE',
+      'TRAVELLER_ISSUE',
+      'PAYMENT_ISSUE',
+      'FAKE_SHOP',
+      'INCORRECT_INFO',
+      'MISLEADING_LISTING',
+      'SUSPICIOUS_PRICE',
+      'SHOP_MISCONDUCT',
+      'OTHER',
+    ]),
+    description: z.string().min(10, 'Description must be at least 10 characters').max(1500),
+  })
+  .refine((d) => Boolean(d.orderId || d.shopId), {
+    message: 'Either an order or shop reference is required to submit a report',
+  });
 
 export const reviewSchema = z.object({
   orderId: z.string().min(1),
