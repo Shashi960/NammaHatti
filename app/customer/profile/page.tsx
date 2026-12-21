@@ -1,22 +1,103 @@
 'use client';
 
 import React, { useState } from 'react';
-import { User, MapPin, Phone, Mail, ShieldCheck } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { User, MapPin, Phone, Mail, ShieldCheck, Store, Truck, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useLocation } from '@/context/LocationContext';
 import { LocationPicker } from '@/components/maps/LocationPicker';
+import { createLocation, Location } from '@/types/location';
 
 export default function CustomerProfilePage() {
-  const { user } = useAuth();
+  const router = useRouter();
+  const { user, refreshUser } = useAuth();
   const { currentLocation, setCurrentLocation, savedLocations } = useLocation();
   const [showPicker, setShowPicker] = useState(false);
+
+  const [applyMode, setApplyMode] = useState<'NONE' | 'SHOP_OWNER' | 'DELIVERY_PARTNER'>('NONE');
+  const [submitting, setSubmitting] = useState(false);
+  const [applyError, setApplyError] = useState('');
+
+  // Become Shop Owner fields
+  const [shopName, setShopName] = useState('');
+  const [shopCategory, setShopCategory] = useState('Grocery & Essentials');
+  const [shopAddress, setShopAddress] = useState('');
+  const [shopLoc, setShopLoc] = useState<Location>(
+    createLocation({
+      formattedAddress: currentLocation.formattedAddress || 'Shop Main Road',
+      latitude: currentLocation.latitude || 12.9716,
+      longitude: currentLocation.longitude || 77.5946,
+      city: currentLocation.city || 'Local Town',
+    })
+  );
+
+  // Become Delivery Partner fields
+  const [localityName, setLocalityName] = useState('');
+  const [partnerCity, setPartnerCity] = useState(currentLocation.city || '');
+  const [radiusKm, setRadiusKm] = useState(5);
+
+  const hasShopRole = Boolean(user?.roles?.includes('SHOP'));
+  const hasPartnerRole = Boolean(user?.roles?.includes('TRAVELLER'));
+
+  const handleApplySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    setApplyError('');
+    setSubmitting(true);
+
+    try {
+      const payload =
+        applyMode === 'SHOP_OWNER'
+          ? {
+              applicationType: 'SHOP_OWNER',
+              businessName: shopName,
+              contactName: user.name,
+              phone: user.phone || '+91 9000000000',
+              email: user.email,
+              category: shopCategory,
+              address: shopAddress || shopLoc.formattedAddress,
+              location: {
+                ...shopLoc,
+                formattedAddress: shopAddress || shopLoc.formattedAddress,
+              },
+            }
+          : {
+              applicationType: 'DELIVERY_PARTNER',
+              localityName: localityName || partnerCity,
+              city: partnerCity || currentLocation.city || 'Local Town',
+              latitude: currentLocation.latitude || 12.9716,
+              longitude: currentLocation.longitude || 77.5946,
+              radiusKm: Math.min(7, Math.max(1, Number(radiusKm) || 5)),
+            };
+
+      const res = await fetch('/api/auth/apply-role', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setApplyError(data.error || 'Application failed');
+        setSubmitting(false);
+        return;
+      }
+
+      await refreshUser();
+      setApplyMode('NONE');
+      router.push(data.redirectTo || (applyMode === 'SHOP_OWNER' ? '/business/dashboard' : '/partner/verification'));
+    } catch {
+      setApplyError('Network error submitting application');
+      setSubmitting(false);
+    }
+  };
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 space-y-6">
       <div className="border-b border-slate-200 pb-4">
         <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">My Profile & Addresses</h1>
         <p className="text-xs text-slate-500 mt-1">
-          Manage your WayBasket customer account details and saved delivery locations.
+          Manage your WayBasket customer account details, delivery locations, or apply for Merchant / Delivery Partner verification.
         </p>
       </div>
 
@@ -46,6 +127,81 @@ export default function CustomerProfilePage() {
         </div>
       </div>
 
+      {/* Role Applications */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+        <div>
+          <h3 className="font-bold text-sm text-slate-900">Sell or Deliver with WayBasket</h3>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Applications always start in <strong>PENDING verification</strong> and require admin approval before public visibility or route acceptance.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="rounded-xl border border-slate-200 p-4 flex flex-col justify-between gap-3">
+            <div>
+              <p className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
+                <Store className="h-4 w-4 text-[#0f766e]" />
+                <span>Become a Shop Owner</span>
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Register your local shop. Your first store begins in pending verification until reviewed.
+              </p>
+            </div>
+            {hasShopRole ? (
+              <Link
+                href="/business/dashboard"
+                className="rounded-full bg-slate-100 px-4 py-2 text-center text-xs font-bold text-slate-800 hover:bg-slate-200"
+              >
+                Open Business Workspace →
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setApplyError('');
+                  setApplyMode('SHOP_OWNER');
+                }}
+                className="rounded-full bg-[#0f766e] px-4 py-2 text-xs font-bold text-white hover:bg-teal-800"
+              >
+                Apply as Shop Owner
+              </button>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-slate-200 p-4 flex flex-col justify-between gap-3">
+            <div>
+              <p className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
+                <Truck className="h-4 w-4 text-[#0f766e]" />
+                <span>Become a Delivery Partner</span>
+              </p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Submit your residential locality for KYC verification to collect & deliver pooled orders on your route.
+              </p>
+            </div>
+            {hasPartnerRole ? (
+              <Link
+                href="/partner/verification"
+                className="rounded-full bg-slate-100 px-4 py-2 text-center text-xs font-bold text-slate-800 hover:bg-slate-200"
+              >
+                View Partner Verification →
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setApplyError('');
+                  setApplyMode('DELIVERY_PARTNER');
+                }}
+                className="rounded-full border border-[#0f766e] bg-teal-50 px-4 py-2 text-xs font-bold text-[#0f766e] hover:bg-teal-100"
+              >
+                Apply as Delivery Partner
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Delivery Location */}
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -85,6 +241,115 @@ export default function CustomerProfilePage() {
           </div>
         )}
       </div>
+
+      {applyMode !== 'NONE' && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="font-bold text-slate-900">
+                {applyMode === 'SHOP_OWNER'
+                  ? 'Apply: Become a Shop Owner'
+                  : 'Apply: Become a Delivery Partner'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setApplyMode('NONE')}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            {applyError && (
+              <div className="rounded-lg bg-rose-50 p-2.5 text-xs text-rose-700">{applyError}</div>
+            )}
+            <form onSubmit={handleApplySubmit} className="space-y-3 text-xs">
+              {applyMode === 'SHOP_OWNER' ? (
+                <>
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">Business Name</label>
+                    <input
+                      type="text"
+                      required
+                      value={shopName}
+                      onChange={(e) => setShopName(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 p-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">Category</label>
+                    <input
+                      type="text"
+                      required
+                      value={shopCategory}
+                      onChange={(e) => setShopCategory(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 p-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">Store Address</label>
+                    <input
+                      type="text"
+                      required
+                      value={shopAddress}
+                      onChange={(e) => {
+                        setShopAddress(e.target.value);
+                        setShopLoc((prev) => ({ ...prev, formattedAddress: e.target.value }));
+                      }}
+                      className="w-full rounded-lg border border-slate-300 p-2"
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">
+                      Residential Locality Name
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={localityName}
+                      onChange={(e) => setLocalityName(e.target.value)}
+                      placeholder="e.g. Ward 4 Center"
+                      className="w-full rounded-lg border border-slate-300 p-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">City / Town</label>
+                    <input
+                      type="text"
+                      required
+                      value={partnerCity}
+                      onChange={(e) => setPartnerCity(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 p-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-medium text-slate-700 mb-1">
+                      Preferred Delivery Radius (1–7 km)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={7}
+                      value={radiusKm}
+                      onChange={(e) => setRadiusKm(Number(e.target.value))}
+                      className="w-full rounded-lg border border-slate-300 p-2"
+                    />
+                  </div>
+                </>
+              )}
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full rounded-full bg-[#0f766e] py-2.5 font-bold text-white hover:bg-teal-800 disabled:opacity-50"
+              >
+                {submitting ? 'Submitting Application...' : 'Submit Application (Pending Review)'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
 
       {showPicker && (
         <LocationPicker

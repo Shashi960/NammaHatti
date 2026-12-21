@@ -1,31 +1,39 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
+import { useBusinessStore } from '@/context/BusinessStoreContext';
 import { Order, OrderStatus } from '@/types/order';
-import { ClipboardList, Truck, Loader2 } from 'lucide-react';
+import { ClipboardList, Truck, Loader2, Store } from 'lucide-react';
 
 export default function BusinessOrdersPage() {
   const { user } = useAuth();
+  const { selectedStoreId, selectedStore } = useBusinessStore();
   const [orders, setOrders] = useState<Order[]>([]);
   const [filter, setFilter] = useState<string>('ALL');
   const [loading, setLoading] = useState(true);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
-  const loadOrders = async () => {
+  const loadOrders = useCallback(async () => {
+    if (!selectedStoreId) {
+      setOrders([]);
+      setLoading(false);
+      return;
+    }
     try {
       setLoading(true);
-      const res = await fetch('/api/business/dashboard');
+      const res = await fetch(`/api/business/dashboard?storeId=${encodeURIComponent(selectedStoreId)}`);
       const data = await res.json();
       if (data.orders) setOrders(data.orders);
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedStoreId]);
 
   useEffect(() => {
     if (user) void loadOrders();
-  }, [user]);
+  }, [user, loadOrders]);
 
   const handleStatus = async (orderId: string, nextStatus: OrderStatus) => {
     setUpdatingId(orderId);
@@ -41,6 +49,21 @@ export default function BusinessOrdersPage() {
     }
   };
 
+  if (!selectedStore) {
+    return (
+      <div className="mx-auto max-w-lg p-8 text-center space-y-4">
+        <Store className="mx-auto h-10 w-10 text-[#0f766e]" />
+        <p className="text-sm font-bold text-slate-900">Register a Store First</p>
+        <Link
+          href="/business/stores/new"
+          className="inline-block rounded-full bg-[#0f766e] px-5 py-2 text-xs font-bold text-white"
+        >
+          Add New Store
+        </Link>
+      </div>
+    );
+  }
+
   const filtered =
     filter === 'ALL' ? orders : orders.filter((o) => o.orderStatus === filter);
 
@@ -50,10 +73,10 @@ export default function BusinessOrdersPage() {
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 flex items-center gap-2">
             <ClipboardList className="h-6 w-6 text-[#0f766e]" />
-            <span>Shop Order Queue</span>
+            <span>Orders — {selectedStore.businessName}</span>
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Confirm, pack, and mark orders ready for verified commuter pickup.
+            Confirm, prepare, and mark store packages ready for pickup. Customer private details remain masked.
           </p>
         </div>
 
@@ -78,7 +101,10 @@ export default function BusinessOrdersPage() {
       ) : (
         <div className="space-y-3">
           {filtered.map((ord) => (
-            <div key={ord._id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div
+              key={ord._id}
+              className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4"
+            >
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-sm text-slate-900">#{ord.orderNumber}</span>
@@ -91,7 +117,8 @@ export default function BusinessOrdersPage() {
                   {ord.items.map((i) => `${i.name} × ${i.quantity}`).join(', ')}
                 </p>
                 <p className="text-[11px] text-slate-500">
-                  Destination Locality: {ord.deliveryLocation?.city} · {ord.deliveryType}
+                  Destination Locality: {ord.deliveryLocation?.city || 'Customer Locality'} ·{' '}
+                  {ord.deliveryType}
                 </p>
                 {ord.travellerName && (
                   <p className="text-[11px] text-[#0f766e] font-semibold flex items-center gap-1">
@@ -128,7 +155,7 @@ export default function BusinessOrdersPage() {
                     onClick={() => void handleStatus(ord._id, 'PREPARING')}
                     className="rounded-full bg-blue-600 px-4 py-1.5 text-xs font-bold text-white"
                   >
-                    Start Preparing
+                    Mark Preparing
                   </button>
                 )}
                 {['SHOP_CONFIRMED', 'PREPARING'].includes(ord.orderStatus) && (
@@ -144,10 +171,9 @@ export default function BusinessOrdersPage() {
               </div>
             </div>
           ))}
-
           {filtered.length === 0 && (
             <div className="rounded-xl border border-dashed border-slate-300 p-10 text-center text-xs text-slate-400">
-              No orders in this filter.
+              No matching orders in {selectedStore.businessName}.
             </div>
           )}
         </div>
