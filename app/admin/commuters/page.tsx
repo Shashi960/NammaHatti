@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Users, Loader2 } from 'lucide-react';
+import Link from 'next/link';
+import { Users, Loader2, ShieldCheck } from 'lucide-react';
 
 export default function AdminCommutersPage() {
   const [travellers, setTravellers] = useState<any[]>([]);
@@ -31,22 +32,33 @@ export default function AdminCommutersPage() {
       body: JSON.stringify({ userId, status }),
     });
     if (res.ok) {
-      setMsg(`Commuter status updated to ${status}.`);
+      setMsg(`Commuter account status updated to ${status}.`);
       await loadTravellers();
     }
   };
 
   return (
     <div className="p-4 sm:p-8 space-y-6">
-      <div className="border-b border-slate-200 pb-4 flex items-center justify-between">
+      <div className="border-b border-slate-200 pb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 flex items-center gap-2">
             <Users className="h-6 w-6 text-[#0f766e]" />
-            <span>Commuter Delivery Partners</span>
+            <span>Delivery Partners</span>
           </h1>
-          <p className="text-xs text-slate-500 mt-1">View registered commuters, KYC status, locality radius, and account standing.</p>
+          <p className="text-xs text-slate-500 mt-1">
+            View partner verification progress, residential locality cap, and account standing.
+          </p>
         </div>
-        <span className="text-xs font-bold text-slate-700">{travellers.length} Total</span>
+        <div className="flex items-center gap-3">
+          <Link
+            href="/admin/verification?tab=partners"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#ea580c] px-4 py-1.5 text-xs font-bold text-white hover:bg-orange-700"
+          >
+            <ShieldCheck className="h-3.5 w-3.5" />
+            <span>Partner Verification Workspace</span>
+          </Link>
+          <span className="text-xs font-bold text-slate-700">{travellers.length} Total</span>
+        </div>
       </div>
 
       {msg && (
@@ -64,31 +76,40 @@ export default function AdminCommutersPage() {
           {travellers.map((t) => (
             <div key={t.user._id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-sm text-slate-900">{t.user.name}</span>
-                  <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold">
-                    KYC: {t.kyc?.status || 'PENDING'}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-sm text-slate-900">{t.profile?.fullName || t.user.name}</span>
+                  <span className="rounded bg-orange-50 border border-orange-200 px-2 py-0.5 text-[10px] font-bold text-[#ea580c]">
+                    {t.profile?.verificationStatus || t.kyc?.status || 'DRAFT'}
                   </span>
                   <span className="rounded bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-[#0f766e]">
                     Account: {t.user.status}
                   </span>
+                  <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                    ID: {t.profile?.identityChecked ? 'Checked' : 'Pending'} · Phone: {t.profile?.contactVerified ? 'Verified' : 'Pending'} · 18+: {t.profile?.age18PlusConfirmed ? 'Confirmed' : 'Pending'}
+                  </span>
                 </div>
-                <p className="text-xs text-slate-500">{t.user.email} · {t.user.phone}</p>
+                <p className="text-xs text-slate-500">{t.user.email} · {t.profile?.phone || t.user.phone || 'No mobile'}</p>
                 {t.locality && (
                   <p className="text-[11px] text-slate-600">
-                    Locality: {t.locality.localityName}, {t.locality.city} ({t.locality.radiusKm} km)
+                    Locality: {t.locality.localityName}, {t.locality.city} ({t.locality.radiusKm} km · {t.locality.verificationStatus})
                   </p>
                 )}
               </div>
 
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <Link
+                  href="/admin/verification?tab=partners"
+                  className="rounded-lg border border-orange-300 bg-orange-50 px-3 py-1.5 text-xs font-semibold text-[#ea580c]"
+                >
+                  Review
+                </Link>
                 {t.user.status === 'ACTIVE' ? (
                   <button
                     type="button"
                     onClick={() => void handleUserStatus(t.user._id, 'SUSPENDED')}
                     className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700"
                   >
-                    Suspend
+                    Suspend Account
                   </button>
                 ) : (
                   <button
@@ -96,14 +117,14 @@ export default function AdminCommutersPage() {
                     onClick={() => void handleUserStatus(t.user._id, 'ACTIVE')}
                     className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white"
                   >
-                    Activate
+                    Activate Account
                   </button>
                 )}
               </div>
             </div>
           ))}
           {travellers.length === 0 && (
-            <div className="p-8 text-center text-xs text-slate-400">No commuters registered yet.</div>
+            <div className="p-8 text-center text-xs text-slate-400">No delivery partner applicants registered yet.</div>
           )}
         </div>
       )}

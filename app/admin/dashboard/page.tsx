@@ -408,6 +408,36 @@ export default function AdminDashboardPage() {
                 {stats?.pendingReports || 0} / {stats?.flaggedOrders || 0}
               </p>
             </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <span className="text-[11px] font-medium text-slate-400">Verified Partners</span>
+              <p className="text-xl font-black text-emerald-700 mt-1">{stats?.verifiedPartners || 0}</p>
+              <span className="text-[10px] text-slate-400">
+                of {stats?.totalPartnerApplicants || 0} partner applicants
+              </span>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <span className="text-[11px] font-medium text-slate-400">Pending Partner Apps</span>
+              <p className="text-xl font-black text-[#ea580c] mt-1">
+                {(stats?.pendingPartners || 0) + (stats?.underReviewPartners || 0) + (stats?.additionalInfoPartners || 0)}
+              </p>
+              <span className="text-[10px] text-slate-400">
+                Draft: {stats?.draftPartners || 0} · Info req: {stats?.additionalInfoPartners || 0}
+              </span>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <span className="text-[11px] font-medium text-slate-400">Locality Requests</span>
+              <p className="text-xl font-black text-blue-700 mt-1">{stats?.pendingLocalityChanges || 0}</p>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <span className="text-[11px] font-medium text-slate-400">Partners Rejected / Susp.</span>
+              <p className="text-xl font-black text-rose-700 mt-1">
+                {stats?.rejectedPartners || 0} / {stats?.suspendedPartners || 0}
+              </p>
+            </div>
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">

@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { ShopMap } from '@/components/maps/ShopMap';
+import { AdminPartnerVerificationTab } from '@/components/admin/AdminPartnerVerificationTab';
 import {
   ShieldCheck,
   Loader2,
@@ -18,9 +20,12 @@ import {
   Eye,
 } from 'lucide-react';
 
-export default function AdminVerificationPage() {
+function AdminVerificationContent() {
+  const searchParams = useSearchParams();
+  const [workspaceMode, setWorkspaceMode] = useState<'shops' | 'partners'>(
+    searchParams.get('tab') === 'partners' ? 'partners' : 'shops'
+  );
   const [shops, setShops] = useState<any[]>([]);
-  const [travellers, setTravellers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<string>('PENDING_VERIFICATION');
   const [pendingChangesOnly, setPendingChangesOnly] = useState(false);
@@ -42,11 +47,8 @@ export default function AdminVerificationPage() {
       if (search.trim()) q.set('search', search.trim());
       q.set('sort', sortMode);
 
-      const [sRes, tRes] = await Promise.all([
-        fetch(`/api/admin/shops?${q.toString()}`),
-        fetch('/api/admin/travellers'),
-      ]);
-      const [sData, tData] = await Promise.all([sRes.json(), tRes.json()]);
+      const sRes = await fetch(`/api/admin/shops?${q.toString()}`);
+      const sData = await sRes.json();
       if (sData.shops) {
         setShops(sData.shops);
         if (selectedShop) {
@@ -55,15 +57,6 @@ export default function AdminVerificationPage() {
         } else if (sData.shops.length > 0) {
           setSelectedShop(sData.shops[0]);
         }
-      }
-      if (tData.travellers) {
-        setTravellers(
-          tData.travellers.filter(
-            (t: any) =>
-              t.kyc?.status === 'PENDING' ||
-              t.locality?.pendingChange?.status === 'PENDING_VERIFICATION'
-          )
-        );
       }
     } finally {
       setLoading(false);
@@ -165,18 +158,6 @@ export default function AdminVerificationPage() {
     }
   };
 
-  const verifyTraveller = async (partnerId: string, status: 'VERIFIED' | 'REJECTED') => {
-    const res = await fetch('/api/admin/verify-traveller', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ partnerId, status }),
-    });
-    if (res.ok) {
-      setMsg(`Commuter marked ${status}.`);
-      await loadQueue();
-    }
-  };
-
   const STATUS_TABS = [
     { key: 'PENDING_VERIFICATION', label: 'Pending' },
     { key: 'UNDER_REVIEW', label: 'Under Review' },
@@ -194,28 +175,68 @@ export default function AdminVerificationPage() {
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 flex items-center gap-2">
             <ShieldCheck className="h-6 w-6 text-[#0f766e]" />
-            <span>Shop Verification Workspace</span>
+            <span>
+              {workspaceMode === 'shops'
+                ? 'Shop Verification Workspace'
+                : 'Delivery Partner Verification Workspace'}
+            </span>
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Review applications, staged profile changes, manual phone checks, and non-conclusive risk indicators.
+            {workspaceMode === 'shops'
+              ? 'Review store applications, staged profile changes, manual phone checks, and non-conclusive risk indicators.'
+              : 'Review partner applications, manual identity/contact/age 18+ checks, residential locality map & change requests, and suspension flags.'}
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setPendingChangesOnly((v) => !v);
-            if (!pendingChangesOnly) setStatusFilter('VERIFIED');
-          }}
-          className={`rounded-full px-4 py-1.5 text-xs font-bold border ${
-            pendingChangesOnly
-              ? 'bg-blue-600 text-white border-blue-600'
-              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-          }`}
-        >
-          {pendingChangesOnly ? 'Showing: Pending Profile Changes' : 'Filter: Pending Profile Changes'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-full border border-slate-200 bg-slate-100 p-1 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode('shops')}
+              className={`rounded-full px-4 py-1.5 transition-colors ${
+                workspaceMode === 'shops'
+                  ? 'bg-[#0f766e] text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Shops
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode('partners')}
+              className={`rounded-full px-4 py-1.5 transition-colors ${
+                workspaceMode === 'partners'
+                  ? 'bg-[#ea580c] text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Delivery Partners
+            </button>
+          </div>
+
+          {workspaceMode === 'shops' && (
+            <button
+              type="button"
+              onClick={() => {
+                setPendingChangesOnly((v) => !v);
+                if (!pendingChangesOnly) setStatusFilter('VERIFIED');
+              }}
+              className={`rounded-full px-4 py-1.5 text-xs font-bold border ${
+                pendingChangesOnly
+                  ? 'bg-blue-600 text-white border-blue-600'
+                  : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              {pendingChangesOnly ? 'Showing: Pending Profile Changes' : 'Filter: Pending Profile Changes'}
+            </button>
+          )}
+        </div>
       </div>
+
+      {workspaceMode === 'partners' ? (
+        <AdminPartnerVerificationTab />
+      ) : (
+        <>
 
       {msg && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-semibold text-emerald-800">
@@ -590,40 +611,22 @@ export default function AdminVerificationPage() {
           </div>
         </div>
       )}
-
-      {/* Existing Partner KYC Queue (Stage B expands full partner verification) */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
-        <h2 className="text-sm font-bold text-slate-900">
-          Commuter KYC Queue ({travellers.length}) — Expanded Partner Workspace arrives in Stage B
-        </h2>
-        {travellers.map((t) => (
-          <div key={t.user._id} className="flex items-center justify-between gap-3 border-t border-slate-100 pt-3 text-xs">
-            <div>
-              <p className="font-bold text-slate-900">{t.user.name}</p>
-              <p className="text-slate-500">KYC Status: {t.kyc?.status || 'PENDING'}</p>
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => void verifyTraveller(t.user._id, 'VERIFIED')}
-                className="rounded bg-emerald-600 px-3 py-1 font-bold text-white"
-              >
-                Approve KYC
-              </button>
-              <button
-                type="button"
-                onClick={() => void verifyTraveller(t.user._id, 'REJECTED')}
-                className="rounded border border-rose-300 bg-rose-50 px-3 py-1 font-semibold text-rose-700"
-              >
-                Reject KYC
-              </button>
-            </div>
-          </div>
-        ))}
-        {travellers.length === 0 && (
-          <p className="text-xs text-slate-400">No pending partner KYC items.</p>
-        )}
-      </section>
+        </>
+      )}
     </div>
+  );
+}
+
+export default function AdminVerificationPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-[50vh] items-center justify-center">
+          <Loader2 className="h-8 w-8 animate-spin text-[#0f766e]" />
+        </div>
+      }
+    >
+      <AdminVerificationContent />
+    </Suspense>
   );
 }
