@@ -36,7 +36,10 @@ export default function ShopsDiscoveryPage() {
         if (catData.categories) setCategories(catData.categories);
 
         // Fetch Shops
-        let url = `/api/shops?lat=${currentLocation.latitude}&lng=${currentLocation.longitude}&radius=30`;
+        const geoQuery = hasCustomLocation
+          ? `lat=${currentLocation.latitude}&lng=${currentLocation.longitude}&radius=30&mode=nearby&`
+          : 'mode=all&';
+        let url = `/api/shops?${geoQuery}limit=30`;
         if (selectedCategory !== 'all') {
           url += `&category=${encodeURIComponent(selectedCategory)}`;
         }
@@ -57,7 +60,7 @@ export default function ShopsDiscoveryPage() {
     }
 
     loadData();
-  }, [currentLocation, selectedCategory, searchQuery]);
+  }, [currentLocation, hasCustomLocation, selectedCategory, searchQuery]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8 space-y-6">
@@ -172,10 +175,11 @@ export default function ShopsDiscoveryPage() {
         <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
           <ShopMap
             shops={shops}
-            userLocation={{
-              latitude: currentLocation.latitude,
-              longitude: currentLocation.longitude,
-            }}
+            userLocation={
+              hasCustomLocation
+                ? { latitude: currentLocation.latitude, longitude: currentLocation.longitude }
+                : undefined
+            }
             height="600px"
           />
         </div>
@@ -269,10 +273,11 @@ export default function ShopsDiscoveryPage() {
                 </div>
                 <ShopMap
                   shops={shops}
-                  userLocation={{
-                    latitude: currentLocation.latitude,
-                    longitude: currentLocation.longitude,
-                  }}
+                  userLocation={
+                    hasCustomLocation
+                      ? { latitude: currentLocation.latitude, longitude: currentLocation.longitude }
+                      : undefined
+                  }
                   height="550px"
                 />
               </div>

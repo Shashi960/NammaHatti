@@ -19,7 +19,7 @@ import {
 
 export default function CustomerDashboardPage() {
   const { user } = useAuth();
-  const { currentLocation } = useLocation();
+  const { currentLocation, hasCustomLocation } = useLocation();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -56,17 +56,29 @@ export default function CustomerDashboardPage() {
             Welcome back, {user?.name || 'Customer'}!
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Active Locality: <span className="font-semibold text-slate-800">{currentLocation.city}</span> · {currentLocation.formattedAddress}
+            Active Locality:{' '}
+            <span className="font-semibold text-slate-800">
+              {hasCustomLocation && currentLocation.city
+                ? `${currentLocation.city} · ${currentLocation.formattedAddress}`
+                : 'Not set yet (browsing all verified stores)'}
+            </span>
           </p>
         </div>
 
         <div className="flex items-center space-x-2">
           <Link
-            href="/shops"
-            className="flex items-center space-x-1.5 rounded-lg bg-brand-600 px-4 py-2 text-xs font-semibold text-white shadow hover:bg-brand-700 transition-colors"
+            href="/customer/search"
+            className="flex items-center space-x-1.5 rounded-full bg-[#0f766e] px-4 py-2 text-xs font-bold text-white shadow hover:bg-teal-800 transition-colors"
           >
-            <Store className="h-4 w-4" />
-            <span>Discover Shops</span>
+            <ShoppingBag className="h-4 w-4" />
+            <span>Discover Products</span>
+          </Link>
+          <Link
+            href="/customer/shops"
+            className="flex items-center space-x-1.5 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
+          >
+            <Store className="h-4 w-4 text-[#0f766e]" />
+            <span>Browse Shops</span>
           </Link>
         </div>
       </div>

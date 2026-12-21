@@ -110,13 +110,18 @@ export default function ShopDetailPage() {
 
   const handleAddToCart = (product: Product) => {
     if (product.availability === 'OUT_OF_STOCK') return;
+    const hasDiscount =
+      typeof product.discountPrice === 'number' &&
+      product.discountPrice > 0 &&
+      product.discountPrice < product.price;
 
     addItem({
       productId: product._id,
       shopId: shop!._id,
       shopName: shop!.businessName,
       name: product.name,
-      price: product.discountPrice || product.price,
+      price: hasDiscount ? product.discountPrice! : product.price,
+      ...(hasDiscount ? { originalPrice: product.price } : {}),
       unit: product.unit,
       weightKg: product.weightKg,
       imageUrl: product.images[0],
