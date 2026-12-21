@@ -37,6 +37,7 @@ export default function CustomerProfilePage() {
   const [localityName, setLocalityName] = useState('');
   const [partnerCity, setPartnerCity] = useState(currentLocation.city || '');
   const [radiusKm, setRadiusKm] = useState(5);
+  const [age18PlusDeclared, setAge18PlusDeclared] = useState(false);
 
   const hasShopRole = Boolean(user?.roles?.includes('SHOP'));
   const hasPartnerRole = Boolean(user?.roles?.includes('TRAVELLER'));
@@ -46,6 +47,10 @@ export default function CustomerProfilePage() {
     if (!user) return;
     if (!consentAccepted) {
       setApplyError('Please review and accept the draft terms before submitting your application.');
+      return;
+    }
+    if (applyMode === 'DELIVERY_PARTNER' && !age18PlusDeclared) {
+      setApplyError('You must confirm that you are at least 18 years old.');
       return;
     }
     setApplyError('');
@@ -71,6 +76,7 @@ export default function CustomerProfilePage() {
           : {
               applicationType: 'DELIVERY_PARTNER',
               consentAccepted: true,
+              age18PlusDeclared: true,
               localityName: localityName || partnerCity,
               city: partnerCity || currentLocation.city || 'Local Town',
               latitude: currentLocation.latitude || 12.9716,
@@ -344,6 +350,15 @@ export default function CustomerProfilePage() {
                       className="w-full rounded-lg border border-slate-300 p-2"
                     />
                   </div>
+                  <label className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={age18PlusDeclared}
+                      onChange={(e) => setAge18PlusDeclared(e.target.checked)}
+                      className="mt-0.5 rounded border-slate-300"
+                    />
+                    <span>I confirm I am at least 18 years old.</span>
+                  </label>
                 </>
               )}
               <label className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-slate-700 cursor-pointer">
@@ -361,6 +376,12 @@ export default function CustomerProfilePage() {
                     <>
                       {' '}and{' '}
                       <Link href="/shop-agreement" target="_blank" className="font-semibold text-[#0f766e] underline">Shop Owner Agreement (Draft)</Link>
+                    </>
+                  )}
+                  {applyMode === 'DELIVERY_PARTNER' && (
+                    <>
+                      {' '}and{' '}
+                      <Link href="/partner-agreement" target="_blank" className="font-semibold text-[#0f766e] underline">Delivery Partner Agreement (Draft)</Link>
                     </>
                   )}
                   .

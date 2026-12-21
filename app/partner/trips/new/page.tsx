@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { LocationPicker } from '@/components/maps/LocationPicker';
+import { PartnerPendingGate } from '@/components/partner/PartnerPendingGate';
 import { Location, createLocation } from '@/types/location';
 import { Car, MapPin, Calendar, Clock, Package, ArrowRight, Loader2, AlertCircle } from 'lucide-react';
 
@@ -43,8 +44,18 @@ export default function NewTripPage() {
 
   const [activeStep, setActiveStep] = useState<'origin' | 'dest' | 'details'>('details');
   const [loading, setLoading] = useState(false);
+  const [gateLoading, setGateLoading] = useState(true);
+  const [dashMeta, setDashMeta] = useState<any>(null);
   const [error, setError] = useState('');
   const [warning, setWarning] = useState('');
+
+  useEffect(() => {
+    if (!user) return;
+    fetch('/api/partner/dashboard')
+      .then((r) => r.json())
+      .then((d) => setDashMeta(d))
+      .finally(() => setGateLoading(false));
+  }, [user]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,6 +96,18 @@ export default function NewTripPage() {
       setLoading(false);
     }
   };
+
+  if (!gateLoading && dashMeta && !dashMeta.operationalAuthorized) {
+    return (
+      <PartnerPendingGate
+        status={dashMeta.profile?.verificationStatus || dashMeta.kyc?.status || 'DRAFT'}
+        decisionReason={dashMeta.profile?.decisionReason}
+        additionalInfoRequest={dashMeta.profile?.additionalInfoRequest}
+        checklist={dashMeta.checklist}
+        profile={dashMeta.profile}
+      />
+    );
+  }
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8 space-y-8">

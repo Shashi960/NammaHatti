@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   User,
   HelpCircle,
+  Bell,
   LogOut,
   Menu,
   X,
@@ -20,7 +21,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { RoleSwitcher } from './RoleSwitcher';
 
-const PARTNER_NAV = [
+const PARTNER_FULL_NAV = [
   { label: 'Home', href: '/partner/home', icon: Home },
   { label: 'Available Routes', href: '/partner/routes', icon: Compass },
   { label: 'My Trips', href: '/partner/trips', icon: Navigation },
@@ -28,6 +29,14 @@ const PARTNER_NAV = [
   { label: 'Delivery History', href: '/partner/history', icon: History },
   { label: 'Earnings', href: '/partner/earnings', icon: IndianRupee },
   { label: 'Verification', href: '/partner/verification', icon: ShieldCheck },
+  { label: 'Profile', href: '/partner/profile', icon: User },
+  { label: 'Support', href: '/partner/support', icon: HelpCircle },
+];
+
+const PARTNER_PENDING_NAV = [
+  { label: 'Application & Status', href: '/partner/verification', icon: ShieldCheck },
+  { label: 'Status Overview', href: '/partner/home', icon: Home },
+  { label: 'Notifications', href: '/notifications', icon: Bell },
   { label: 'Profile', href: '/partner/profile', icon: User },
   { label: 'Support', href: '/partner/support', icon: HelpCircle },
 ];
@@ -46,6 +55,17 @@ export function PartnerShell({
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'WayBasket';
+  const isApproved = kycStatus === 'VERIFIED';
+  const navItems = isApproved ? PARTNER_FULL_NAV : PARTNER_PENDING_NAV;
+  const mobileBottomItems = isApproved
+    ? [
+        PARTNER_FULL_NAV[0],
+        PARTNER_FULL_NAV[1],
+        PARTNER_FULL_NAV[2],
+        PARTNER_FULL_NAV[3],
+        PARTNER_FULL_NAV[5],
+      ]
+    : PARTNER_PENDING_NAV.slice(0, 5);
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900" data-shell="partner">
@@ -108,7 +128,7 @@ export function PartnerShell({
           <p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
             Commuter Portal
           </p>
-          {PARTNER_NAV.map((item) => {
+          {navItems.map((item) => {
             const Icon = item.icon;
             const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
             return (
@@ -134,7 +154,7 @@ export function PartnerShell({
             aria-label="Mobile partner drawer"
             className="md:hidden bg-white border-b border-slate-200 p-3 grid grid-cols-2 gap-2 text-xs"
           >
-            {PARTNER_NAV.map((item) => {
+            {navItems.map((item) => {
               const Icon = item.icon;
               const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
               return (
@@ -170,13 +190,7 @@ export function PartnerShell({
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-slate-200 px-2 py-1.5 shadow-lg"
       >
         <div className="flex items-center justify-around">
-          {[
-            PARTNER_NAV[0],
-            PARTNER_NAV[1],
-            PARTNER_NAV[2],
-            PARTNER_NAV[3],
-            PARTNER_NAV[5],
-          ].map((item) => {
+          {mobileBottomItems.map((item) => {
             const Icon = item.icon;
             const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
             return (

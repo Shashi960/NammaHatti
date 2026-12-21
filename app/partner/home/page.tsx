@@ -6,6 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import { TravellerTrip } from '@/types/traveller';
 import { RoutePool } from '@/types/routePool';
 import { Badge } from '@/components/ui/Badge';
+import { PartnerPendingGate } from '@/components/partner/PartnerPendingGate';
 import {
   Plus,
   Package,
@@ -23,6 +24,9 @@ export default function PartnerHomePage() {
   const [trips, setTrips] = useState<TravellerTrip[]>([]);
   const [routePools, setRoutePools] = useState<RoutePool[]>([]);
   const [kyc, setKyc] = useState<any>(null);
+  const [profile, setProfile] = useState<any>(null);
+  const [checklist, setChecklist] = useState<any>(null);
+  const [operationalAuthorized, setOperationalAuthorized] = useState(false);
   const [locality, setLocality] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
@@ -37,6 +41,9 @@ export default function PartnerHomePage() {
           setTrips(data.trips || []);
           setRoutePools(data.routePools || []);
           setKyc(data.kyc || null);
+          setProfile(data.profile || null);
+          setChecklist(data.checklist || null);
+          setOperationalAuthorized(Boolean(data.operationalAuthorized));
           setLocality(data.locality || null);
         }
       } finally {
@@ -54,7 +61,18 @@ export default function PartnerHomePage() {
     );
   }
 
-  const isVerified = kyc?.status === 'VERIFIED';
+  const isVerified = operationalAuthorized && kyc?.status === 'VERIFIED';
+  if (!isVerified) {
+    return (
+      <PartnerPendingGate
+        status={profile?.verificationStatus || kyc?.status || 'DRAFT'}
+        decisionReason={profile?.decisionReason || kyc?.rejectionReason}
+        additionalInfoRequest={profile?.additionalInfoRequest}
+        checklist={checklist}
+        profile={profile}
+      />
+    );
+  }
   const totalEarnings = routePools
     .filter((p) => ['COMPLETED', 'IN_PROGRESS', 'ACCEPTED'].includes(p.status))
     .reduce((sum, p) => sum + (p.estimatedEarnings || 0), 0);

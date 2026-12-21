@@ -4,10 +4,12 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import { Navigation, Plus, ArrowRight, Loader2 } from 'lucide-react';
+import { PartnerPendingGate } from '@/components/partner/PartnerPendingGate';
 
 export default function PartnerTripsListPage() {
   const { user } = useAuth();
   const [trips, setTrips] = useState<any[]>([]);
+  const [dashMeta, setDashMeta] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -15,10 +17,23 @@ export default function PartnerTripsListPage() {
     fetch('/api/partner/dashboard')
       .then((r) => r.json())
       .then((d) => {
+        setDashMeta(d);
         if (d.trips) setTrips(d.trips);
       })
       .finally(() => setLoading(false));
   }, [user]);
+
+  if (!loading && dashMeta && !dashMeta.operationalAuthorized) {
+    return (
+      <PartnerPendingGate
+        status={dashMeta.profile?.verificationStatus || dashMeta.kyc?.status || 'DRAFT'}
+        decisionReason={dashMeta.profile?.decisionReason}
+        additionalInfoRequest={dashMeta.profile?.additionalInfoRequest}
+        checklist={dashMeta.checklist}
+        profile={dashMeta.profile}
+      />
+    );
+  }
 
   return (
     <div className="p-4 sm:p-8 space-y-6">
