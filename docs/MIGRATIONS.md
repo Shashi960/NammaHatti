@@ -136,4 +136,30 @@ npx tsx scripts/migrations/005-geospatial-discovery-indexes.ts --apply
 1. Restore from the pre-Phase 5 snapshot (`mongodump` / scratch backup) if reverting backfilled `geoJSON` subfields is needed.
 2. New compound indexes are additive and can be dropped non-destructively via `db.shops.dropIndex({ verificationStatus: 1, category: 1 })` and `db.products.dropIndex(...)` if desired.
 
+---
+
+## Migration 006: Destination Pooling, Corridor Fields & Live Tracking Indexes (Phase 6)
+
+**Script:** [`scripts/migrations/006-phase6-pooling-and-tracking.ts`](../scripts/migrations/006-phase6-pooling-and-tracking.ts)  
+**Target Collections:** `travellertrips`, `routepools`, `orders`, `partnerlivelocations`
+
+### What It Does
+1. Scans active `routepools` (`ACCEPTED` / `IN_PROGRESS`) for any overlapping/conflicting active `orderIds` and outputs `CONFLICT_DETAIL` + `CONFLICTING_ACTIVE_ORDER_POOLS=<n>` for manual admin review without altering or deleting historical records (and skips creating the unique partial index if conflicts exist on a collection).
+2. Backfills missing Phase 6 trip fields (`maxDetourKm: 5`, `routeIsEstimate: true`, `vehicleType: 'TWO_WHEELER'`) on `travellertrips` only when `--apply` is specified.
+3. Synchronizes Phase 6 indexes:
+   - `orders`: `{ orderStatus: 1, travellerId: 1, deliveryDeadlineAt: 1 }` (`idx_order_pool_eligibility`)
+   - `partnerlivelocations`: `{ expiresAt: 1 }` TTL index (`expireAfterSeconds: 0`, `idx_live_loc_ttl`) + `{ geoJSON: '2dsphere' }` (`idx_live_loc_geo`)
+   - `routepools`: unique partial multikey index on `{ orderIds: 1 }` where `status in ['ACCEPTED', 'IN_PROGRESS']` (`uniq_active_pool_order`)
+4. Observed local `rs0` verification: Dry-run printed `ACTUAL_WRITES=0`, initial `--apply` printed `MODIFIED_TRIPS=2 MODIFIED_INDEXES=3 CONFLICTING_ACTIVE_ORDER_POOLS=0 ACTUAL_WRITES=5`, and repeat `--apply` printed `MODIFIED_TRIPS=0 MODIFIED_INDEXES=0 ACTUAL_WRITES=0` (100% idempotent).
+
+### Run Procedure
+```powershell
+npx tsx scripts/migrations/006-phase6-pooling-and-tracking.ts
+npx tsx scripts/migrations/006-phase6-pooling-and-tracking.ts --apply
+```
+
+### Rollback & Recovery Procedure
+1. Restore from the pre-Phase 6 snapshot (`db-backup-pre-phase6`) if reverting backfilled trip defaults is desired.
+2. Drop additive Phase 6 indexes cleanly via `db.routepools.dropIndex("uniq_active_pool_order")`, `db.orders.dropIndex("idx_order_pool_eligibility")`, and `db.partnerlivelocations.drop()` (no impact on historical orders).
+
 

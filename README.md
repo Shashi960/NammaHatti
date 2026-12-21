@@ -83,6 +83,7 @@ npm run test:phase4
 npm run test:phase4b
 npm run test:tier1
 npm run test:phase5
+npm run test:phase6
 npm run test:browser
 ```
 For transaction-sensitive HTTP suites, configure a local MongoDB replica set (`rs0`) with `REQUIRE_DB_TRANSACTIONS=true`.
@@ -109,6 +110,8 @@ For detailed step-by-step instructions, see [`docs/demo-guide.md`](file:///c:/Na
 All core architectural decisions and subsystem guides are located in `/docs`:
 - [Customer Marketplace Architecture (Phase 5)](file:///c:/NammaMart/docs/CUSTOMER_MARKETPLACE.md)
 - [Geospatial Product Discovery & Benchmarks (Phase 5)](file:///c:/NammaMart/docs/PRODUCT_DISCOVERY.md)
+- [Destination-Wise Pooling, Navigation & Live Tracking (Phase 6)](file:///c:/NammaMart/docs/DESTINATION_WISE_POOLING.md)
+- [Corridor Route Matching Algorithm (Phase 6)](file:///c:/NammaMart/docs/ROUTE_MATCHING.md)
 - [Admin Verification Workflow (Stage A & B)](file:///c:/NammaMart/docs/ADMIN_VERIFICATION_WORKFLOW.md)
 - [Delivery Partner Onboarding & Endpoint Inventory (Stage B)](file:///c:/NammaMart/docs/DELIVERY_PARTNER_ONBOARDING.md)
 - [Architecture & System Design](file:///c:/NammaMart/docs/architecture.md)
