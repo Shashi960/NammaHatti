@@ -22,6 +22,8 @@ export interface RoutePool {
   travellerName?: string;
   origin: Location;
   destination: Location;
+  destinationLocalityKey?: string;
+  destinationLabel?: string;
   orderIds: string[];
   orders?: Order[];
   pickupStops: PickupStop[];
@@ -29,6 +31,9 @@ export interface RoutePool {
   totalWeightKg: number;
   status: RoutePoolStatus;
   estimatedExtraTimeMinutes: number;
+  estimatedRouteDistanceKm?: number;
+  estimatedDetourKm?: number;
+  routeIsEstimate?: boolean;
   estimatedEarnings: number;
   acceptedAt?: Date;
   completedAt?: Date;

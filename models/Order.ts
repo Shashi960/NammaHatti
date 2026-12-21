@@ -27,6 +27,7 @@ export interface IOrder extends Document {
   totalPaise: number;
   deliveryLocation: Location;
   deliveryType: DeliveryType;
+  deliveryDeadlineAt?: Date;
   routePoolId?: string;
   travellerTripId?: string;
   travellerId?: string;
@@ -106,6 +107,7 @@ const OrderSchema = new Schema<IOrder>(
     totalPaise: { type: Number, default: 0 },
     deliveryLocation: { type: LocationSubSchema, required: true },
     deliveryType: { type: String, enum: ['STANDARD', 'EXPRESS'], default: 'STANDARD' },
+    deliveryDeadlineAt: { type: Date, index: true },
     routePoolId: { type: String, index: true },
     travellerTripId: { type: String, index: true },
     travellerId: { type: String, index: true },
@@ -163,6 +165,7 @@ const OrderSchema = new Schema<IOrder>(
 
 OrderSchema.index({ 'shopLocation.geoJSON': '2dsphere' });
 OrderSchema.index({ 'deliveryLocation.geoJSON': '2dsphere' });
+OrderSchema.index({ orderStatus: 1, travellerId: 1, deliveryDeadlineAt: 1 });
 OrderSchema.index({ createdAt: -1 });
 
 export const OrderModel = mongoose.models.Order || mongoose.model<IOrder>('Order', OrderSchema);

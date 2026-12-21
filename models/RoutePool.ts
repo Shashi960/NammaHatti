@@ -10,12 +10,17 @@ export interface IRoutePool extends Document {
   travellerName?: string;
   origin: Location;
   destination: Location;
+  destinationLocalityKey?: string;
+  destinationLabel?: string;
   orderIds: string[];
   pickupStops: PickupStop[];
   packageCount: number;
   totalWeightKg: number;
   status: RoutePoolStatus;
   estimatedExtraTimeMinutes: number;
+  estimatedRouteDistanceKm?: number;
+  estimatedDetourKm?: number;
+  routeIsEstimate?: boolean;
   estimatedEarnings: number;
   requiresAdminResolution?: boolean;
   suspensionFlagReason?: string;
@@ -47,6 +52,8 @@ const RoutePoolSchema = new Schema<IRoutePool>(
     travellerName: { type: String },
     origin: { type: LocationSubSchema, required: true },
     destination: { type: LocationSubSchema, required: true },
+    destinationLocalityKey: { type: String, index: true },
+    destinationLabel: { type: String },
     orderIds: { type: [String], default: [], index: true },
     pickupStops: { type: [PickupStopSchema], default: [] },
     packageCount: { type: Number, default: 0 },
@@ -58,6 +65,9 @@ const RoutePoolSchema = new Schema<IRoutePool>(
       index: true,
     },
     estimatedExtraTimeMinutes: { type: Number, default: 15 },
+    estimatedRouteDistanceKm: { type: Number },
+    estimatedDetourKm: { type: Number },
+    routeIsEstimate: { type: Boolean, default: true },
     estimatedEarnings: { type: Number, default: 0 },
     requiresAdminResolution: { type: Boolean, default: false, index: true },
     suspensionFlagReason: { type: String, default: '' },
@@ -69,6 +79,14 @@ const RoutePoolSchema = new Schema<IRoutePool>(
 
 RoutePoolSchema.index({ 'origin.geoJSON': '2dsphere' });
 RoutePoolSchema.index({ 'destination.geoJSON': '2dsphere' });
+RoutePoolSchema.index(
+  { orderIds: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { status: { $in: ['ACCEPTED', 'IN_PROGRESS'] } },
+    name: 'uniq_active_pool_order',
+  }
+);
 
 export const RoutePoolModel =
   mongoose.models.RoutePool || mongoose.model<IRoutePool>('RoutePool', RoutePoolSchema);

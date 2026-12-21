@@ -73,8 +73,13 @@ export const travellerTripSchema = z.object({
   travelDate: z.string().min(10, 'Date format YYYY-MM-DD required'),
   departureTime: z.string().min(4, 'Departure time required'),
   estimatedArrivalTime: z.string().min(4, 'Estimated arrival required'),
+  vehicleType: z
+    .enum(['WALKING', 'BICYCLE', 'TWO_WHEELER', 'THREE_WHEELER', 'FOUR_WHEELER'])
+    .optional()
+    .default('TWO_WHEELER'),
   maxPackageCapacity: z.number().int().min(1).max(20).default(5),
   maxWeightKg: z.number().min(1).max(50).default(15),
+  maxDetourKm: z.number().min(0.5).max(30).optional().default(5),
   notes: z.string().optional().default(''),
 });
 

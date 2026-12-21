@@ -16,6 +16,11 @@ export interface ITravellerTrip extends Document {
   currentPackageCount: number;
   maxWeightKg: number;
   currentWeightKg: number;
+  vehicleType?: string;
+  maxDetourKm?: number;
+  routeDistanceKm?: number;
+  routeDurationMinutes?: number;
+  routeIsEstimate?: boolean;
   status: TripStatus;
   notes?: string;
   createdAt: Date;
@@ -36,6 +41,11 @@ const TravellerTripSchema = new Schema<ITravellerTrip>(
     currentPackageCount: { type: Number, default: 0 },
     maxWeightKg: { type: Number, default: 15 },
     currentWeightKg: { type: Number, default: 0 },
+    vehicleType: { type: String, default: 'TWO_WHEELER' },
+    maxDetourKm: { type: Number, default: 5 },
+    routeDistanceKm: { type: Number },
+    routeDurationMinutes: { type: Number },
+    routeIsEstimate: { type: Boolean, default: true },
     status: {
       type: String,
       enum: ['PLANNED', 'ACTIVE', 'COMPLETED', 'CANCELLED'],

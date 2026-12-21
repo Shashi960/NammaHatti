@@ -172,6 +172,11 @@ export interface TravellerTrip {
   currentPackageCount: number;
   maxWeightKg: number;
   currentWeightKg: number;
+  vehicleType?: PartnerVehicleType | string;
+  maxDetourKm?: number;
+  routeDistanceKm?: number;
+  routeDurationMinutes?: number;
+  routeIsEstimate?: boolean;
   status: TripStatus;
   notes?: string;
   createdAt: Date;

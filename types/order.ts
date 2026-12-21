@@ -67,6 +67,7 @@ export interface Order {
   totalPaise?: number;
   deliveryLocation: Location;
   deliveryType: DeliveryType;
+  deliveryDeadlineAt?: Date;
   routePoolId?: string;
   travellerTripId?: string;
   travellerId?: string;
