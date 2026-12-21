@@ -1,140 +1,99 @@
-# WayBasket — Repository Security & Data-Integrity Audit
+# WayBasket — Phase 0 Security & Architecture Audit
 
-**Audit Date:** 2026-12-06  
-**Baseline Git Checkpoint:** `checkpoint-pre-waybasket-hardening` (branch `backup-pre-waybasket-hardening`, commit `f5ba23e`)  
-**Baseline Checks:**
-- `npx tsc --noEmit`: Passed (0 errors)
-- `npm test` (`tsx scripts/test-runner.ts`): Passed (34 passed, 0 failed — service/model-level checks only; no HTTP API integration tests)
-- `npm run lint`: Blocked on interactive ESLint setup prompt (`.eslintrc.json` missing)
-- `npm audit --omit=dev`: 4 vulnerabilities (1 Critical, 3 High) — `next@14.2.23`, `mongoose@8.9.2`, `zod@3.24.1`, `postcss`
-- Database Runtime: MongoDB `8.3.2` running as standalone (`setName: null`) — multi-document ACID transactions unavailable until configured as a replica set (`rs0`)
+**Audit Date:** 2026-12-21  
+**Active Branch & Checkpoint:** `feat/waybasket-tier1` · checkpoint tag `checkpoint-phase0-baseline` (`df0b9cb`, branched from `main` at `f5ba23e` / `checkpoint-pre-waybasket-hardening`)  
+**Next.js Version Reviewed:** `next@^16.5.0` (with React `18.3.1`, TypeScript `^5.7.2`, Tailwind CSS `^3.4.17`)
 
 ---
 
-## Summary by Severity
+## 1. Baseline Verification Snapshot (Phase 0)
 
-| Severity | Count | Key Themes |
-| :--- | :---: | :--- |
-| **CRITICAL** | 5 | Public `ADMIN` self-registration, client-trusted checkout pricing/weights, non-atomic/non-transactional inventory, hardcoded JWT secret fallback, Next.js/Mongoose CVEs |
-| **HIGH** | 12 | Unrevoked suspended JWTs, missing CSRF & auth rate limiting, traveller self-overwrite of locality, cross-role data leaks on trips/pools/shops/notifications/reviews, OTP status/leak gaps, stored XSS in map popups, route-pool race conditions |
-| **MEDIUM** | 8 | Plain-HTTP cookie failure on LAN in `next start`, stale `shopId` in JWT after onboarding, demo credential buttons exposed in production UI, in-memory geo pagination mismatch, missing ESLint config, standalone MongoDB without replica set |
-| **LOW** | 3 | Missing `/api/health` readiness endpoint, missing `public/icon-192.png` & `public/icon-512.png`, test runner leaving synthetic KYC/locality docs behind |
+| Check | Command | Outcome | Notes |
+| :--- | :--- | :--- | :--- |
+| TypeScript | `npx tsc --noEmit` | **PASS** (0 errors) | Next 16 emits deprecation warning for React 18 (removed in Next 17). |
+| ESLint | `npm run lint` | **PASS** (0 errors, 158 warnings) | Non-blocking unused-import/variable warnings across pages & scripts. |
+| Unit Tests | `npm test` (`tsx scripts/test-runner.ts`) | **PASS** (37 passed, 0 failed) | Auth guards, MapService fallback, integer paise pricing, state machine, KYC/locality, matching, OTP. |
+| HTTP Security Suite | `npm run test:api` (`tsx scripts/test-api-security.ts`) | **PASS** (32 passed, 0 failed) | Registration RBAC, CSRF, suspension, shop edit ownership, price tampering, concurrency, OTP replay. |
+| Production Build | `npm run build` | **PASS** (39 routes built) | `Compiled successfully`, 39 App Router routes built. |
+| Dependency Advisories | `npm audit --json` | **3 Vulnerabilities** | **2 CRITICAL** (`mongoose@8.24.12` + transitive `mongodb`), **1 MODERATE** (`semver` `6.0.0-6.3.1`). `next@16.5.0` and `zod@4.6.7` show 0 advisories. |
+| Database Runtime | `GET /api/health` / `lib/mongodb.ts` | Standalone (`transactionsSupported: false`) | MongoDB running standalone locally; multi-doc ACID transactions skipped unless replica set `rs0` is configured (`REQUIRE_DB_TRANSACTIONS=true`). |
 
 ---
 
-## Detailed Verified Findings
+## 2. Phase 0 Specific Checklist Verification Matrix
+
+Each item required by Phase 0 was verified directly against the current source files on disk:
+
+| # | Phase 0 Audit Item | Current Verification Result | Evidence in Code |
+| :---: | :--- | :--- | :--- |
+| 1 | Public registration allows `ADMIN` role | **ALREADY MITIGATED (FIXED)** prior to this audit | `schemas/auth.ts` defines `PUBLIC_REGISTER_ROLES = ['CUSTOMER', 'SHOP', 'TRAVELLER']`; `app/api/auth/register/route.ts` lines 27–36 reject non-public roles with `403`. |
+| 2 | Checkout trusts client prices, weights, and shop status | **ALREADY MITIGATED (FIXED)** prior to this audit | `app/api/checkout/route.ts` lines 170–233 reload prices, discounts, weights, and verify `shop.verificationStatus === 'VERIFIED'`, rejecting tampered inputs (`400`). |
+| 3 | Stock decremented via read-modify-save; cancel does not restore stock | **PARTIALLY MITIGATED / DB RUNTIME GAP** | `app/api/checkout/route.ts` lines 246–254 use atomic `$inc` with `stock >= qty`; `app/api/orders/[id]/status/route.ts` lines 92–114 restore stock once via `stockRestored: { $ne: true }`. **Remaining gap:** local MongoDB is standalone (`transactionsSupported: false`), so multi-shop rollback uses compensating logic rather than ACID transactions. |
+| 4 | Route pools can reference the same order twice; pool acceptance not atomic | **PARTIALLY CONFIRMED (GAPS REMAIN)** | `acceptRoutePool()` (`services/RouteMatchingService.ts` lines 292–350) uses atomic `findOneAndUpdate`. **Confirmed gaps:** (a) `createRoutePoolForTrip()` (lines 183–264) deduplicates `orderIds` per request but does not block creating overlapping `OPEN` pools containing orders already in another `OPEN` pool; (b) `findCompatibleOrdersForTrip()` (lines 76–139) uses dual origin/destination endpoint radius matching instead of route corridor geometry and includes non-ready (`SHOP_CONFIRMED`, `PREPARING`) orders without shop-hour/deadline checks. |
+| 5 | Travellers can change locality without admin approval | **ALREADY MITIGATED (FIXED)** prior to this audit | `app/api/traveller/locality/route.ts` lines 27–66 submit changes via `kycService.requestLocalityChange()` into `PENDING_VERIFICATION` while preserving active approved locality until `ADMIN` approval. |
+| 6 | Hard-coded fallback `JWT_SECRET` exists; session status read from JWT instead of DB | **PARTIALLY MITIGATED / RESIDUAL DEV FALLBACK** | `lib/config.ts` lines 22–28 throw fatal error in production runtime if `JWT_SECRET` is missing/weak/placeholder; `lib/auth.ts` lines 48–98 load `role`, `status`, `tokenVersion`, `shopId`, `isKycVerified` from MongoDB per request. **Remaining gap:** Outside production runtime (`lib/config.ts` lines 31–38), a static dev fallback string still exists if `.env.local` omits `JWT_SECRET`; `tokenVersion` still allows up to 7-day JWT lifetime without refresh rotation. |
+| 7 | Session cookie `secure` flag breaks plain-HTTP LAN testing | **ALREADY MITIGATED WITH EXPLICIT OPT-IN** | `lib/config.ts` lines 48–59 set `secure: true` in production by default and allow opt-out only when `ALLOW_HTTP_LOCAL=true` for local LAN testing. |
+| 8 | New shop owners keep a stale `shopId` in their JWT | **PARTIALLY CONFIRMED (ARCHITECTURAL GAP REMAINS)** | `app/api/shops/route.ts` lines 160–175 re-issue the JWT cookie on shop creation and `lib/auth.ts` resolves `shopId` from DB. **Confirmed B3 gap:** Storing a single `shopId` on `UserModel` (`models/User.ts`) and `UserSession` (`types/auth.ts`) blocks multiple stores per owner (`POST /api/shops` line 122 returns `409` on 2nd shop). |
+| 9 | `GET /api/shops?all=true` is public & exposes unverified shops + owner PII | **PARTIALLY CONFIRMED (SHOP FIXED, PRODUCT ENDPOINTS STILL EXPOSE UNVERIFIED SHOPS!)** | `app/api/shops/route.ts` lines 28–33 block `?all=true` with `403` for non-admins and strip PII via `toPublicShopDTO()`. **Confirmed HIGH gaps:** (a) `?all=true` still lives on public `/api/shops` instead of an admin route; (b) `GET /api/products?shopId=<id>` (`app/api/products/route.ts` lines 28–30) skips the `VERIFIED` shop check when `shopId` is passed; (c) `GET /api/products/[id]` (`app/api/products/[id]/route.ts` lines 17–37) exposes products of `PENDING`/`REJECTED`/`SUSPENDED` shops to public callers. |
+| 10 | OTP verification endpoint ignores order state & returns OTP | **PARTIALLY CONFIRMED (DELIVERY OTP HARDENED, ADMIN LEAK + PICKUP PIN MISSING)** | `app/api/orders/[id]/verify-otp/route.ts` enforces `DELIVERABLE_STATUSES` (`PICKED_UP`, `OUT_FOR_DELIVERY`), max 5 attempts, expiry, HMAC hash check, atomic lock, and uses `toTravellerOrderDTO()`. **Confirmed gaps:** (a) **`toAdminOrderDTO()` (`lib/dto.ts` line 91) exposes decrypted `deliveryOtp` to Admins**, violating Part A/B6 privacy ("Admins never see ... pickup PINs, delivery PINs"); (b) legacy plaintext `deliveryOtp` fallback remains in `lib/dto.ts` line 63 & `verify-otp` line 111; (c) **no Pickup PIN** (shop-to-commuter 6-digit keyed hash PIN) exists yet. |
+| 11 | Any user can mark any notification read; reviews not tied to delivered orders | **ALREADY MITIGATED / RESIDUAL DTO GAP** | `app/api/notifications/[id]/read/route.ts` scopes read updates by `auth.session.userId`; `app/api/reviews/route.ts` requires `DELIVERED`/`COMPLETED` order + matching author/target. **Remaining gap:** `GET /api/reviews` and `POST /api/reports` return raw DB objects (`review.toObject()`, `report.toObject()`) rather than strict DTO allowlists. |
+
+---
+
+## 3. Verified Vulnerability & Issue Catalog (Current Codebase)
 
 ### CRITICAL
 
-#### [CRIT-01] Public Self-Registration Allows Creating `ADMIN` Accounts
-- **Files:** `schemas/auth.ts` (line 8), `app/api/auth/register/route.ts` (lines 30-32)
-- **Verified Issue:** `registerSchema` includes `'ADMIN'` in `role: z.enum(['CUSTOMER', 'SHOP', 'TRAVELLER', 'ADMIN'])`, and `POST /api/auth/register` stores `parsed.data.role` directly and issues an admin session cookie.
-- **Impact:** Any unauthenticated user can escalate to full platform `ADMIN` privilege by sending `{"role": "ADMIN"}` to `/api/auth/register`.
-
-#### [CRIT-02] Checkout Trusts Client-Submitted Prices, Discounts, Weights & Shop Verification
-- **Files:** `app/api/checkout/route.ts` (lines 58-107, 121-135), `schemas/index.ts` (lines 62-74)
-- **Verified Issue:** `POST /api/checkout` computes `subtotal` directly from client-supplied `it.price * it.quantity` and records `it.weightKg` from the request body without comparing against `ProductModel` in MongoDB. It also never checks `shop.verificationStatus === 'VERIFIED'` or `prod.availability !== 'UNAVAILABLE'`.
-- **Impact:** Attackers can purchase products for arbitrary manipulated prices (e.g., `0.01`), spoof item weights to bypass traveller capacity limits, or order from unverified/suspended shops.
-
-#### [CRIT-03] Non-Transactional & Non-Atomic Inventory Decrement in Multi-Shop Checkout
-- **Files:** `app/api/checkout/route.ts` (lines 74-87, 113-185), `app/api/orders/[id]/status/route.ts` (lines 50-90)
-- **Verified Issue:** Stock is checked and decremented via read-modify-save (`prod.stock -= it.quantity; await prod.save()`) inside a `for` loop across shops without a MongoDB transaction or atomic `$inc` guard (`{ _id, stock: { $gte: qty } }`). If a second shop fails validation or payment fails, the first shop's stock remains decremented. Cancelling an order does not restore stock. There is no idempotency key to prevent duplicate checkout submissions.
-- **Impact:** Concurrent buyers can oversell inventory into negative stock; partial checkout failures corrupt inventory; cancellations leak stock permanently.
-
-#### [CRIT-04] Hardcoded JWT Signing Secret Fallback
-- **Files:** `lib/session.ts` (line 5)
-- **Verified Issue:** `const SECRET_KEY = process.env.JWT_SECRET || 'localmesh-dev-secret-super-secure-key-at-least-32-chars-long!';` silently signs and verifies production JWTs with a publicly committed string if `JWT_SECRET` is omitted.
-- **Impact:** Anyone who reads the repository can forge valid `ADMIN`, `SHOP`, `TRAVELLER`, or `CUSTOMER` session cookies if `JWT_SECRET` is misconfigured.
-
-#### [CRIT-05] Vulnerable Dependency Versions (`next`, `mongoose`, `zod`) & Permissive Image Optimizer
-- **Files:** `package.json` (lines 18-24), `next.config.mjs` (lines 4-11)
-- **Verified Issue:** `npm audit --omit=dev` reports:
-  - `next@14.2.23`: Critical & High advisories (middleware authorization bypass, SSRF, RSC DoS, Windows RCE, Image Optimization DoS/RCE). Furthermore, `next.config.mjs` sets `images.remotePatterns` to `hostname: '**'`.
-  - `mongoose@8.9.2`: High advisories (`sanitizeFilter`, prototype hydration, projection bypass).
-  - `zod@3.24.1`: High memory exhaustion advisory (`GHSA-mrhx-c7xc-m3w5`).
-
----
+- **[CRIT-01] Critical Advisories in `mongoose` (`8.24.12`) & Transitive `mongodb` Driver** — **VERIFIED**
+  - **Where:** `package.json` line 23 (`"mongoose": "^8.24.12"`), `npm audit --json`.
+  - **Details:** `npm audit` reports 2 Critical advisories (`mongoose` `0.0.3 - 0.0.6 || 5.7.6 - 9.11.4` and `mongodb` `3.3.3 - 7.9.0-dev`), remediable via `mongoose@9.13.6` (major semver upgrade requiring compatibility testing).
 
 ### HIGH
 
-#### [HIGH-01] Suspended Users Retain Access Until 7-Day JWT Expiration & No Session Revocation
-- **Files:** `lib/auth.ts` (lines 21-31), `lib/session.ts` (lines 9-33), `app/api/auth/logout/route.ts` (lines 4-11)
-- **Verified Issue:** API routes authenticate via `getCurrentSession()`, which only verifies the JWT signature and trusts `session.status` embedded in the token. Suspending a user in `PUT /api/admin/users` updates MongoDB, not existing JWTs. Logout only clears the cookie without server-side token version/revocation checks.
-- **Impact:** Suspended or compromised accounts can continue calling protected endpoints for up to 7 days.
-
-#### [HIGH-02] No Rate Limiting on Authentication, Checkout, or Geocode Endpoints
-- **Files:** `app/api/auth/login/route.ts`, `app/api/auth/register/route.ts`, `app/api/checkout/route.ts`, `app/api/locations/geocode/route.ts`, `app/api/locations/distance/route.ts`
-- **Verified Issue:** Zero brute-force or abuse throttling exists on login/register or unauthenticated `/api/locations/*` Google Maps proxy endpoints.
-- **Impact:** Credential stuffing, account enumeration, and Google Maps API quota exhaustion.
-
-#### [HIGH-03] Missing CSRF Origin/Header Verification on Cookie-Authenticated Mutations
-- **Files:** All `POST`/`PUT`/`DELETE` routes under `app/api/**`
-- **Verified Issue:** Auth relies on `lm_session` cookie (`sameSite: 'lax'`) with no explicit `Origin`/`Referer` verification or CSRF defense for state-changing requests.
-
-#### [HIGH-04] Travellers Can Self-Overwrite Verified Locality Without Admin Approval
-- **Files:** `app/api/traveller/locality/route.ts` (lines 23-60), `app/api/traveller/kyc/route.ts` (lines 65-82), `services/KYCService.ts` (lines 94-167)
-- **Verified Issue:** Any authenticated `TRAVELLER` can `POST /api/traveller/locality` with arbitrary coordinates and immediately update their active `PartnerLocality` (`verifiedBy: session.name`), bypassing admin re-verification and keeping no approval gate.
-
-#### [HIGH-05] Route-Pooling Race Conditions & Missing Trip Capacity Updates
-- **Files:** `services/RouteMatchingService.ts` (lines 191-310), `app/api/traveller/route-pools/route.ts` (lines 54-97), `app/api/traveller/route-pools/[id]/accept/route.ts`
-- **Verified Issue:**
-  - `createRoutePoolForTrip` does not verify trip ownership, order readiness/unassigned state, or whether orders are already in another active `RoutePool`.
-  - `acceptRoutePool` checks `if (pool.status !== 'OPEN')` then calls `pool.save()` and `OrderModel.updateMany` without a transaction or conditional lock on `OrderModel` (`travellerId: null`). Two travellers can accept overlapping pools containing the same order.
-  - `TravellerTrip.currentPackageCount` and `currentWeightKg` are never incremented on acceptance.
-
-#### [HIGH-06] Cross-Role Data & PII Exposure on Trips, Route Pools, Shops, and Orders
-- **Files:**
-  - `app/api/traveller/trips/route.ts` (lines 17-22): Non-travellers (`CUSTOMER`, `SHOP`) receive ALL trips in the database including `travellerPhone`.
-  - `app/api/traveller/route-pools/route.ts` (lines 21-45): Non-travellers receive ALL route pools including customer names & delivery addresses; travellers see full `customerName` before assignment.
-  - `app/api/shops/route.ts` (lines 20-70): `?all=true` is unauthenticated and returns unverified/rejected/suspended shops plus private owner `phone`, `email`, and `ownerId`.
-  - `app/api/shops/[id]/route.ts` (lines 10-24) and `app/api/products/[id]/route.ts` (lines 15-24): Publicly return full `shop` documents containing owner contact details.
-
-#### [HIGH-07] Missing Ownership Checks on Notifications, Reviews, and Problem Reports
-- **Files:**
-  - `app/api/notifications/[id]/read/route.ts` (line 14): Calls `markAsRead(params.id)` without scoping `{ _id, userId: session.userId }`.
-  - `app/api/reviews/route.ts` (lines 43-65): Any logged-in user can submit arbitrary reviews for any `orderId`/`targetId` without verifying participation or order completion.
-  - `app/api/reports/route.ts` (lines 24-39): Does not verify the reporter is associated with `orderId` when `orderId` is supplied.
-
-#### [HIGH-08] Delivery OTP Verification Gaps (Missing Order-State Guard, Non-Atomic Counter, OTP Returned in Response)
-- **Files:** `app/api/orders/[id]/verify-otp/route.ts` (lines 40-135), `app/api/checkout/route.ts` (line 110)
-- **Verified Issue:**
-  - Uses `Math.random()` instead of `crypto.randomInt()` to generate 6-digit OTPs.
-  - Does not verify `order.orderStatus` is `PICKED_UP` or `OUT_FOR_DELIVERY` (or `TRAVELLER_ASSIGNED`), allowing `CANCELLED`, `PENDING`, or already `COMPLETED` orders to be re-verified/completed and re-trigger earnings notifications.
-  - Returns `order.toObject()` in the `POST /api/orders/[id]/verify-otp` JSON payload, echoing `deliveryOtp` back to the traveller, and stores plaintext OTP with no expiration timestamp.
-
-#### [HIGH-09] Stored XSS via Unescaped Shop/Marker HTML in Map Info Windows
-- **Files:** `components/maps/ShopMap.tsx` (lines 46-53), `components/maps/GoogleMap.tsx` (lines 133, 430)
-- **Verified Issue:** `ShopMap` builds raw HTML template strings interpolating `s.businessName`, `s.category`, and `s.address`, which `GoogleMap.tsx` renders via `dangerouslySetInnerHTML` and Google Maps `InfoWindow`.
-
-#### [HIGH-10] Shop Product Update/Create Validation & Unverified Shop Fulfillment Gaps
-- **Files:** `app/api/products/[id]/route.ts` (lines 50-70), `app/api/shops/[id]/route.ts` (lines 49-70)
-- **Verified Issue:** `PUT /api/products/[id]` and `PUT /api/shops/[id]` bypass Zod validation and directly assign fields from `req.json()` (e.g., negative prices/stock or overriding `availability`).
-
-#### [HIGH-11] Route Matching Ignores Corridor Geometry, Shop Hours, Time Windows, and Map Distance
-- **Files:** `services/RouteMatchingService.ts` (lines 77-186)
-- **Verified Issue:** Matches straight-line Haversine radius around `origin` and `destination` only; includes orders in `SHOP_CONFIRMED`/`PREPARING` without verifying readiness/hours/deadlines or road-route detour.
-
-#### [HIGH-12] Duplicate Order Creation & Stock Loss on Multi-Shop Checkout Failure
-- **Files:** `app/api/checkout/route.ts` (lines 101-185)
-- **Verified Issue:** Orders and payments are created sequentially per shop before `CheckoutSessionModel.create`; no rollback occurs on failure and no idempotency key prevents double-clicks.
-
----
+- **[HIGH-01] Public Product Endpoints Expose Unverified, Rejected & Suspended Shops** — **VERIFIED**
+  - **Where:** `app/api/products/route.ts` lines 28–36; `app/api/products/[id]/route.ts` lines 17–37.
+  - **Details:** When `shopId` is supplied on `GET /api/products?shopId=...`, or when a product ID is requested on `GET /api/products/[id]`, neither handler verifies `shop.verificationStatus === 'VERIFIED'` for unauthenticated/customer requests. Unapproved or suspended stores' items remain publicly readable.
+- **[HIGH-02] `toAdminOrderDTO()` Exposes Customer Delivery PIN to Admins** — **VERIFIED**
+  - **Where:** `lib/dto.ts` lines 87–93 (`deliveryOtp: resolveOrderOtpForAuthorizedRole(order)`).
+  - **Details:** Violates AGENTS.md & B6 ("Admins never see ... pickup PINs, delivery PINs" and "Delivery PIN: Own order only (Customer)").
+- **[HIGH-03] Missing Pickup PIN & Chain-of-Custody Verification at Shop Handover** — **VERIFIED**
+  - **Where:** `app/api/traveller/route-pools/[id]/pickup-stop/route.ts`, `models/Order.ts`.
+  - **Details:** Anyone assigned can mark pickup stops complete without a shopkeeper-verified 6-digit keyed-hash Pickup PIN or `packageId` custody log. Orders also lack `checkoutCode` (`WB-XXXXX`), `shopOrderCode`, and unique `packageId` constraints.
+- **[HIGH-04] Multi-Store Ownership Blocked by `User.shopId` & JWT Caching** — **VERIFIED**
+  - **Where:** `models/User.ts`, `types/auth.ts`, `lib/auth.ts` lines 69–78, `app/api/shops/route.ts` lines 121–124 & 157–175, `app/api/orders/route.ts` lines 29–33, `app/api/products/route.ts` lines 129–139.
+  - **Details:** Authorization across business endpoints checks `session.shopId` rather than `Shop.ownerId === session.userId` across multiple owned stores, and `POST /api/shops` rejects a 2nd store with `409`.
+- **[HIGH-05] Incomplete Verification Lifecycle & Live Overwrite on Approved Shop Edits** — **VERIFIED**
+  - **Where:** `models/Shop.ts` lines 42–47, `app/api/shops/[id]/route.ts` lines 74–95.
+  - **Details:** `verificationStatus` lacks `DRAFT`, `UNDER_REVIEW`, and `ADDITIONAL_INFORMATION_REQUIRED`; editing an approved shop's name, address, or coordinates in `PUT /api/shops/[id]` updates the live public listing immediately rather than holding pending changes for admin approval (B4).
+- **[HIGH-06] Mixed-Role UI Shells & Client-Side-Only Page Guards** — **VERIFIED**
+  - **Where:** `components/Navbar.tsx`, `components/MobileBottomNav.tsx`, `app/**/page.tsx`, `middleware` (absent).
+  - **Details:** Customer cart/search/location UI shares the same chrome with Commuter CTA (`Earn on Commute`) and single-role dashboard routes; users cannot switch between multiple roles on one account (`roles[]` + active role on server), and `/customer/*`, `/business/*`, `/partner/*`, `/admin/*` shells do not exist yet. Page components rely only on client-side `if (!user)` checks rather than SSR/layout/server guards.
+- **[HIGH-07] Route-Pool Creation Allows Duplicate Order References Across Open Pools & Lacks Corridor Matching** — **VERIFIED**
+  - **Where:** `services/RouteMatchingService.ts` lines 75–181 & 183–264.
+  - **Details:** Multiple `OPEN` pools can include the same unassigned order until one accepts; matching ignores pickup route-corridor geometry, shop opening hours, preparation deadlines, and road distances.
+- **[HIGH-08] Raw Database Documents Returned Instead of Explicit DTO Allowlists** — **VERIFIED**
+  - **Where:** `app/api/products/route.ts`, `app/api/products/[id]/route.ts`, `app/api/reviews/route.ts`, `app/api/reports/route.ts`, `app/api/notifications/route.ts`, `app/api/traveller/trips/route.ts`, `app/api/traveller/route-pools/route.ts`, `app/api/admin/travellers/route.ts`, `app/api/admin/business-rules/route.ts`.
+  - **Details:** Multiple routes serialize raw `.lean()` or `.toObject()` Mongoose documents directly instead of mapping through allowlisted DTO functions.
 
 ### MEDIUM
 
-- **[MED-01] Cookie `secure` Flag Breaks Plain-HTTP LAN Testing in `next start`:** `app/api/auth/login/route.ts` (line 70) and `register/route.ts` (line 52) use `secure: process.env.NODE_ENV === 'production'`, which blocks session cookies on non-HTTPS local LAN (`http://192.168.0.7:3000`) when running `next start`. Needs an explicit opt-in env flag (defaulting strictly to `secure: true` in production) plus startup validation.
-- **[MED-02] Stale `shopId` in JWT Cookie After Shop Onboarding:** `app/api/shops/route.ts` (line 143) updates `UserModel.shopId`, but does not re-issue the JWT cookie; `app/api/orders/route.ts` (line 25) queries `session.shopId`, returning empty orders until re-login.
-- **[MED-03] Demo Credential Quick-Fill Exposed Unconditionally in Login UI:** `app/login/page.tsx` (lines 89-132) displays demo emails including `admin@demo.local` and fills `demo1234` regardless of environment.
-- **[MED-04] In-Memory Geo Filtering Breaks Pagination:** `app/api/shops/route.ts` (lines 40-77) and `app/api/products/route.ts` (lines 54-105) fetch pages from MongoDB before filtering by Haversine distance in JS, returning inaccurate `total` counts and incomplete pages.
-- **[MED-05] Missing ESLint Configuration:** `.eslintrc.json` is absent, causing `npm run lint` to block interactively.
-- **[MED-06] Standalone MongoDB Service:** Local MongoDB `8.3.2` runs without `--replSet`, preventing multi-document transactions until configured.
-- **[MED-07] Incomplete `logout` Cookie Attributes:** `app/api/auth/logout/route.ts` does not match `httpOnly`/`sameSite`/`secure` attributes consistently and does not revoke tokens server-side.
-- **[MED-08] Monetary Calculations Use Floating-Point Rupees:** `PricingService.ts`, `Order.ts`, and `checkout/route.ts` use float rupees rather than integer paise.
-
----
+- **[MED-01] `GET /api/shops?all=true` Remains on Public Route Pattern** — **VERIFIED** (`app/api/shops/route.ts` lines 23–33). Although guarded for `ADMIN`, Phase 1 requires removing `?all=true` and serving all/pending stores via dedicated `/api/admin/*` endpoints.
+- **[MED-02] In-Memory Geo Filtering Breaks Pagination Totals (`$geoNear` / `$geoWithin` Needed)** — **VERIFIED** (`app/api/shops/route.ts` lines 91–95; `app/api/products/route.ts` lines 61–106). `totalCount` is computed before distance radius filtering, causing mismatched page totals.
+- **[MED-03] Standalone MongoDB Without Replica Set (`transactionsSupported: false`)** — **VERIFIED** (`GET /api/health`). Multi-shop checkout, cancellation, route-pool acceptance, and delivery OTP completion rely on compensating rollbacks locally until MongoDB runs as a replica set (`rs0`) with `REQUIRE_DB_TRANSACTIONS=true`.
+- **[MED-04] Static Dev JWT Secret Fallback Outside Production** — **VERIFIED** (`lib/config.ts` lines 31–38). Safe in production (throws fatal error), but generates a fixed dev string when `JWT_SECRET` is omitted locally rather than requiring an explicit dev `.env.local` secret or random process secret.
+- **[MED-05] Moderate Dependency Advisory in `semver` (`6.0.0-6.3.1`)** — **VERIFIED** via `npm audit --json`.
+- **[MED-06] Legacy Plaintext `deliveryOtp` Read Fallback** — **VERIFIED** (`lib/dto.ts` line 63, `verify-otp/route.ts` line 111) still exists alongside encrypted/hashed OTP fields.
 
 ### LOW
 
-- **[LOW-01] Missing `/api/health` Endpoint:** No DB/readiness health endpoint exists for deployment probes.
-- **[LOW-02] Missing PWA Icon PNGs:** `public/manifest.json` references `/icon-192.png` and `/icon-512.png`, which do not exist in `public/`.
-- **[LOW-03] `scripts/test-runner.ts` Residual Records:** Test runner cleans up test `Order` and `RoutePool` documents, but leaves synthetic `KYCVerification` and `PartnerLocality` records behind.
+- **[LOW-01] Residual Legacy `localmesh` Identifiers & `Shop.rating` Default `4.8`** — **VERIFIED** (`package.json` `"name": "localmesh"`, `.env.example` `mongodb://localhost:27017/localmesh`, `app/api/shops/route.ts` sets `rating: 4.8, reviewCount: 0` on newly created shops with zero reviews).
+- **[LOW-02] Next.js 16 + React 18 Deprecation Warning & ESLint Warnings** — **VERIFIED** (`158` ESLint unused-import/variable warnings across UI & scripts; Next 16 warns React 18 support will be removed in Next 17).
+- **[LOW-03] Seeded / Test Artifacts Naming** — `test-runner.ts` prints `LOCALMESH` header; existing `docs/api.md` etc. still reference some older endpoints/names.
+
+---
+
+## 4. Recommended Remediation Priority
+
+- **Phase 1 (Immediate before Tier 1 UI work):** Fix `[HIGH-01]`, `[HIGH-02]`, `[HIGH-08]`, `[MED-01]`, `[CRIT-01]` (`mongoose` upgrade evaluation + compatibility check), `semver`, strict `DTO` allowlists on products/reviews/reports/notifications/trips, and add failing HTTP tests for each.
+- **Phases 2–4 (Jan 15 Shop Registration Target):** Execute `[HIGH-04]`, `[HIGH-05]`, `[HIGH-06]` (4 role shells, multi-role switching, multi-store `ownerId` migration, `DRAFT`/`PENDING_VERIFICATION`/`UNDER_REVIEW`/`ADDITIONAL_INFORMATION_REQUIRED` verification workflow, re-review staging for edited approved shops, admin dashboard & red-flag indicators).
+- **Tier 2–3 (Phases 5–9):** Execute `[MED-02]` (`$geoNear` pagination), `[HIGH-07]` (corridor route matching + duplicate pool locks), `[HIGH-03]` (Pickup PIN + package custody), replica set deployment (`[MED-03]`), financial ledger, and adapters.
