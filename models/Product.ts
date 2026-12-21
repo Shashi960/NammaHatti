@@ -20,6 +20,8 @@ export interface IProduct extends Document {
     heightCm: number;
   };
   availability: InventoryState;
+  isArchived: boolean;
+  archivedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -49,11 +51,14 @@ const ProductSchema = new Schema<IProduct>(
       default: 'IN_STOCK',
       index: true,
     },
+    isArchived: { type: Boolean, default: false, index: true },
+    archivedAt: { type: Date },
   },
   { timestamps: true }
 );
 
 ProductSchema.index({ shopId: 1, availability: 1 });
+ProductSchema.index({ shopId: 1, isArchived: 1, availability: 1 });
 ProductSchema.index({ name: 'text', description: 'text', sku: 'text' });
 
 export const ProductModel = mongoose.models.Product || mongoose.model<IProduct>('Product', ProductSchema);

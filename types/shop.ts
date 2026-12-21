@@ -17,6 +17,7 @@ export interface Shop {
   closingTime: string; // e.g. "21:00"
   images: string[];
   verificationStatus: ShopVerificationStatus;
+  businessRegistrationNumber?: string;
   minOrderAmount: number; // 0 if no minimum
   location: Location;
   rating: number | null;

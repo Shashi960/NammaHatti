@@ -35,3 +35,32 @@ db.users.updateMany(
 )
 ```
 Incrementing `tokenVersion` forces re-authentication on existing sessions so every cookie reflects only the restored `role` field.
+
+---
+
+## Migration 002: Multi-Store Ownership & Shop Index Backfill
+
+**Script:** [`scripts/migrations/002-multi-store-ownership.ts`](../scripts/migrations/002-multi-store-ownership.ts)  
+**Target Collections:** `users`, `shops`
+
+### What It Does
+1. Scans every document in `shops` and verifies that `Shop.ownerId` maps to an existing user.
+2. Flags **orphaned shops** (missing/nonexistent `ownerId`) and **conflicting ownership records** (`User.shopId` pointing to a shop owned by someone else or a missing shop) in console output instead of guessing.
+3. Backfills `'SHOP'` into `user.roles[]` for legitimate shop owners (`role !== 'ADMIN'`) while preserving existing `shopId`, `passwordHash`, `verificationStatus`, shop IDs, products, and orders.
+4. Creates compound indexes `{ ownerId: 1, createdAt: -1 }` and `{ ownerId: 1, verificationStatus: 1 }` on `shops`.
+5. Defaults to **dry-run** (`--apply` is mandatory to mutate documents) and outputs `MODIFIED_USERS=0` on repeat runs.
+
+### Run Procedure
+```powershell
+npx tsx scripts/migrations/002-multi-store-ownership.ts
+npx tsx scripts/migrations/002-multi-store-ownership.ts --apply
+```
+
+### Rollback & Recovery Procedure
+If Migration 002 needs to be reversed:
+1. Restore from your pre-migration `mongodump` / JSON snapshot backup if reverting added `'SHOP'` roles is required.
+2. Indexes `{ ownerId: 1, createdAt: -1 }` and `{ ownerId: 1, verificationStatus: 1 }` are non-destructive and safe to retain or drop via:
+```javascript
+db.shops.dropIndex({ ownerId: 1, createdAt: -1 })
+db.shops.dropIndex({ ownerId: 1, verificationStatus: 1 })
+```

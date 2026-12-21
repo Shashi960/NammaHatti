@@ -40,6 +40,7 @@ export function toOwnerOrAdminShopDTO(shop: any) {
     contactName: shop.contactName,
     phone: shop.phone,
     email: shop.email,
+    businessRegistrationNumber: shop.businessRegistrationNumber || '',
     updatedAt: shop.updatedAt,
   };
 }
@@ -51,6 +52,7 @@ export function toProductDTO(
     shopRating?: number | null;
     shop?: ReturnType<typeof toPublicShopDTO> | ReturnType<typeof toOwnerOrAdminShopDTO> | null;
     distanceKm?: number | null;
+    reservedStock?: number;
   }
 ) {
   if (!product) return null;
@@ -68,13 +70,23 @@ export function toProductDTO(
     sku: product.sku || '',
     images: Array.isArray(product.images) ? product.images : [],
     weightKg: product.weightKg ?? 0.5,
+    dimensions: product.dimensions
+      ? {
+          lengthCm: Number(product.dimensions.lengthCm ?? 10),
+          widthCm: Number(product.dimensions.widthCm ?? 10),
+          heightCm: Number(product.dimensions.heightCm ?? 10),
+        }
+      : { lengthCm: 10, widthCm: 10, heightCm: 10 },
     availability: product.availability,
+    isArchived: Boolean(product.isArchived),
+    archivedAt: product.archivedAt || null,
     createdAt: product.createdAt,
     updatedAt: product.updatedAt,
     ...(extras?.shopName !== undefined ? { shopName: extras.shopName } : {}),
     ...(extras?.shopRating !== undefined ? { shopRating: extras.shopRating } : {}),
     ...(extras?.shop !== undefined ? { shop: extras.shop } : {}),
     ...(extras?.distanceKm !== undefined ? { distanceKm: extras.distanceKm } : {}),
+    ...(extras?.reservedStock !== undefined ? { reservedStock: extras.reservedStock } : {}),
   };
 }
 
@@ -285,9 +297,17 @@ export function toAdminOrderDTO(order: any) {
 
 export function toShopOrderDTO(order: any) {
   const base = stripSensitiveOrderFields(order);
+  const loc = order.deliveryLocation || {};
   return {
     ...base,
     customerPhone: undefined,
+    deliveryLocation: {
+      city: loc.city || 'Customer Locality',
+      district: loc.district || '',
+      state: loc.state || '',
+      country: loc.country || '',
+      postalCode: loc.postalCode || '',
+    },
   };
 }
 

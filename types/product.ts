@@ -23,6 +23,9 @@ export interface Product {
   weightKg: number;
   dimensions?: ProductDimensions;
   availability: InventoryState;
+  isArchived?: boolean;
+  archivedAt?: Date | null;
+  reservedStock?: number;
   createdAt: Date;
   updatedAt: Date;
 }

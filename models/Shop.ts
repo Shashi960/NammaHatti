@@ -17,6 +17,7 @@ export interface IShop extends Document {
   closingTime: string;
   images: string[];
   verificationStatus: ShopVerificationStatus;
+  businessRegistrationNumber?: string;
   minOrderAmount: number;
   location: Location;
   rating: number | null;
@@ -45,6 +46,7 @@ const ShopSchema = new Schema<IShop>(
       default: 'PENDING',
       index: true,
     },
+    businessRegistrationNumber: { type: String, default: '', trim: true, maxlength: 64 },
     minOrderAmount: { type: Number, default: 0 },
     location: { type: LocationSubSchema, required: true },
     rating: { type: Number, default: null },
@@ -53,6 +55,8 @@ const ShopSchema = new Schema<IShop>(
   { timestamps: true }
 );
 
+ShopSchema.index({ ownerId: 1, createdAt: -1 });
+ShopSchema.index({ ownerId: 1, verificationStatus: 1 });
 ShopSchema.index({ 'location.geoJSON': '2dsphere' });
 ShopSchema.index({ businessName: 'text', description: 'text' });
 

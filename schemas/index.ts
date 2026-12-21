@@ -26,10 +26,30 @@ export const shopRegisterSchema = z.object({
   openingTime: z.string().default('08:00'),
   closingTime: z.string().default('21:00'),
   minOrderAmount: z.number().min(0).default(0),
+  businessRegistrationNumber: z.string().max(64).optional().default(''),
+  images: z.array(z.string().max(500)).max(8).optional().default([]),
   location: locationInputSchema,
 });
 
+export const RESTRICTED_VERIFIED_SHOP_FIELDS = [
+  'ownerId',
+  'businessName',
+  'contactName',
+  'category',
+  'address',
+  'location',
+  'businessRegistrationNumber',
+] as const;
+
+export const productDimensionsSchema = z.object({
+  lengthCm: z.number().min(0.1).max(500).default(10),
+  widthCm: z.number().min(0.1).max(500).default(10),
+  heightCm: z.number().min(0.1).max(500).default(10),
+});
+
 export const productSchema = z.object({
+  storeId: z.string().optional(),
+  shopId: z.string().optional(),
   name: z.string().min(2, 'Product name is required'),
   description: z.string().optional().default(''),
   categoryId: z.string().min(1, 'Category is required'),
@@ -39,9 +59,11 @@ export const productSchema = z.object({
   stock: z.number().int().min(0, 'Stock cannot be negative'),
   unit: z.string().default('piece'),
   sku: z.string().optional().default(''),
-  images: z.array(z.string()).default([]),
+  images: z.array(z.string().max(500)).max(8).default([]),
   weightKg: z.number().min(0.01).default(0.5),
+  dimensions: productDimensionsSchema.optional(),
   availability: z.enum(['IN_STOCK', 'LOW_STOCK', 'OUT_OF_STOCK', 'UNAVAILABLE']).default('IN_STOCK'),
+  isArchived: z.boolean().optional(),
 });
 
 export const travellerTripSchema = z.object({
