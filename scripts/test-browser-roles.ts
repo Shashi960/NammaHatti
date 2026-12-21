@@ -11,6 +11,7 @@ import { chromium } from 'playwright';
 import { hashPassword } from '../lib/auth';
 import { UserModel } from '../models/User';
 import { ShopModel } from '../models/Shop';
+import { ProductModel } from '../models/Product';
 import { createLocation } from '../types/location';
 
 const PORT = 3097;
@@ -296,6 +297,150 @@ async function run() {
       await ctx.close();
     }
 
+    // 5. Phase 3 Multi-Store Onboarding, Adding Second Store, Switcher, Products, Inventory & Mobile Checks
+    const multiOwner = await UserModel.create({
+      name: 'Multi Store Owner',
+      email: `ui.multi.${tag}@waybasket.test`,
+      passwordHash: pwdHash,
+      phone: '+91 9855555555',
+      role: 'SHOP',
+      activeRole: 'SHOP',
+      roles: ['SHOP'],
+      status: 'ACTIVE',
+    });
+    createdUserIds.push(multiOwner._id.toString());
+
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const page = await ctx.newPage();
+
+      // Onboarding screen when 0 stores exist
+      await loginInBrowser(page, multiOwner.email, 'BrowserPass123!');
+      await page.waitForURL('**/business/dashboard', { timeout: 15000 });
+      await page.waitForSelector('h1:has-text("Register Your First Store")', { timeout: 10000 });
+      assert(
+        await page.locator('main a[href="/business/stores/new"]').isVisible(),
+        'Business owner with 0 stores sees onboarding registration screen'
+      );
+
+      // Add Store 1 via UI
+      await page.goto(`${BASE_URL}/business/stores/new`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('h1:has-text("Add New Store")', { timeout: 10000 });
+      await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'business-add-store.png'), fullPage: false });
+
+      await page.fill('input[placeholder*="Apex Hardware"]', `Alpha Kirana ${tag}`);
+      await page.fill('input[placeholder*="Shop No"]', '10 Main Market, Town Alpha');
+      await page.waitForFunction(() => {
+        const emailInput = document.querySelector('input[type="email"]') as HTMLInputElement | null;
+        return Boolean(emailInput && emailInput.value);
+      });
+      await page.click('button[type="submit"]');
+      await page.waitForURL('**/business/stores', { timeout: 15000, waitUntil: 'domcontentloaded' });
+      await page.waitForSelector(`h2:has-text("Alpha Kirana ${tag}")`, { timeout: 10000 });
+
+      // Add Store 2 via UI
+      await page.goto(`${BASE_URL}/business/stores/new`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('h1:has-text("Add New Store")', { timeout: 10000 });
+      await page.fill('input[placeholder*="Apex Hardware"]', `Beta Hardware ${tag}`);
+      await page.fill('input[placeholder*="Shop No"]', '22 Station Road, Town Beta');
+      await page.waitForFunction(() => {
+        const emailInput = document.querySelector('input[type="email"]') as HTMLInputElement | null;
+        return Boolean(emailInput && emailInput.value);
+      });
+      await page.click('button[type="submit"]');
+      await page.waitForURL('**/business/stores', { timeout: 15000, waitUntil: 'domcontentloaded' });
+      await page.waitForSelector(`h2:has-text("Beta Hardware ${tag}")`, { timeout: 10000 });
+
+      // Approve Store 1 ONLY in DB so My Stores displays independent badges
+      const ownedStores = await ShopModel.find({ ownerId: multiOwner._id.toString() }).sort({ createdAt: 1 }).lean();
+      for (const st of ownedStores) createdShopIds.push(st._id.toString());
+      const store1Id = ownedStores[0]?._id.toString() || '';
+      const store2Id = ownedStores[1]?._id.toString() || '';
+      if (store1Id) {
+        await ShopModel.updateOne({ _id: store1Id }, { $set: { verificationStatus: 'VERIFIED' } });
+      }
+
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector(`h2:has-text("Alpha Kirana ${tag}")`, { timeout: 10000 });
+      await page.locator('main').getByText('Verified Shop').waitFor({ state: 'visible', timeout: 10000 });
+      const verifiedBadgeVisible = await page.locator('main').getByText('Verified Shop').first().isVisible();
+      const pendingBadgeVisible = await page.locator('main').getByText('PENDING', { exact: true }).first().isVisible();
+      assert(
+        ownedStores.length === 2 && verifiedBadgeVisible && pendingBadgeVisible,
+        'My Stores renders both owned stores with independent VERIFIED and PENDING badges'
+      );
+      await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'business-my-stores.png'), fullPage: false });
+
+      // Switch between Store 1 and Store 2 using Store Switcher on Dashboard
+      await page.goto(`${BASE_URL}/business/dashboard?storeId=${store1Id}`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector(`h1:has-text("Alpha Kirana ${tag}")`, { timeout: 10000 });
+      const storeSwitcher = page.locator('[data-testid="store-switcher"]');
+      await storeSwitcher.selectOption(store2Id);
+      await page.waitForSelector(`h1:has-text("Beta Hardware ${tag}")`, { timeout: 10000 });
+      await page.waitForSelector('[data-testid="pending-verification-screen"]', { timeout: 10000 });
+      assert(
+        await page.locator(`h1:has-text("Beta Hardware ${tag}")`).isVisible(),
+        'Store switcher updates Dashboard to display selected Store 2 data and pending verification notice'
+      );
+      await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'business-store-switcher.png'), fullPage: false });
+
+      // Check locked sensitive fields notice on Verified Store 1 Edit Store page
+      await page.goto(`${BASE_URL}/business/stores/edit?storeId=${store1Id}`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('[data-testid="verified-lock-notice"]', { timeout: 10000 });
+      const lockedNameDisabled = await page.locator('input[placeholder*="Apex Hardware"]').isDisabled();
+      assert(
+        lockedNameDisabled,
+        'Edit Store locks sensitive business identity fields and displays support guidance on verified stores'
+      );
+
+      // Add & Edit Product on Store 2
+      await page.goto(`${BASE_URL}/business/products?storeId=${store2Id}`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('button:has-text("Add New Product")', { timeout: 10000 });
+      await page.click('button:has-text("Add New Product")');
+      await page.fill('form input[type="text"]', `Copper Water Pump ${tag}`);
+      await page.click('form button[type="submit"]');
+      await page.waitForSelector(`td:has-text("Copper Water Pump ${tag}")`, { timeout: 10000 });
+
+      // Edit created product via Edit modal
+      await page.locator(`tr:has-text("Copper Water Pump ${tag}") button[title="Edit product"]`).click();
+      await page.waitForSelector('h3:has-text("Edit Product")', { timeout: 10000 });
+      await page.fill('form input[type="text"]', `Copper Water Pump Pro ${tag}`);
+      await page.click('form button[type="submit"]');
+      await page.waitForSelector(`td:has-text("Copper Water Pump Pro ${tag}")`, { timeout: 10000 });
+      assert(
+        await page.locator(`td:has-text("Copper Water Pump Pro ${tag}")`).isVisible(),
+        'Products page supports store-scoped product creation and editing'
+      );
+      await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'business-products.png'), fullPage: false });
+
+      // Inventory screen verification + screenshot
+      await page.goto(`${BASE_URL}/business/inventory?storeId=${store2Id}`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector(`p:has-text("Copper Water Pump Pro ${tag}")`, { timeout: 10000 });
+      const hasReservedHeader = await page.locator('th:has-text("Reserved Stock")').isVisible();
+      const hasAvailableHeader = await page.locator('th:has-text("Available Stock")').isVisible();
+      assert(
+        hasReservedHeader && hasAvailableHeader,
+        'Inventory page displays store-scoped Current, Reserved, and Available stock columns'
+      );
+      await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'business-inventory.png'), fullPage: false });
+      await ctx.close();
+
+      // Mobile responsiveness check (390x844)
+      const mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const mobilePage = await mobileCtx.newPage();
+      await loginInBrowser(mobilePage, multiOwner.email, 'BrowserPass123!');
+      await mobilePage.waitForURL('**/business/dashboard', { timeout: 15000 });
+      await mobilePage.waitForSelector('select[aria-label="Mobile Active Store Switcher"]', { timeout: 10000 });
+      const overflowPx = await mobilePage.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth
+      );
+      assert(
+        overflowPx <= 2,
+        `Business dashboard and store switcher fit cleanly on mobile (scroll overflow=${overflowPx}px)`
+      );
+      await mobileCtx.close();
+    }
+
     console.log('\n================================================================');
     console.log(`BROWSER ISOLATION SUITE RESULTS: ${passed} PASSED, ${failed} FAILED`);
     console.log(`Screenshots saved in: ${SCREENSHOT_DIR}`);
@@ -303,7 +448,9 @@ async function run() {
     if (failed > 0) process.exitCode = 1;
   } finally {
     if (browser) await browser.close().catch(() => {});
+    const createdProducts = await ProductModel.find({ shopId: { $in: createdShopIds } }).select('_id').lean();
     await Promise.all([
+      ProductModel.deleteMany({ _id: { $in: createdProducts.map((p) => p._id) } }),
       UserModel.deleteMany({ _id: { $in: createdUserIds } }),
       ShopModel.deleteMany({ _id: { $in: createdShopIds } }),
     ]);

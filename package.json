@@ -13,6 +13,7 @@
     "test": "tsx scripts/test-runner.ts",
     "test:api": "tsx scripts/test-api-security.ts",
     "test:phase2": "tsx scripts/test-phase2-roles.ts",
+    "test:phase3": "tsx scripts/test-phase3-stores.ts",
     "test:browser": "tsx scripts/test-browser-roles.ts"
   },
   "dependencies": {
