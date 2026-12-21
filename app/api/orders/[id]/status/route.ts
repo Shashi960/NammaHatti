@@ -8,6 +8,7 @@ import { requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
 import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
 import { validateOrderTransition } from '@/lib/orderStateMachine';
+import { routeMatchingService } from '@/services/RouteMatchingService';
 import { notificationService } from '@/services/NotificationService';
 import { OrderStatus } from '@/types/order';
 import {
@@ -109,6 +110,13 @@ export async function PUT(
 
       // Guard against invalid double cancellation / duplicate stock restoration
       if (nextStatus === 'CANCELLED' || nextStatus === 'FAILED') {
+        if (order.isPickedUp || ['PICKED_UP', 'OUT_FOR_DELIVERY', 'DELIVERED', 'COMPLETED'].includes(order.orderStatus)) {
+          return {
+            errorStatus: 400,
+            errorMsg: 'Collected orders cannot be silently cancelled or released without admin resolution',
+          };
+        }
+
         const lockedCancel = await OrderModel.findOneAndUpdate(
           {
             _id: order._id,
@@ -139,6 +147,8 @@ export async function PUT(
             errorMsg: 'Order was already cancelled/updated concurrently',
           };
         }
+
+        await routeMatchingService.releaseCancelledOrderFromPool(order, dbSession);
 
         // Restore product stock atomically once
         for (const item of order.items) {

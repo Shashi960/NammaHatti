@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { runWithTransaction } from '@/lib/mongodb';
 import { RoutePoolModel } from '@/models/RoutePool';
 import { OrderModel } from '@/models/Order';
+import { PartnerLiveLocationModel } from '@/models/PartnerLiveLocation';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
 import { notificationService } from '@/services/NotificationService';
@@ -74,7 +75,7 @@ export async function POST(
       await OrderModel.updateMany(
         {
           _id: { $in: stop.orderIds },
-          orderStatus: { $in: ['TRAVELLER_ASSIGNED', 'READY_FOR_PICKUP'] },
+          orderStatus: 'TRAVELLER_ASSIGNED',
         },
         {
           $set: {
@@ -89,6 +90,21 @@ export async function POST(
               updatedBy: session.name,
               note: `Picked up package from ${stop.shopName}`,
             },
+          },
+        },
+        opt
+      );
+
+      // Immediately revoke completed shop's access to partner live telemetry
+      const remainingUnpickedShopIds = pool.pickupStops
+        .filter((s: any) => !s.isPickedUp)
+        .map((s: any) => s.shopId);
+      await PartnerLiveLocationModel.updateOne(
+        { partnerId: pool.travellerId, poolId: pool._id.toString() },
+        {
+          $set: {
+            shopIds: remainingUnpickedShopIds,
+            ...(remainingUnpickedShopIds.length === 0 ? { isSharingActive: false } : {}),
           },
         },
         opt

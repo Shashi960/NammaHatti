@@ -5,6 +5,7 @@ import { travellerTripSchema } from '@/schemas/index';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { createLocation } from '@/types/location';
 import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
+import { mapService } from '@/services/MapService';
 import { toTravellerTripDTO } from '@/lib/dto';
 
 export async function GET(req: NextRequest) {
@@ -83,6 +84,21 @@ export async function POST(req: NextRequest) {
       landmark: parsed.data.destination.landmark,
     });
 
+    if (
+      parsed.data.estimatedArrivalTime <= parsed.data.departureTime
+    ) {
+      return NextResponse.json(
+        { error: 'Estimated arrival time must be after departure time' },
+        { status: 400 }
+      );
+    }
+
+    const corridor = await mapService.getRouteCorridor(
+      { lat: origin.latitude, lng: origin.longitude },
+      { lat: destination.latitude, lng: destination.longitude },
+      parsed.data.vehicleType
+    );
+
     const trip = await TravellerTripModel.create({
       travellerId: session.userId,
       travellerName: session.name,
@@ -92,10 +108,15 @@ export async function POST(req: NextRequest) {
       travelDate: parsed.data.travelDate,
       departureTime: parsed.data.departureTime,
       estimatedArrivalTime: parsed.data.estimatedArrivalTime,
+      vehicleType: parsed.data.vehicleType,
       maxPackageCapacity: parsed.data.maxPackageCapacity,
       currentPackageCount: 0,
       maxWeightKg: parsed.data.maxWeightKg,
       currentWeightKg: 0,
+      maxDetourKm: parsed.data.maxDetourKm,
+      routeDistanceKm: corridor.distanceKm,
+      routeDurationMinutes: corridor.durationMinutes,
+      routeIsEstimate: corridor.isEstimate,
       status: 'PLANNED',
       notes: parsed.data.notes,
     });

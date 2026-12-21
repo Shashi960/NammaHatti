@@ -5,6 +5,7 @@ import { PartnerLocalityModel } from '@/models/PartnerLocality';
 import { KYCVerificationModel } from '@/models/KYCVerification';
 import { OrderModel } from '@/models/Order';
 import { RoutePoolModel } from '@/models/RoutePool';
+import { PartnerLiveLocationModel } from '@/models/PartnerLiveLocation';
 import { AdminActionModel } from '@/models/AdminAction';
 import { UserModel } from '@/models/User';
 import { requireAuthenticatedRequest } from '@/lib/auth';
@@ -191,6 +192,10 @@ export async function POST(req: NextRequest) {
               suspensionFlagReason: `Delivery partner suspended: ${effectiveReason}`,
             },
           }
+        ),
+        PartnerLiveLocationModel.updateOne(
+          { partnerId },
+          { $set: { isSharingActive: false, shopIds: [] } }
         ),
       ]);
       flaggedActiveOrders = orderFlagRes.modifiedCount || 0;

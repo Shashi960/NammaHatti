@@ -1,4 +1,10 @@
 import { decryptOtp } from './crypto';
+import {
+  buildGoogleMapsMultiStopUrl,
+  buildGoogleMapsNavigationUrl,
+  quantizeApproximateCoord,
+} from './navigation';
+import { analyzeOrderCapacity } from './routeCorridor';
 
 function stringifyId(val: any): string {
   if (!val) return '';
@@ -199,6 +205,10 @@ export function toNotificationDTO(notif: any) {
 
 export function toTravellerTripDTO(trip: any, options?: { includePhone?: boolean }) {
   if (!trip) return null;
+  const maxPkg = trip.maxPackageCapacity ?? 5;
+  const usedPkg = trip.currentPackageCount ?? 0;
+  const maxWt = trip.maxWeightKg ?? 15;
+  const usedWt = trip.currentWeightKg ?? 0;
   return {
     _id: stringifyId(trip._id),
     travellerId: trip.travellerId,
@@ -209,10 +219,17 @@ export function toTravellerTripDTO(trip: any, options?: { includePhone?: boolean
     travelDate: trip.travelDate,
     departureTime: trip.departureTime,
     estimatedArrivalTime: trip.estimatedArrivalTime,
-    maxPackageCapacity: trip.maxPackageCapacity,
-    currentPackageCount: trip.currentPackageCount ?? 0,
-    maxWeightKg: trip.maxWeightKg,
-    currentWeightKg: trip.currentWeightKg ?? 0,
+    vehicleType: trip.vehicleType || 'TWO_WHEELER',
+    maxPackageCapacity: maxPkg,
+    currentPackageCount: usedPkg,
+    remainingPackageCapacity: Math.max(0, maxPkg - usedPkg),
+    maxWeightKg: maxWt,
+    currentWeightKg: usedWt,
+    remainingWeightKg: Math.max(0, Math.round((maxWt - usedWt) * 100) / 100),
+    maxDetourKm: trip.maxDetourKm ?? 5,
+    routeDistanceKm: trip.routeDistanceKm ?? null,
+    routeDurationMinutes: trip.routeDurationMinutes ?? null,
+    routeIsEstimate: trip.routeIsEstimate ?? true,
     status: trip.status,
     notes: trip.notes || '',
     createdAt: trip.createdAt,
@@ -222,6 +239,16 @@ export function toTravellerTripDTO(trip: any, options?: { includePhone?: boolean
 
 export function toRoutePoolDTO(pool: any, ordersDto?: any[]) {
   if (!pool) return null;
+  const stops = Array.isArray(pool.pickupStops)
+    ? pool.pickupStops.map((s: any) => ({
+        ...s,
+        googleMapsNavigationUrl: buildGoogleMapsNavigationUrl(
+          s?.location?.latitude,
+          s?.location?.longitude
+        ),
+      }))
+    : [];
+  const vehicleMode = pool.vehicleType || 'TWO_WHEELER';
   return {
     _id: stringifyId(pool._id),
     poolCode: pool.poolCode,
@@ -230,13 +257,24 @@ export function toRoutePoolDTO(pool: any, ordersDto?: any[]) {
     travellerName: pool.travellerName,
     origin: pool.origin,
     destination: pool.destination,
+    destinationLocalityKey: pool.destinationLocalityKey || '',
+    destinationLabel: pool.destinationLabel || pool.destination?.city || '',
     orderIds: Array.isArray(pool.orderIds) ? pool.orderIds : [],
-    pickupStops: Array.isArray(pool.pickupStops) ? pool.pickupStops : [],
+    pickupStops: stops,
     packageCount: pool.packageCount,
     totalWeightKg: pool.totalWeightKg,
     status: pool.status,
     estimatedExtraTimeMinutes: pool.estimatedExtraTimeMinutes,
+    estimatedRouteDistanceKm: pool.estimatedRouteDistanceKm ?? null,
+    estimatedDetourKm: pool.estimatedDetourKm ?? null,
+    routeIsEstimate: pool.routeIsEstimate ?? true,
     estimatedEarnings: pool.estimatedEarnings,
+    googleMapsRouteUrl: buildGoogleMapsMultiStopUrl(
+      pool.origin,
+      stops.map((s: any) => s.location || {}),
+      pool.destination,
+      vehicleMode
+    ),
     requiresAdminResolution: Boolean(pool.requiresAdminResolution),
     suspensionFlagReason: pool.suspensionFlagReason || '',
     acceptedAt: pool.acceptedAt,
@@ -424,6 +462,60 @@ export function toShopOrderDTO(order: any) {
   };
 }
 
+/**
+ * Pre-assignment masked order summary for delivery partner opportunity discovery.
+ * Strictly strips exact house address, landmark, phone numbers, exact customer coordinates,
+ * customer full name, OTPs, and unrelated order metadata until assignment completes.
+ */
+export function toTravellerOrderSummaryDTO(
+  order: any,
+  extras?: {
+    estimatedDetourKm?: number;
+    pickupDistanceFromOriginKm?: number;
+    deliveryLocalityDistanceKm?: number;
+    routeIsEstimate?: boolean;
+  }
+) {
+  const cap = analyzeOrderCapacity(order);
+  const loc = order.deliveryLocation || {};
+  return {
+    _id: stringifyId(order._id),
+    orderNumber: order.orderNumber,
+    orderStatus: order.orderStatus,
+    deliveryType: order.deliveryType,
+    deliveryDeadlineAt: order.deliveryDeadlineAt || null,
+    shopId: order.shopId,
+    shopName: order.shopName,
+    packageCount: cap.packageCount,
+    totalWeightKg: cap.weightKg,
+    missingCapacityInfo: !cap.valid,
+    travellerEarnings: order.travellerEarnings ?? 0,
+    createdAt: order.createdAt,
+    items: (Array.isArray(order.items) ? order.items : []).map((it: any) => ({
+      name: it.name,
+      quantity: it.quantity,
+      unit: it.unit || 'piece',
+      weightKg: it.weightKg ?? null,
+    })),
+    deliveryArea: {
+      city: loc.city || 'Destination Area',
+      district: loc.district || '',
+      state: loc.state || '',
+      postalCode: loc.postalCode || '',
+      approximateLat: quantizeApproximateCoord(loc.latitude),
+      approximateLng: quantizeApproximateCoord(loc.longitude),
+    },
+    ...(extras?.estimatedDetourKm !== undefined ? { estimatedDetourKm: extras.estimatedDetourKm } : {}),
+    ...(extras?.pickupDistanceFromOriginKm !== undefined
+      ? { pickupDistanceFromOriginKm: extras.pickupDistanceFromOriginKm }
+      : {}),
+    ...(extras?.deliveryLocalityDistanceKm !== undefined
+      ? { deliveryLocalityDistanceKm: extras.deliveryLocalityDistanceKm }
+      : {}),
+    ...(extras?.routeIsEstimate !== undefined ? { routeIsEstimate: extras.routeIsEstimate } : {}),
+  };
+}
+
 export function toTravellerOrderDTO(order: any) {
   const base = stripSensitiveOrderFields(order);
   const firstName = String(order.customerName || 'Customer').trim().split(/\s+/)[0];
@@ -432,5 +524,13 @@ export function toTravellerOrderDTO(order: any) {
     customerName: `${firstName} (Customer)`,
     customerPhone: undefined,
     platformFee: undefined,
+    shopNavigationUrl: buildGoogleMapsNavigationUrl(
+      order?.shopLocation?.latitude,
+      order?.shopLocation?.longitude
+    ),
+    navigationUrl: buildGoogleMapsNavigationUrl(
+      order?.deliveryLocation?.latitude,
+      order?.deliveryLocation?.longitude
+    ),
   };
 }

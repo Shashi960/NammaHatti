@@ -4,6 +4,7 @@ import { RoutePoolModel } from '@/models/RoutePool';
 import { PartnerLocalityModel } from '@/models/PartnerLocality';
 import { PartnerProfileModel } from '@/models/PartnerProfile';
 import { KYCVerificationModel } from '@/models/KYCVerification';
+import { PartnerLiveLocationModel } from '@/models/PartnerLiveLocation';
 import {
   getAdminPartnerApprovalReadiness,
   isMockVerificationBlockedInProduction,
@@ -12,10 +13,22 @@ import { BusinessRulesModel } from '@/models/BusinessRules';
 import { TravellerTripModel } from '@/models/TravellerTrip';
 import { ShopModel } from '@/models/Shop';
 import { isStorePubliclyOrderable } from '@/lib/shopVerification';
+import {
+  analyzeOrderCapacity,
+  buildDestinationLocalityKey,
+  CorridorGeometry,
+  evaluateOrderCorridorCompatibility,
+} from '@/lib/routeCorridor';
+import {
+  buildGoogleMapsNavigationUrl,
+  buildGoogleMapsPlaceUrl,
+  quantizeApproximateCoord,
+} from '@/lib/navigation';
+import { toTravellerOrderSummaryDTO } from '@/lib/dto';
 import { Order } from '@/types/order';
 import { TravellerTrip } from '@/types/traveller';
 import { RoutePool, PickupStop } from '@/types/routePool';
-import { haversineDistanceKm } from './MapService';
+import { mapService } from './MapService';
 import { DEFAULT_BUSINESS_RULES } from '@/types/businessRules';
 import { runWithTransaction } from '@/lib/mongodb';
 
@@ -27,36 +40,122 @@ export interface RouteMatchExplanation {
   originDistanceKm?: number;
   destinationDistanceKm?: number;
   localityDistanceKm?: number;
+  detourKm?: number;
+  pickupProgress?: number;
+  deliveryProgress?: number;
+  routeIsEstimate?: boolean;
+}
+
+export interface ShopPickupGroupDTO {
+  shopId: string;
+  shopName: string;
+  verificationStatus: string;
+  address: string;
+  location: any;
+  openingTime: string;
+  closingTime: string;
+  distanceFromOriginKm: number;
+  estimatedDetourKm: number;
+  googleMapsNavigationUrl: string | null;
+  orderCount: number;
+  packageCount: number;
+  totalWeightKg: number;
+  readinessSummary: string;
+  earliestDeadlineAt: string | null;
+  estimatedEarningsTotal: number;
+  orders: any[];
+}
+
+export interface DestinationDeliveryGroupDTO {
+  destinationLocalityKey: string;
+  destinationLabel: string;
+  approximateCenter: {
+    latitude: number | null;
+    longitude: number | null;
+  };
+  googleMapsDestinationAreaUrl: string | null;
+  orderCount: number;
+  pickupShopCount: number;
+  totalPackages: number;
+  totalWeightKg: number;
+  estimatedMaxDetourKm: number;
+  routeIsEstimate: boolean;
+  earliestDeadlineAt: string | null;
+  estimatedEarningsTotal: number;
+  shopGroups: ShopPickupGroupDTO[];
 }
 
 export interface IRouteMatchingService {
   findCompatibleOrdersForTrip(
     trip: TravellerTrip,
     travellerId: string
-  ): Promise<{ compatibleOrders: Order[]; explanations: RouteMatchExplanation[] }>;
+  ): Promise<{
+    compatibleOrders: Order[];
+    explanations: RouteMatchExplanation[];
+    routeSummary?: CorridorGeometry;
+  }>;
+  findDestinationGroupedOpportunities(
+    trip: TravellerTrip,
+    travellerId: string
+  ): Promise<{
+    routeSummary: CorridorGeometry;
+    destinationGroups: DestinationDeliveryGroupDTO[];
+    explanations: RouteMatchExplanation[];
+  }>;
+  acceptSelectedOrdersForTrip(
+    tripId: string,
+    orderIds: string[],
+    travellerId: string,
+    travellerName: string
+  ): Promise<{ routePool: RoutePool; orders: Order[] }>;
   createRoutePoolForTrip(trip: TravellerTrip, orderIds: string[]): Promise<RoutePool>;
   acceptRoutePool(poolId: string, travellerId: string, travellerName: string): Promise<RoutePool>;
+}
+
+async function verifyApprovedPartnerContext(travellerId: string) {
+  const [profile, kyc, locality]: [any, any, any] = await Promise.all([
+    PartnerProfileModel.findOne({ partnerId: travellerId }).lean(),
+    KYCVerificationModel.findOne({ partnerId: travellerId }).lean(),
+    PartnerLocalityModel.findOne({ partnerId: travellerId }).lean(),
+  ]);
+  const readiness = getAdminPartnerApprovalReadiness(profile, locality);
+  const blockedByMockProd = isMockVerificationBlockedInProduction(profile, kyc);
+
+  if (!profile || profile.verificationStatus !== 'VERIFIED' || !readiness.ready || blockedByMockProd) {
+    return {
+      ok: false as const,
+      error: blockedByMockProd
+        ? 'Mock KYC verification cannot authorize production delivery operations'
+        : readiness.missingChecks[0] ||
+          'Manual delivery partner verification and admin-approved locality are required before matching routes.',
+    };
+  }
+
+  if (
+    !locality ||
+    locality.verificationStatus === 'PENDING_VERIFICATION' ||
+    locality.verificationStatus === 'REJECTED'
+  ) {
+    return {
+      ok: false as const,
+      error: 'Admin-approved residential locality is required before delivery operations.',
+    };
+  }
+
+  return { ok: true as const, profile, kyc, locality };
 }
 
 export class DeterministicRouteMatchingService implements IRouteMatchingService {
   async findCompatibleOrdersForTrip(
     trip: TravellerTrip,
     travellerId: string
-  ): Promise<{ compatibleOrders: Order[]; explanations: RouteMatchExplanation[] }> {
-    // 1 & 2. Verify Stage B Delivery Partner Eligibility & Approved Locality
-    const [profile, kyc, locality]: [any, any, any] = await Promise.all([
-      PartnerProfileModel.findOne({ partnerId: travellerId }).lean(),
-      KYCVerificationModel.findOne({ partnerId: travellerId }).lean(),
-      PartnerLocalityModel.findOne({ partnerId: travellerId }).lean(),
-    ]);
-    const readiness = getAdminPartnerApprovalReadiness(profile, locality);
-    const blockedByMockProd = isMockVerificationBlockedInProduction(profile, kyc);
-    if (
-      !profile ||
-      profile.verificationStatus !== 'VERIFIED' ||
-      !readiness.ready ||
-      blockedByMockProd
-    ) {
+  ): Promise<{
+    compatibleOrders: Order[];
+    explanations: RouteMatchExplanation[];
+    routeSummary?: CorridorGeometry;
+  }> {
+    const partnerCheck = await verifyApprovedPartnerContext(travellerId);
+    if (!partnerCheck.ok) {
       return {
         compatibleOrders: [],
         explanations: [
@@ -64,25 +163,28 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
             orderId: '',
             orderNumber: '',
             matched: false,
-            reasons: [
-              readiness.missingChecks[0] ||
-                'Manual delivery partner verification and admin-approved locality are required before matching routes.',
-            ],
+            reasons: [partnerCheck.error],
           },
         ],
       };
     }
 
-    // 3. Get matching radius rules
     const rulesDoc: any = await BusinessRulesModel.findOne().lean();
     const matchRadiusKm = rulesDoc?.orderMatchRadiusKm || DEFAULT_BUSINESS_RULES.orderMatchRadiusKm;
-    const partnerRadiusKm = Math.min(locality.radiusKm || 5, rulesDoc?.partnerMaxRadiusKm || 7);
+    const partnerMaxRadiusKm = rulesDoc?.partnerMaxRadiusKm || DEFAULT_BUSINESS_RULES.partnerMaxRadiusKm;
 
-    // 4. Query candidate orders: unassigned & ready/matching from currently VERIFIED shops only
+    const corridor = await mapService.getRouteCorridor(
+      { lat: trip.origin.latitude, lng: trip.origin.longitude },
+      { lat: trip.destination.latitude, lng: trip.destination.longitude },
+      trip.vehicleType
+    );
+
     const candidateOrders: any[] = await OrderModel.find({
-      orderStatus: { $in: ['READY_FOR_PICKUP', 'SHOP_CONFIRMED', 'PREPARING', 'ROUTE_MATCHING'] },
+      orderStatus: { $in: ['READY_FOR_PICKUP', 'ROUTE_MATCHING', 'SHOP_CONFIRMED', 'PREPARING'] },
       travellerId: { $in: [null, undefined, ''] },
-    }).lean();
+    })
+      .sort({ deliveryDeadlineAt: 1, createdAt: 1 })
+      .lean();
 
     const candidateShopIds = Array.from(
       new Set(candidateOrders.map((o) => String(o.shopId)).filter((id) => mongoose.Types.ObjectId.isValid(id)))
@@ -90,116 +192,531 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
     const candidateShops: any[] =
       candidateShopIds.length > 0
         ? await ShopModel.find({ _id: { $in: candidateShopIds } })
-            .select('_id verificationStatus')
+            .select('_id verificationStatus openingTime closingTime businessName address location')
             .lean()
         : [];
-    const verifiedShopSet = new Set(
-      candidateShops.filter((s) => isStorePubliclyOrderable(s)).map((s) => s._id.toString())
-    );
+    const shopById = new Map<string, any>(candidateShops.map((s) => [s._id.toString(), s]));
 
     const compatibleOrders: Order[] = [];
     const explanations: RouteMatchExplanation[] = [];
 
-    let currentPackages = trip.currentPackageCount || 0;
-    let currentWeight = trip.currentWeightKg || 0;
+    const remainingPackagesBase = Math.max(
+      0,
+      (trip.maxPackageCapacity || 0) - (trip.currentPackageCount || 0)
+    );
+    const remainingWeightBase = Math.max(
+      0,
+      (trip.maxWeightKg || 0) - (trip.currentWeightKg || 0)
+    );
 
     for (const order of candidateOrders) {
-      if (!verifiedShopSet.has(String(order.shopId))) {
-        continue;
-      }
-      const reasons: string[] = [];
-      let isEligible = true;
-
-      // Pickup proximity to trip origin (shop does NOT need to be inside partner residential locality)
-      const originDist = haversineDistanceKm(
-        trip.origin.latitude,
-        trip.origin.longitude,
-        order.shopLocation.latitude,
-        order.shopLocation.longitude
-      );
-
-      // Delivery proximity to trip destination
-      const destDist = haversineDistanceKm(
-        trip.destination.latitude,
-        trip.destination.longitude,
-        order.deliveryLocation.latitude,
-        order.deliveryLocation.longitude
-      );
-
-      // Customer delivery proximity to partner's verified residential locality centroid
-      const localityDist = haversineDistanceKm(
-        locality.centroid.latitude,
-        locality.centroid.longitude,
-        order.deliveryLocation.latitude,
-        order.deliveryLocation.longitude
-      );
-
-      if (originDist > matchRadiusKm) {
-        isEligible = false;
-        reasons.push(
-          `Pickup shop (${originDist.toFixed(1)} km) exceeds origin match radius of ${matchRadiusKm} km`
-        );
-      } else {
-        reasons.push(`Pickup shop is nearby origin (${originDist.toFixed(1)} km <= ${matchRadiusKm} km)`);
-      }
-
-      if (destDist > matchRadiusKm) {
-        isEligible = false;
-        reasons.push(
-          `Delivery location (${destDist.toFixed(1)} km) exceeds destination match radius of ${matchRadiusKm} km`
-        );
-      } else {
-        reasons.push(
-          `Delivery location is nearby destination (${destDist.toFixed(1)} km <= ${matchRadiusKm} km)`
-        );
-      }
-
-      if (localityDist > partnerRadiusKm) {
-        isEligible = false;
-        reasons.push(
-          `Delivery location (${localityDist.toFixed(1)} km) is outside your verified locality radius of ${partnerRadiusKm} km`
-        );
-      } else {
-        reasons.push(
-          `Within verified locality radius (${localityDist.toFixed(1)} km <= ${partnerRadiusKm} km)`
-        );
-      }
-
-      const orderPackageCount = order.items.reduce((sum: number, it: any) => sum + (it.quantity || 1), 0);
-      const orderWeight = order.items.reduce((sum: number, it: any) => sum + (it.weightKg || 0.5) * (it.quantity || 1), 0);
-
-      if (currentPackages + orderPackageCount > trip.maxPackageCapacity) {
-        isEligible = false;
-        reasons.push(
-          `Order requires ${orderPackageCount} package slots, exceeding remaining capacity of ${Math.max(0, trip.maxPackageCapacity - currentPackages)}`
-        );
-      }
-
-      if (currentWeight + orderWeight > trip.maxWeightKg) {
-        isEligible = false;
-        reasons.push(
-          `Order weight (${orderWeight.toFixed(1)} kg) exceeds remaining weight allowance of ${Math.max(0, trip.maxWeightKg - currentWeight).toFixed(1)} kg`
-        );
-      }
+      const shop = shopById.get(String(order.shopId));
+      // Evaluate each order independently against the trip's current remaining capacity
+      // so individual/selective UI choices aren't hidden when earlier orders take slots.
+      const evalRes = evaluateOrderCorridorCompatibility({
+        trip,
+        corridor,
+        locality: partnerCheck.locality,
+        partnerMaxRadiusKm,
+        matchRadiusKm,
+        order,
+        shop,
+        remainingPackagesOverride: remainingPackagesBase,
+        remainingWeightOverride: remainingWeightBase,
+      });
 
       explanations.push({
         orderId: order._id.toString(),
         orderNumber: order.orderNumber,
-        matched: isEligible,
-        reasons,
-        originDistanceKm: originDist,
-        destinationDistanceKm: destDist,
-        localityDistanceKm: localityDist,
+        matched: evalRes.matched,
+        reasons: evalRes.reasons,
+        originDistanceKm: evalRes.pickupDistanceFromOriginKm,
+        destinationDistanceKm: evalRes.incrementalDetourKm,
+        localityDistanceKm: evalRes.deliveryLocalityDistanceKm,
+        detourKm: evalRes.incrementalDetourKm,
+        pickupProgress: evalRes.pickupProgress,
+        deliveryProgress: evalRes.deliveryProgress,
+        routeIsEstimate: evalRes.routeIsEstimate,
       });
 
-      if (isEligible) {
+      if (evalRes.matched) {
         compatibleOrders.push(order as unknown as Order);
-        currentPackages += orderPackageCount;
-        currentWeight += orderWeight;
       }
     }
 
-    return { compatibleOrders, explanations };
+    return { compatibleOrders, explanations, routeSummary: corridor };
+  }
+
+  async findDestinationGroupedOpportunities(
+    trip: TravellerTrip,
+    travellerId: string
+  ): Promise<{
+    routeSummary: CorridorGeometry;
+    destinationGroups: DestinationDeliveryGroupDTO[];
+    explanations: RouteMatchExplanation[];
+  }> {
+    const { compatibleOrders, explanations, routeSummary } = await this.findCompatibleOrdersForTrip(
+      trip,
+      travellerId
+    );
+    const corridor: CorridorGeometry = routeSummary || {
+      points: [
+        { lat: trip.origin.latitude, lng: trip.origin.longitude },
+        { lat: trip.destination.latitude, lng: trip.destination.longitude },
+      ],
+      distanceKm: 0,
+      durationMinutes: null,
+      isEstimate: true,
+      geometryType: 'STRAIGHT_LINE_FALLBACK',
+    };
+
+    const shopIds = Array.from(
+      new Set(compatibleOrders.map((o: any) => String(o.shopId)).filter((id) => mongoose.Types.ObjectId.isValid(id)))
+    );
+    const shops: any[] = shopIds.length
+      ? await ShopModel.find({ _id: { $in: shopIds } }).lean()
+      : [];
+    const shopById = new Map<string, any>(shops.map((s) => [s._id.toString(), s]));
+    const expByOrderId = new Map<string, RouteMatchExplanation>(
+      explanations.map((e) => [e.orderId, e])
+    );
+
+    const destGroupMap = new Map<
+      string,
+      {
+        destinationLocalityKey: string;
+        destinationLabel: string;
+        latSum: number;
+        lngSum: number;
+        coordCount: number;
+        maxDetourKm: number;
+        earliestDeadlineMs: number | null;
+        estimatedEarningsTotal: number;
+        shopGroupsMap: Map<
+          string,
+          {
+            shop: any;
+            orderList: any[];
+            minOriginKm: number;
+            maxDetourKm: number;
+            pickupProgress: number;
+            packageCount: number;
+            totalWeightKg: number;
+            earliestDeadlineMs: number | null;
+            estimatedEarningsTotal: number;
+          }
+        >;
+      }
+    >();
+
+    for (const order of compatibleOrders as any[]) {
+      const ordId = order._id.toString();
+      const exp = expByOrderId.get(ordId);
+      const cap = analyzeOrderCapacity(order);
+      if (!cap.valid) continue;
+
+      const shop = shopById.get(String(order.shopId));
+      if (!shop || !isStorePubliclyOrderable(shop)) continue;
+
+      const { key: destKey, label: destLabel } = buildDestinationLocalityKey(order.deliveryLocation);
+      if (!destGroupMap.has(destKey)) {
+        destGroupMap.set(destKey, {
+          destinationLocalityKey: destKey,
+          destinationLabel: destLabel,
+          latSum: 0,
+          lngSum: 0,
+          coordCount: 0,
+          maxDetourKm: 0,
+          earliestDeadlineMs: null,
+          estimatedEarningsTotal: 0,
+          shopGroupsMap: new Map(),
+        });
+      }
+      const dGrp = destGroupMap.get(destKey)!;
+      if (typeof order.deliveryLocation?.latitude === 'number' && typeof order.deliveryLocation?.longitude === 'number') {
+        dGrp.latSum += order.deliveryLocation.latitude;
+        dGrp.lngSum += order.deliveryLocation.longitude;
+        dGrp.coordCount++;
+      }
+      dGrp.maxDetourKm = Math.max(dGrp.maxDetourKm, exp?.detourKm || 0);
+      dGrp.estimatedEarningsTotal += Number(order.travellerEarnings || 0);
+
+      const dlMs = order.deliveryDeadlineAt ? new Date(order.deliveryDeadlineAt).getTime() : null;
+      if (dlMs && Number.isFinite(dlMs)) {
+        dGrp.earliestDeadlineMs =
+          dGrp.earliestDeadlineMs === null ? dlMs : Math.min(dGrp.earliestDeadlineMs, dlMs);
+      }
+
+      const sid = shop._id.toString();
+      if (!dGrp.shopGroupsMap.has(sid)) {
+        dGrp.shopGroupsMap.set(sid, {
+          shop,
+          orderList: [],
+          minOriginKm: exp?.originDistanceKm ?? 0,
+          maxDetourKm: exp?.detourKm ?? 0,
+          pickupProgress: exp?.pickupProgress ?? 0,
+          packageCount: 0,
+          totalWeightKg: 0,
+          earliestDeadlineMs: null,
+          estimatedEarningsTotal: 0,
+        });
+      }
+      const sGrp = dGrp.shopGroupsMap.get(sid)!;
+      sGrp.orderList.push(
+        toTravellerOrderSummaryDTO(order, {
+          estimatedDetourKm: exp?.detourKm,
+          pickupDistanceFromOriginKm: exp?.originDistanceKm,
+          deliveryLocalityDistanceKm: exp?.localityDistanceKm,
+          routeIsEstimate: corridor.isEstimate,
+        })
+      );
+      sGrp.minOriginKm = Math.min(sGrp.minOriginKm, exp?.originDistanceKm ?? sGrp.minOriginKm);
+      sGrp.maxDetourKm = Math.max(sGrp.maxDetourKm, exp?.detourKm ?? 0);
+      sGrp.packageCount += cap.packageCount;
+      sGrp.totalWeightKg = Math.round((sGrp.totalWeightKg + cap.weightKg) * 100) / 100;
+      sGrp.estimatedEarningsTotal += Number(order.travellerEarnings || 0);
+      if (dlMs && Number.isFinite(dlMs)) {
+        sGrp.earliestDeadlineMs =
+          sGrp.earliestDeadlineMs === null ? dlMs : Math.min(sGrp.earliestDeadlineMs, dlMs);
+      }
+    }
+
+    const destinationGroups: DestinationDeliveryGroupDTO[] = Array.from(destGroupMap.values()).map((d) => {
+      const approxLat =
+        d.coordCount > 0 ? quantizeApproximateCoord(d.latSum / d.coordCount) : null;
+      const approxLng =
+        d.coordCount > 0 ? quantizeApproximateCoord(d.lngSum / d.coordCount) : null;
+
+      const shopGroups: ShopPickupGroupDTO[] = Array.from(d.shopGroupsMap.values())
+        .sort((a, b) => a.pickupProgress - b.pickupProgress)
+        .map((sg) => ({
+          shopId: sg.shop._id.toString(),
+          shopName: sg.shop.businessName,
+          verificationStatus: sg.shop.verificationStatus,
+          address: sg.shop.address || sg.shop.location?.formattedAddress || '',
+          location: sg.shop.location,
+          openingTime: sg.shop.openingTime || '',
+          closingTime: sg.shop.closingTime || '',
+          distanceFromOriginKm: Math.round(sg.minOriginKm * 100) / 100,
+          estimatedDetourKm: Math.round(sg.maxDetourKm * 100) / 100,
+          googleMapsNavigationUrl: buildGoogleMapsNavigationUrl(
+            sg.shop.location?.latitude,
+            sg.shop.location?.longitude,
+            trip.vehicleType
+          ),
+          orderCount: sg.orderList.length,
+          packageCount: sg.packageCount,
+          totalWeightKg: sg.totalWeightKg,
+          readinessSummary: `${sg.orderList.length} ready for pickup`,
+          earliestDeadlineAt: sg.earliestDeadlineMs ? new Date(sg.earliestDeadlineMs).toISOString() : null,
+          estimatedEarningsTotal: sg.estimatedEarningsTotal,
+          orders: sg.orderList,
+        }));
+
+      const totalPackages = shopGroups.reduce((s, g) => s + g.packageCount, 0);
+      const totalWeightKg = Math.round(shopGroups.reduce((s, g) => s + g.totalWeightKg, 0) * 100) / 100;
+      const orderCount = shopGroups.reduce((s, g) => s + g.orderCount, 0);
+
+      return {
+        destinationLocalityKey: d.destinationLocalityKey,
+        destinationLabel: d.destinationLabel,
+        approximateCenter: { latitude: approxLat, longitude: approxLng },
+        googleMapsDestinationAreaUrl: buildGoogleMapsPlaceUrl(approxLat, approxLng),
+        orderCount,
+        pickupShopCount: shopGroups.length,
+        totalPackages,
+        totalWeightKg,
+        estimatedMaxDetourKm: Math.round(d.maxDetourKm * 100) / 100,
+        routeIsEstimate: corridor.isEstimate,
+        earliestDeadlineAt: d.earliestDeadlineMs ? new Date(d.earliestDeadlineMs).toISOString() : null,
+        estimatedEarningsTotal: d.estimatedEarningsTotal,
+        shopGroups,
+      };
+    });
+
+    return { routeSummary: corridor, destinationGroups, explanations };
+  }
+
+  /**
+   * Direct all-or-nothing atomic order selection & assignment for a partner's declared trip.
+   */
+  async acceptSelectedOrdersForTrip(
+    tripId: string,
+    orderIds: string[],
+    travellerId: string,
+    travellerName: string
+  ): Promise<{ routePool: RoutePool; orders: Order[] }> {
+    const partnerCheck = await verifyApprovedPartnerContext(travellerId);
+    if (!partnerCheck.ok) {
+      throw new Error(partnerCheck.error);
+    }
+
+    const uniqueOrderIds = Array.from(new Set(orderIds.map((id) => String(id).trim()).filter(Boolean)));
+    if (uniqueOrderIds.length === 0 || uniqueOrderIds.length > 25) {
+      throw new Error('Select between 1 and 25 valid orders to accept');
+    }
+    if (!mongoose.Types.ObjectId.isValid(tripId) || uniqueOrderIds.some((id) => !mongoose.Types.ObjectId.isValid(id))) {
+      throw new Error('Invalid tripId or orderId supplied');
+    }
+
+    const rulesDoc: any = await BusinessRulesModel.findOne().lean();
+    const matchRadiusKm = rulesDoc?.orderMatchRadiusKm || DEFAULT_BUSINESS_RULES.orderMatchRadiusKm;
+    const partnerMaxRadiusKm = rulesDoc?.partnerMaxRadiusKm || DEFAULT_BUSINESS_RULES.partnerMaxRadiusKm;
+
+    const { result } = await runWithTransaction(async (session) => {
+      const opt = session ? { session } : {};
+
+      const trip: any = await TravellerTripModel.findById(tripId, null, opt).lean();
+      if (!trip) {
+        throw new Error('Trip not found');
+      }
+      if (trip.travellerId !== travellerId) {
+        throw new Error('Forbidden: You do not own this trip');
+      }
+      if (!['PLANNED', 'ACTIVE'].includes(trip.status)) {
+        throw new Error(`Trip is in status ${trip.status} and cannot accept assignments`);
+      }
+
+      const orders: any[] = await OrderModel.find(
+        { _id: { $in: uniqueOrderIds } },
+        null,
+        opt
+      ).lean();
+
+      if (orders.length !== uniqueOrderIds.length) {
+        throw new Error('One or more selected orders do not exist');
+      }
+
+      const conflictOrder = orders.find(
+        (o) =>
+          Boolean(o.travellerId) ||
+          !['READY_FOR_PICKUP', 'ROUTE_MATCHING'].includes(o.orderStatus)
+      );
+      if (conflictOrder) {
+        throw new Error(
+          `Order #${conflictOrder.orderNumber} is already claimed or in status ${conflictOrder.orderStatus}`
+        );
+      }
+
+      // Guard against duplicate active pools containing any selected order
+      const existingActivePool: any = await RoutePoolModel.findOne(
+        {
+          status: { $in: ['ACCEPTED', 'IN_PROGRESS'] },
+          orderIds: { $in: uniqueOrderIds },
+        },
+        null,
+        opt
+      ).lean();
+      if (existingActivePool) {
+        throw new Error('One or more orders already belong to an active route pool');
+      }
+
+      const shopIds = Array.from(new Set(orders.map((o) => String(o.shopId))));
+      const shops: any[] = await ShopModel.find({ _id: { $in: shopIds } }, null, opt).lean();
+      const shopById = new Map<string, any>(shops.map((s) => [s._id.toString(), s]));
+
+      const corridor = await mapService.getRouteCorridor(
+        { lat: trip.origin.latitude, lng: trip.origin.longitude },
+        { lat: trip.destination.latitude, lng: trip.destination.longitude },
+        trip.vehicleType
+      );
+
+      let batchPackages = 0;
+      let batchWeightKg = 0;
+      let batchEarnings = 0;
+      let maxBatchDetourKm = 0;
+      const stopMap = new Map<
+        string,
+        {
+          shopId: string;
+          shopName: string;
+          shopAddress: string;
+          location: any;
+          orderIds: string[];
+          packageCount: number;
+          pickupProgress: number;
+        }
+      >();
+
+      const remainingPkgs = Math.max(0, (trip.maxPackageCapacity || 0) - (trip.currentPackageCount || 0));
+      const remainingWt = Math.max(0, (trip.maxWeightKg || 0) - (trip.currentWeightKg || 0));
+
+      for (const ord of orders) {
+        const shop = shopById.get(String(ord.shopId));
+        const evalRes = evaluateOrderCorridorCompatibility({
+          trip,
+          corridor,
+          locality: partnerCheck.locality,
+          partnerMaxRadiusKm,
+          matchRadiusKm,
+          order: ord,
+          shop,
+          remainingPackagesOverride: remainingPkgs,
+          remainingWeightOverride: remainingWt,
+        });
+
+        if (!evalRes.matched) {
+          throw new Error(
+            `Order #${ord.orderNumber} is not eligible: ${evalRes.reasons[evalRes.reasons.length - 1] || 'Incompatible route or missing weight'}`
+          );
+        }
+
+        batchPackages += evalRes.packageCount;
+        batchWeightKg = Math.round((batchWeightKg + evalRes.weightKg) * 100) / 100;
+        batchEarnings += Number(ord.travellerEarnings || 0);
+        maxBatchDetourKm = Math.max(maxBatchDetourKm, evalRes.incrementalDetourKm);
+
+        const sid = shop._id.toString();
+        if (!stopMap.has(sid)) {
+          stopMap.set(sid, {
+            shopId: sid,
+            shopName: shop.businessName,
+            shopAddress: shop.address || ord.shopLocation?.formattedAddress || '',
+            location: shop.location || ord.shopLocation,
+            orderIds: [ord._id.toString()],
+            packageCount: evalRes.packageCount,
+            pickupProgress: evalRes.pickupProgress,
+          });
+        } else {
+          const st = stopMap.get(sid)!;
+          st.orderIds.push(ord._id.toString());
+          st.packageCount += evalRes.packageCount;
+        }
+      }
+
+      if (batchPackages > remainingPkgs || batchWeightKg > remainingWt + 0.001) {
+        throw new Error(
+          `Selected orders (${batchPackages} pkgs, ${batchWeightKg} kg) exceed remaining trip capacity (${remainingPkgs} pkgs, ${remainingWt} kg)`
+        );
+      }
+
+      // Atomically reserve trip capacity
+      const lockedTrip = await TravellerTripModel.findOneAndUpdate(
+        {
+          _id: tripId,
+          travellerId,
+          status: { $in: ['PLANNED', 'ACTIVE'] },
+          $expr: {
+            $and: [
+              { $lte: [{ $add: ['$currentPackageCount', batchPackages] }, '$maxPackageCapacity'] },
+              { $lte: [{ $add: ['$currentWeightKg', batchWeightKg] }, '$maxWeightKg'] },
+            ],
+          },
+        },
+        {
+          $inc: {
+            currentPackageCount: batchPackages,
+            currentWeightKg: batchWeightKg,
+          },
+        },
+        { returnDocument: 'after', ...opt }
+      );
+      if (!lockedTrip) {
+        throw new Error('Insufficient remaining trip capacity due to a concurrent update');
+      }
+
+      const pickupStops: PickupStop[] = Array.from(stopMap.values())
+        .sort((a, b) => a.pickupProgress - b.pickupProgress)
+        .map((st) => ({
+          shopId: st.shopId,
+          shopName: st.shopName,
+          shopAddress: st.shopAddress,
+          location: st.location,
+          orderIds: st.orderIds,
+          packageCount: st.packageCount,
+          isPickedUp: false,
+        }));
+
+      const { key: destKey, label: destLabel } = buildDestinationLocalityKey(
+        orders[0].deliveryLocation
+      );
+      const poolCode = `POOL-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 90)}`;
+      const estimatedExtraTimeMinutes = pickupStops.length * 8 + 5;
+
+      const createdPools = await RoutePoolModel.create(
+        [
+          {
+            poolCode,
+            travellerTripId: tripId,
+            travellerId,
+            travellerName,
+            origin: trip.origin,
+            destination: trip.destination,
+            destinationLocalityKey: destKey,
+            destinationLabel: destLabel,
+            orderIds: uniqueOrderIds,
+            pickupStops,
+            packageCount: batchPackages,
+            totalWeightKg: batchWeightKg,
+            status: 'ACCEPTED',
+            estimatedExtraTimeMinutes,
+            estimatedRouteDistanceKm: corridor.distanceKm,
+            estimatedDetourKm: Math.round(maxBatchDetourKm * 100) / 100,
+            routeIsEstimate: corridor.isEstimate,
+            estimatedEarnings: batchEarnings,
+            acceptedAt: new Date(),
+          },
+        ],
+        opt
+      );
+      const createdPool = createdPools[0];
+
+      const claimRes = await OrderModel.updateMany(
+        {
+          _id: { $in: uniqueOrderIds },
+          travellerId: { $in: [null, undefined, ''] },
+          orderStatus: { $in: ['READY_FOR_PICKUP', 'ROUTE_MATCHING'] },
+        },
+        {
+          $set: {
+            travellerId,
+            travellerName,
+            routePoolId: createdPool._id.toString(),
+            travellerTripId: tripId,
+            orderStatus: 'TRAVELLER_ASSIGNED',
+          },
+          $push: {
+            statusHistory: {
+              status: 'TRAVELLER_ASSIGNED',
+              timestamp: new Date(),
+              updatedBy: travellerName,
+              note: `Assigned via destination-wise pooling (${poolCode})`,
+            },
+          },
+        },
+        opt
+      );
+
+      if (claimRes.modifiedCount !== uniqueOrderIds.length) {
+        if (!session) {
+          await RoutePoolModel.deleteOne({ _id: createdPool._id });
+          await TravellerTripModel.updateOne(
+            { _id: tripId },
+            { $inc: { currentPackageCount: -batchPackages, currentWeightKg: -batchWeightKg } }
+          );
+        }
+        throw new Error('Conflict: One or more selected orders were just claimed by another partner');
+      }
+
+      // Cancel competing OPEN pools referencing claimed orders
+      await RoutePoolModel.updateMany(
+        {
+          _id: { $ne: createdPool._id },
+          status: 'OPEN',
+          orderIds: { $in: uniqueOrderIds },
+        },
+        { $set: { status: 'CANCELLED' } },
+        opt
+      );
+
+      const claimedOrders = await OrderModel.find({ _id: { $in: uniqueOrderIds } }, null, opt).lean();
+      return {
+        routePool: createdPool.toObject() as RoutePool,
+        orders: claimedOrders as unknown as Order[],
+      };
+    });
+
+    return result;
   }
 
   async createRoutePoolForTrip(trip: TravellerTrip, orderIds: string[]): Promise<RoutePool> {
@@ -207,12 +724,24 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
     const orders: any[] = await OrderModel.find({
       _id: { $in: uniqueOrderIds },
       travellerId: { $in: [null, undefined, ''] },
-      orderStatus: { $in: ['READY_FOR_PICKUP', 'SHOP_CONFIRMED', 'PREPARING', 'ROUTE_MATCHING'] },
+      orderStatus: { $in: ['READY_FOR_PICKUP', 'ROUTE_MATCHING'] },
     }).lean();
 
     if (orders.length !== uniqueOrderIds.length || orders.length === 0) {
-      throw new Error('One or more selected orders are no longer available for route pooling');
+      throw new Error('One or more selected orders are no longer ready or available for route pooling');
     }
+
+    const activeOverlap = await RoutePoolModel.findOne({
+      status: { $in: ['ACCEPTED', 'IN_PROGRESS'] },
+      orderIds: { $in: uniqueOrderIds },
+    }).lean();
+    if (activeOverlap) {
+      throw new Error('One or more orders are already locked in an active route pool');
+    }
+
+    const shopIds = Array.from(new Set(orders.map((o) => String(o.shopId))));
+    const shops: any[] = await ShopModel.find({ _id: { $in: shopIds } }).lean();
+    const shopById = new Map<string, any>(shops.map((s) => [s._id.toString(), s]));
 
     const shopMap = new Map<
       string,
@@ -224,12 +753,22 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
     let packageCount = 0;
 
     for (const ord of orders) {
-      const sId = ord.shopId;
-      const count = ord.items.reduce((sum: number, it: any) => sum + (it.quantity || 1), 0);
-      const weight = ord.items.reduce((sum: number, it: any) => sum + (it.weightKg || 0.5) * (it.quantity || 1), 0);
+      const shop = shopById.get(String(ord.shopId));
+      if (!shop || !isStorePubliclyOrderable(shop)) {
+        throw new Error(`Shop "${ord.shopName}" is not verified or active`);
+      }
+      if (ord.deliveryDeadlineAt && new Date(ord.deliveryDeadlineAt).getTime() <= Date.now()) {
+        throw new Error(`Order #${ord.orderNumber} deadline has expired`);
+      }
 
-      packageCount += count;
-      totalWeightKg += weight;
+      const cap = analyzeOrderCapacity(ord);
+      if (!cap.valid) {
+        throw new Error(`Order #${ord.orderNumber} is missing valid package weight information`);
+      }
+
+      const sId = ord.shopId;
+      packageCount += cap.packageCount;
+      totalWeightKg += cap.weightKg;
       totalEarnings += ord.travellerEarnings || 0;
 
       if (!shopMap.has(sId)) {
@@ -238,12 +777,12 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
           shopAddress: ord.shopLocation.formattedAddress,
           location: ord.shopLocation,
           orderIds: [ord._id.toString()],
-          packageCount: count,
+          packageCount: cap.packageCount,
         });
       } else {
         const existing = shopMap.get(sId)!;
         existing.orderIds.push(ord._id.toString());
-        existing.packageCount += count;
+        existing.packageCount += cap.packageCount;
       }
     }
 
@@ -263,6 +802,7 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
       isPickedUp: false,
     }));
 
+    const { key: destKey, label: destLabel } = buildDestinationLocalityKey(orders[0].deliveryLocation);
     const estimatedExtraTimeMinutes = pickupStops.length * 8 + 5;
     const poolCode = `POOL-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 90)}`;
 
@@ -273,12 +813,15 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
       travellerName: trip.travellerName,
       origin: trip.origin,
       destination: trip.destination,
+      destinationLocalityKey: destKey,
+      destinationLabel: destLabel,
       orderIds: orders.map((o: any) => o._id.toString()),
       pickupStops,
       packageCount,
-      totalWeightKg: Math.round(totalWeightKg * 10) / 10,
+      totalWeightKg: Math.round(totalWeightKg * 100) / 100,
       status: 'OPEN',
       estimatedExtraTimeMinutes,
+      routeIsEstimate: true,
       estimatedEarnings: totalEarnings,
     });
 
@@ -286,38 +829,18 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
   }
 
   /**
-   * Atomically accepts a route pool, claims unassigned orders, updates trip capacity,
+   * Atomically accepts an existing OPEN route pool, claims unassigned orders, updates trip capacity,
    * and cancels competing OPEN pools containing those claimed orders.
    */
   async acceptRoutePool(poolId: string, travellerId: string, travellerName: string): Promise<RoutePool> {
-    // 1. Verify Stage B manual delivery partner approval & approved locality before starting transaction
-    const [profile, kyc, locality]: [any, any, any] = await Promise.all([
-      PartnerProfileModel.findOne({ partnerId: travellerId }).lean(),
-      KYCVerificationModel.findOne({ partnerId: travellerId }).lean(),
-      PartnerLocalityModel.findOne({ partnerId: travellerId }).lean(),
-    ]);
-
-    const readiness = getAdminPartnerApprovalReadiness(profile, locality);
-    if (!profile || profile.verificationStatus !== 'VERIFIED' || !readiness.ready) {
-      throw new Error(
-        `KYC / Partner verification incomplete: ${readiness.missingChecks[0] || 'Manual verification and admin approval required'}`
-      );
-    }
-    if (isMockVerificationBlockedInProduction(profile, kyc)) {
-      throw new Error('Mock KYC verification cannot authorize production delivery operations');
-    }
-    if (
-      !locality ||
-      locality.verificationStatus === 'PENDING_VERIFICATION' ||
-      locality.verificationStatus === 'REJECTED'
-    ) {
-      throw new Error('Admin-approved residential locality is required before accepting route pool');
+    const partnerCheck = await verifyApprovedPartnerContext(travellerId);
+    if (!partnerCheck.ok) {
+      throw new Error(partnerCheck.error);
     }
 
     const { result } = await runWithTransaction(async (session) => {
       const opt = session ? { session } : {};
 
-      // 2. Atomically lock RoutePool from OPEN -> ACCEPTED (never let another partner claim a trip pool owned by someone else)
       const lockedPool = await RoutePoolModel.findOneAndUpdate(
         {
           _id: poolId,
@@ -352,7 +875,28 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
         throw new Error('Route pool contains no orders');
       }
 
-      // 3. Verify trip capacity atomically if linked to a trip
+      const poolOrders: any[] = await OrderModel.find({ _id: { $in: targetOrderIds } }, null, opt).lean();
+      if (poolOrders.length !== targetOrderIds.length) {
+        throw new Error('One or more pooled orders no longer exist');
+      }
+      const poolShopIds = Array.from(new Set(poolOrders.map((o) => String(o.shopId))));
+      const poolShops: any[] = await ShopModel.find({ _id: { $in: poolShopIds } }, null, opt).lean();
+      const verifiedShopSet = new Set(
+        poolShops.filter((s) => isStorePubliclyOrderable(s)).map((s) => s._id.toString())
+      );
+
+      for (const po of poolOrders) {
+        if (!verifiedShopSet.has(String(po.shopId))) {
+          throw new Error(`Shop "${po.shopName}" is no longer verified or active`);
+        }
+        if (po.deliveryDeadlineAt && new Date(po.deliveryDeadlineAt).getTime() <= Date.now()) {
+          throw new Error(`Order #${po.orderNumber} deadline has expired`);
+        }
+        if (!analyzeOrderCapacity(po).valid) {
+          throw new Error(`Order #${po.orderNumber} has invalid or missing package weight`);
+        }
+      }
+
       let updatedTripId: string | null = null;
       if (lockedPool.travellerTripId) {
         const tripUpdate = await TravellerTripModel.findOneAndUpdate(
@@ -385,12 +929,11 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
         updatedTripId = tripUpdate._id.toString();
       }
 
-      // 4. Atomically claim unassigned orders so two concurrent pools cannot claim the same order
       const claimResult = await OrderModel.updateMany(
         {
           _id: { $in: targetOrderIds },
           travellerId: { $in: [null, undefined, ''] },
-          orderStatus: { $in: ['READY_FOR_PICKUP', 'SHOP_CONFIRMED', 'PREPARING', 'ROUTE_MATCHING'] },
+          orderStatus: { $in: ['READY_FOR_PICKUP', 'ROUTE_MATCHING'] },
         },
         {
           $set: {
@@ -413,7 +956,6 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
       );
 
       if (claimResult.modifiedCount !== targetOrderIds.length) {
-        // Compensating rollback when running without multi-document transactions
         if (!session) {
           await OrderModel.updateMany(
             { _id: { $in: targetOrderIds }, routePoolId: lockedPool._id.toString() },
@@ -441,7 +983,6 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
         throw new Error('One or more orders in this route pool were already claimed by another traveller');
       }
 
-      // 5. Cancel any competing OPEN pools referencing any of the claimed orders
       await RoutePoolModel.updateMany(
         {
           _id: { $ne: lockedPool._id },
@@ -456,6 +997,79 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
     });
 
     return result;
+  }
+
+  /**
+   * Releases capacity cleanly on TravellerTrip and RoutePool when a pre-pickup assigned order is cancelled.
+   * Never touches orders that have already been picked up.
+   */
+  async releaseCancelledOrderFromPool(order: any, dbSession?: any): Promise<void> {
+    if (!order || order.isPickedUp) return;
+    const orderId = order._id.toString();
+    const opt = dbSession ? { session: dbSession } : {};
+
+    const cap = analyzeOrderCapacity(order);
+    const releasePkgs = cap.packageCount > 0 ? cap.packageCount : 1;
+    const releaseWt = cap.weightKg > 0 ? cap.weightKg : 0;
+
+    if (order.travellerTripId) {
+      const trip: any = await TravellerTripModel.findById(order.travellerTripId, null, opt);
+      if (trip) {
+        trip.currentPackageCount = Math.max(0, (trip.currentPackageCount || 0) - releasePkgs);
+        trip.currentWeightKg = Math.max(
+          0,
+          Math.round(((trip.currentWeightKg || 0) - releaseWt) * 100) / 100
+        );
+        await trip.save(opt);
+      }
+    }
+
+    if (order.routePoolId) {
+      const pool: any = await RoutePoolModel.findById(order.routePoolId, null, opt);
+      if (pool && ['OPEN', 'ACCEPTED', 'IN_PROGRESS'].includes(pool.status)) {
+        pool.orderIds = (pool.orderIds || []).filter((id: string) => id !== orderId);
+        pool.pickupStops = (pool.pickupStops || [])
+          .map((stop: any) => {
+            const nextIds = (stop.orderIds || []).filter((id: string) => id !== orderId);
+            return {
+              ...(stop.toObject ? stop.toObject() : stop),
+              orderIds: nextIds,
+              packageCount: Math.max(0, (stop.packageCount || 0) - (stop.shopId === order.shopId ? releasePkgs : 0)),
+            };
+          })
+          .filter((stop: any) => stop.orderIds.length > 0);
+        pool.packageCount = Math.max(0, (pool.packageCount || 0) - releasePkgs);
+        pool.totalWeightKg = Math.max(
+          0,
+          Math.round(((pool.totalWeightKg || 0) - releaseWt) * 100) / 100
+        );
+        pool.estimatedEarnings = Math.max(
+          0,
+          (pool.estimatedEarnings || 0) - (Number(order.travellerEarnings) || 0)
+        );
+        if (pool.orderIds.length === 0) {
+          pool.status = 'CANCELLED';
+        }
+        await pool.save(opt);
+
+        // Sync live tracking shop scope
+        if (pool.travellerId) {
+          const remainingShopIds = pool.pickupStops
+            .filter((s: any) => !s.isPickedUp)
+            .map((s: any) => s.shopId);
+          await PartnerLiveLocationModel.updateOne(
+            { partnerId: pool.travellerId, poolId: pool._id.toString() },
+            {
+              $set: {
+                shopIds: remainingShopIds,
+                ...(remainingShopIds.length === 0 ? { isSharingActive: false } : {}),
+              },
+            },
+            opt
+          );
+        }
+      }
+    }
   }
 }
 

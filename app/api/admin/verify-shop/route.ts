@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { ShopModel } from '@/models/Shop';
 import { OrderModel } from '@/models/Order';
+import { PartnerLiveLocationModel } from '@/models/PartnerLiveLocation';
 import { AdminActionModel } from '@/models/AdminAction';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import {
@@ -113,15 +114,21 @@ export async function POST(req: NextRequest) {
     // If suspending a shop, preserve all existing orders and flag active in-flight ones for controlled admin resolution
     let flaggedActiveOrders = 0;
     if (nextStatus === 'SUSPENDED') {
-      const flagRes = await OrderModel.updateMany(
-        { shopId, orderStatus: { $in: ACTIVE_ORDER_STATUSES } },
-        {
-          $set: {
-            requiresAdminResolution: true,
-            suspensionFlagReason: effectiveReason,
-          },
-        }
-      );
+      const [flagRes] = await Promise.all([
+        OrderModel.updateMany(
+          { shopId, orderStatus: { $in: ACTIVE_ORDER_STATUSES } },
+          {
+            $set: {
+              requiresAdminResolution: true,
+              suspensionFlagReason: effectiveReason,
+            },
+          }
+        ),
+        PartnerLiveLocationModel.updateMany(
+          { shopIds: shopId },
+          { $pull: { shopIds: shopId } }
+        ),
+      ]);
       flaggedActiveOrders = flagRes.modifiedCount || 0;
     }
 

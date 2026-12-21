@@ -4,7 +4,7 @@ import { TravellerTripModel } from '@/models/TravellerTrip';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
 import { routeMatchingService } from '@/services/RouteMatchingService';
-import { toAdminOrderDTO, toTravellerOrderDTO, toTravellerTripDTO } from '@/lib/dto';
+import { toAdminOrderDTO, toTravellerOrderSummaryDTO, toTravellerTripDTO } from '@/lib/dto';
 
 export async function GET(
   req: NextRequest,
@@ -32,16 +32,18 @@ export async function GET(
       return NextResponse.json({ error: 'Forbidden: You do not own this trip' }, { status: 403 });
     }
 
-    const { compatibleOrders, explanations } = await routeMatchingService.findCompatibleOrdersForTrip(
-      trip as any,
-      trip.travellerId
-    );
+    const [{ compatibleOrders, explanations, routeSummary }, grouped] = await Promise.all([
+      routeMatchingService.findCompatibleOrdersForTrip(trip as any, trip.travellerId),
+      routeMatchingService.findDestinationGroupedOpportunities(trip as any, trip.travellerId),
+    ]);
 
     return NextResponse.json({
       success: true,
       trip: toTravellerTripDTO(trip, { includePhone: session.activeRole === 'TRAVELLER' }),
+      routeSummary: grouped.routeSummary || routeSummary,
+      destinationGroups: grouped.destinationGroups,
       compatibleOrders: compatibleOrders.map((o: any) =>
-        session.activeRole === 'ADMIN' ? toAdminOrderDTO(o) : toTravellerOrderDTO(o)
+        session.activeRole === 'ADMIN' ? toAdminOrderDTO(o) : toTravellerOrderSummaryDTO(o)
       ),
       explanations,
       count: compatibleOrders.length,
