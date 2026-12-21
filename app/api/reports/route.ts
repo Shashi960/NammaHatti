@@ -4,6 +4,7 @@ import { ProblemReportModel } from '@/models/ProblemReport';
 import { OrderModel } from '@/models/Order';
 import { reportProblemSchema } from '@/schemas/index';
 import { requireAuthenticatedRequest } from '@/lib/auth';
+import { toReportDTO } from '@/lib/dto';
 
 export async function POST(req: NextRequest) {
   try {
@@ -57,7 +58,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       message: `Report ${reportNumber} submitted. Our support team will investigate promptly.`,
-      report: report.toObject(),
+      report: toReportDTO(report.toObject()),
     });
   } catch (err: any) {
     console.error('Submit report error:', err);

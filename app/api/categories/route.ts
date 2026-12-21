@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/mongodb';
 import { CategoryModel } from '@/models/Category';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { INITIAL_CATEGORIES } from '@/lib/categories';
+import { toCategoryDTO } from '@/lib/dto';
 
 export async function GET() {
   try {
@@ -14,7 +15,10 @@ export async function GET() {
       categories = await CategoryModel.find({ isActive: true }).sort({ name: 1 }).lean();
     }
 
-    return NextResponse.json({ success: true, categories });
+    return NextResponse.json({
+      success: true,
+      categories: categories.map((c: any) => toCategoryDTO(c)),
+    });
   } catch (err: any) {
     console.error('Categories API error:', err);
     return NextResponse.json({ error: 'Failed to fetch categories' }, { status: 500 });
@@ -40,7 +44,7 @@ export async function POST(req: NextRequest) {
       isActive: true,
     });
 
-    return NextResponse.json({ success: true, category: cat });
+    return NextResponse.json({ success: true, category: toCategoryDTO(cat.toObject()) });
   } catch (err: any) {
     console.error('Create category error:', err);
     return NextResponse.json({ error: 'Failed to create category' }, { status: 500 });

@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/mongodb';
 import { ProblemReportModel } from '@/models/ProblemReport';
 import { AdminActionModel } from '@/models/AdminAction';
 import { requireAuthenticatedRequest } from '@/lib/auth';
+import { toReportDTO } from '@/lib/dto';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +14,11 @@ export async function GET(req: NextRequest) {
 
     await connectDB();
     const reports = await ProblemReportModel.find().sort({ createdAt: -1 }).lean();
-    return NextResponse.json({ success: true, count: reports.length, reports });
+    return NextResponse.json({
+      success: true,
+      count: reports.length,
+      reports: reports.map((r: any) => toReportDTO(r)),
+    });
   } catch (err: any) {
     console.error('Get reports error:', err);
     return NextResponse.json({ error: 'Failed to retrieve reports' }, { status: 500 });
@@ -54,7 +59,7 @@ export async function PUT(req: NextRequest) {
       details: { resolutionNote, status },
     });
 
-    return NextResponse.json({ success: true, report: report.toObject() });
+    return NextResponse.json({ success: true, report: toReportDTO(report.toObject()) });
   } catch (err: any) {
     console.error('Update report error:', err);
     return NextResponse.json({ error: 'Failed to update report' }, { status: 500 });

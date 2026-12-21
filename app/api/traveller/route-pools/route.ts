@@ -6,7 +6,7 @@ import { OrderModel } from '@/models/Order';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { routeMatchingService } from '@/services/RouteMatchingService';
 import { kycService } from '@/services/KYCService';
-import { toAdminOrderDTO, toTravellerOrderDTO } from '@/lib/dto';
+import { toAdminOrderDTO, toRoutePoolDTO, toTravellerOrderDTO } from '@/lib/dto';
 
 export async function GET(req: NextRequest) {
   try {
@@ -37,13 +37,12 @@ export async function GET(req: NextRequest) {
     const enriched = await Promise.all(
       pools.map(async (p: any) => {
         const orders: any[] = await OrderModel.find({ _id: { $in: p.orderIds } }).lean();
-        return {
-          ...p,
-          _id: p._id.toString(),
-          orders: orders.map((o: any) =>
+        return toRoutePoolDTO(
+          p,
+          orders.map((o: any) =>
             session.role === 'ADMIN' ? toAdminOrderDTO(o) : toTravellerOrderDTO(o)
-          ),
-        };
+          )
+        );
       })
     );
 
@@ -93,10 +92,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      routePool: {
-        ...pool,
-        _id: pool._id.toString(),
-      },
+      routePool: toRoutePoolDTO(pool),
     });
   } catch (err: any) {
     console.error('Create route pool error:', err);

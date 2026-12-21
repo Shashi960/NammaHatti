@@ -3,7 +3,7 @@ import { connectDB } from '@/lib/mongodb';
 import { TravellerTripModel } from '@/models/TravellerTrip';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { routeMatchingService } from '@/services/RouteMatchingService';
-import { toAdminOrderDTO, toTravellerOrderDTO } from '@/lib/dto';
+import { toAdminOrderDTO, toTravellerOrderDTO, toTravellerTripDTO } from '@/lib/dto';
 
 export async function GET(
   req: NextRequest,
@@ -33,7 +33,7 @@ export async function GET(
 
     return NextResponse.json({
       success: true,
-      trip: { ...trip, _id: trip._id.toString() },
+      trip: toTravellerTripDTO(trip, { includePhone: session.role === 'TRAVELLER' }),
       compatibleOrders: compatibleOrders.map((o: any) =>
         session.role === 'ADMIN' ? toAdminOrderDTO(o) : toTravellerOrderDTO(o)
       ),

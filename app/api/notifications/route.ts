@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { notificationService } from '@/services/NotificationService';
 import { requireAuthenticatedRequest } from '@/lib/auth';
+import { toNotificationDTO } from '@/lib/dto';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +13,10 @@ export async function GET(req: NextRequest) {
 
     await connectDB();
     const notifications = await notificationService.getUserNotifications(auth.session.userId);
-    return NextResponse.json({ success: true, notifications });
+    return NextResponse.json({
+      success: true,
+      notifications: notifications.map((n: any) => toNotificationDTO(n)),
+    });
   } catch (err: any) {
     console.error('Get notifications error:', err);
     return NextResponse.json({ error: 'Failed to retrieve notifications' }, { status: 500 });

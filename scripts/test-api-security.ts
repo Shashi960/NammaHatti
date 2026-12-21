@@ -20,6 +20,7 @@ import { PartnerLocalityModel } from '../models/PartnerLocality';
 import { NotificationModel } from '../models/Notification';
 import { AdminActionModel } from '../models/AdminAction';
 import { ReviewModel } from '../models/Review';
+import { ProblemReportModel } from '../models/ProblemReport';
 import { decryptOtp } from '../lib/crypto';
 
 const PORT = 3099;
@@ -255,12 +256,28 @@ async function run() {
     const refreshedShopCookie = extractCookie(shopCreateRes.setCookie) || shopCookie;
     if (shopAId) createdShopIds.push(shopAId);
     assert(shopCreateRes.status === 200 && Boolean(shopAId), 'Shop registered cleanly');
+    assert(
+      shopCreateRes.data?.shop?.rating === null && shopCreateRes.data?.shop?.reviewCount === 0,
+      'Newly created shop has null rating and 0 reviewCount until real reviews exist'
+    );
 
-    // Public shops?all=true forbidden for non-admin
+    // MED-01: ?all=true removed from /api/shops; dedicated /api/admin/shops enforces ADMIN role
     const publicAllRes = await httpReq('/api/shops?all=true');
-    assert(publicAllRes.status === 403, 'Public /api/shops?all=true rejected with 403');
+    const adminOldAllRes = await httpReq('/api/shops?all=true', { cookie: adminCookie });
+    assert(
+      publicAllRes.status === 403 && adminOldAllRes.status === 403,
+      'MED-01: GET /api/shops?all=true rejected for both public and admin callers (403)'
+    );
 
-    // Unverified shop rejected at checkout
+    const custAdminShopsRes = await httpReq('/api/admin/shops', { cookie: activeCustCookie });
+    const adminShopsRes = await httpReq('/api/admin/shops', { cookie: adminCookie });
+    const adminSeesPendingShop = (adminShopsRes.data?.shops || []).some((s: any) => s._id === shopAId);
+    assert(
+      custAdminShopsRes.status === 403 && adminShopsRes.status === 200 && adminSeesPendingShop,
+      'Dedicated /api/admin/shops enforces ADMIN role and lists all shops'
+    );
+
+    // Unverified shop rejected at checkout & HIGH-01 product isolation
     const prodCreateRes = await httpReq('/api/products', {
       method: 'POST',
       cookie: refreshedShopCookie,
@@ -277,6 +294,20 @@ async function run() {
     const prodAId = prodCreateRes.data?.product?._id;
     if (prodAId) createdProductIds.push(prodAId);
     assert(prodCreateRes.status === 200 && Boolean(prodAId), 'Product created by shop owner');
+    assert(prodCreateRes.data?.product?.__v === undefined, 'Product creation DTO strips __v');
+
+    const publicProdListUnverified = await httpReq(`/api/products?shopId=${shopAId}`);
+    const publicProdDetailUnverified = await httpReq(`/api/products/${prodAId}`);
+    const ownerProdDetailUnverified = await httpReq(`/api/products/${prodAId}`, {
+      cookie: refreshedShopCookie,
+    });
+    assert(
+      publicProdListUnverified.status === 200 &&
+        (publicProdListUnverified.data?.products?.length ?? 1) === 0 &&
+        publicProdDetailUnverified.status === 404 &&
+        ownerProdDetailUnverified.status === 200,
+      'HIGH-01: Unverified shop products hidden from public /api/products?shopId and /api/products/[id]'
+    );
 
     const unverifiedCheckout = await httpReq('/api/checkout', {
       method: 'POST',
@@ -668,7 +699,16 @@ async function run() {
       'Traveller GET /api/orders/[id] never leaks deliveryOtp'
     );
 
-    // OTP rejected before pickup
+    // OTP rejected before pickup & HIGH-02 Admin never sees deliveryOtp
+    const adminOrderView = await httpReq(`/api/orders/${readyOrderId}`, { cookie: adminCookie });
+    assert(
+      adminOrderView.status === 200 &&
+        adminOrderView.data?.order?.deliveryOtp === undefined &&
+        !('deliveryOtpHash' in (adminOrderView.data?.order || {})) &&
+        !('deliveryOtpEncrypted' in (adminOrderView.data?.order || {})),
+      'HIGH-02: Admin GET /api/orders/[id] never exposes deliveryOtp'
+    );
+
     const custOrderView = await httpReq(`/api/orders/${readyOrderId}`, { cookie: activeCustCookie });
     const actualOtp = custOrderView.data?.order?.deliveryOtp;
     assert(typeof actualOtp === 'string' && actualOtp.length === 6, 'Customer receives 6-digit decrypted OTP');
@@ -752,6 +792,54 @@ async function run() {
     });
     assert(fakeReviewRes.status === 403, 'Non-customer user blocked from posting shop review (403)');
 
+    // Valid customer review updates rating from null -> 5 and DTOs omit __v
+    const validReviewRes = await httpReq('/api/reviews', {
+      method: 'POST',
+      cookie: activeCustCookie,
+      body: {
+        orderId: readyOrderId,
+        targetType: 'SHOP',
+        targetId: shopAId,
+        rating: 5,
+        comment: 'Genuine fast route delivery!',
+      },
+    });
+    const reviewsListRes = await httpReq(`/api/reviews?targetId=${shopAId}&targetType=SHOP`);
+    const shopAfterReview = await httpReq(`/api/shops/${shopAId}`);
+    assert(
+      validReviewRes.status === 200 &&
+        validReviewRes.data?.review?.__v === undefined &&
+        reviewsListRes.data?.reviews?.[0]?.__v === undefined &&
+        shopAfterReview.data?.shop?.rating === 5 &&
+        shopAfterReview.data?.shop?.reviewCount === 1,
+      'Valid review DTO strips __v and computes real shop rating from null -> 5'
+    );
+
+    // Report, Notification, Trip, RoutePool & BusinessRules DTO allowlists strip __v
+    const repRes = await httpReq('/api/reports', {
+      method: 'POST',
+      cookie: activeCustCookie,
+      body: {
+        orderId: readyOrderId,
+        category: 'OTHER',
+        description: 'Testing DTO sanitization on problem reports',
+      },
+    });
+    const adminRepList = await httpReq('/api/admin/reports', { cookie: adminCookie });
+    const tripList = await httpReq('/api/traveller/trips', { cookie: t1.cookie });
+    const poolList = await httpReq('/api/traveller/route-pools', { cookie: acceptedWinner.t.cookie });
+    const rulesRes = await httpReq('/api/admin/business-rules');
+    assert(
+      repRes.status === 200 &&
+        repRes.data?.report?.__v === undefined &&
+        adminRepList.data?.reports?.[0]?.__v === undefined &&
+        t1Notifs.data?.notifications?.[0]?.__v === undefined &&
+        tripList.data?.trips?.[0]?.__v === undefined &&
+        poolList.data?.routePools?.[0]?.__v === undefined &&
+        rulesRes.data?.rules?.__v === undefined,
+      'HIGH-08: Explicit DTO allowlists strip __v across reports, notifications, trips, route-pools & rules'
+    );
+
     console.log('\n================================================================');
     console.log(`HTTP SECURITY SUITE RESULTS: ${passed} PASSED, ${failed} FAILED`);
     console.log('================================================================');
@@ -773,6 +861,7 @@ async function run() {
       NotificationModel.deleteMany({ userId: { $in: createdUserIds } }),
       AdminActionModel.deleteMany({ adminId: { $in: createdUserIds } }),
       ReviewModel.deleteMany({ authorId: { $in: createdUserIds } }),
+      ProblemReportModel.deleteMany({ reporterId: { $in: createdUserIds } }),
     ]);
 
     if (serverProc && serverProc.pid && !serverProc.killed) {

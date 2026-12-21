@@ -5,6 +5,7 @@ import { OrderModel } from '@/models/Order';
 import { ShopModel } from '@/models/Shop';
 import { reviewSchema } from '@/schemas/index';
 import { requireAuthenticatedRequest } from '@/lib/auth';
+import { toReviewDTO } from '@/lib/dto';
 
 export async function GET(req: NextRequest) {
   try {
@@ -19,7 +20,11 @@ export async function GET(req: NextRequest) {
     await connectDB();
     const reviews = await ReviewModel.find(query).sort({ createdAt: -1 }).limit(50).lean();
 
-    return NextResponse.json({ success: true, count: reviews.length, reviews });
+    return NextResponse.json({
+      success: true,
+      count: reviews.length,
+      reviews: reviews.map((r: any) => toReviewDTO(r)),
+    });
   } catch (err: any) {
     console.error('Get reviews error:', err);
     return NextResponse.json({ error: 'Failed to retrieve reviews' }, { status: 500 });
@@ -109,7 +114,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ success: true, review: review.toObject() });
+    return NextResponse.json({ success: true, review: toReviewDTO(review.toObject()) });
   } catch (err: any) {
     if (err?.code === 11000) {
       return NextResponse.json(

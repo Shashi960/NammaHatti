@@ -4,6 +4,7 @@ import { requireAuthenticatedRequest } from '@/lib/auth';
 import { routeMatchingService } from '@/services/RouteMatchingService';
 import { notificationService } from '@/services/NotificationService';
 import { OrderModel } from '@/models/Order';
+import { toRoutePoolDTO } from '@/lib/dto';
 
 export async function POST(
   req: NextRequest,
@@ -34,10 +35,7 @@ export async function POST(
     return NextResponse.json({
       success: true,
       message: 'Route pool successfully accepted!',
-      routePool: {
-        ...pool,
-        _id: pool._id.toString(),
-      },
+      routePool: toRoutePoolDTO(pool),
     });
   } catch (err: any) {
     const msg = err?.message || 'Failed to accept route pool';

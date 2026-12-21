@@ -5,6 +5,7 @@ import { travellerTripSchema } from '@/schemas/index';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { createLocation } from '@/types/location';
 import { kycService } from '@/services/KYCService';
+import { toTravellerTripDTO } from '@/lib/dto';
 
 export async function GET(req: NextRequest) {
   try {
@@ -21,7 +22,9 @@ export async function GET(req: NextRequest) {
     const trips = await TravellerTripModel.find(query).sort({ createdAt: -1 }).lean();
     return NextResponse.json({
       success: true,
-      trips: trips.map((t: any) => ({ ...t, _id: t._id.toString() })),
+      trips: trips.map((t: any) =>
+        toTravellerTripDTO(t, { includePhone: session.role === 'TRAVELLER' })
+      ),
     });
   } catch (err: any) {
     console.error('Get trips error:', err);
@@ -91,10 +94,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      trip: {
-        ...trip.toObject(),
-        _id: trip._id.toString(),
-      },
+      trip: toTravellerTripDTO(trip.toObject(), { includePhone: session.role === 'TRAVELLER' }),
       isKycVerified: kyc.isVerified,
       warning: !kyc.isVerified
         ? 'KYC verification is required before accepting customer orders.'

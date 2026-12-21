@@ -7,6 +7,10 @@ function stringifyId(val: any): string {
 
 export function toPublicShopDTO(shop: any) {
   if (!shop) return null;
+  const reviewCount = typeof shop.reviewCount === 'number' ? shop.reviewCount : 0;
+  const rating =
+    typeof shop.rating === 'number' && reviewCount > 0 ? shop.rating : null;
+
   return {
     _id: stringifyId(shop._id),
     businessName: shop.businessName,
@@ -20,8 +24,8 @@ export function toPublicShopDTO(shop: any) {
     verificationStatus: shop.verificationStatus,
     minOrderAmount: shop.minOrderAmount || 0,
     location: shop.location,
-    rating: shop.rating ?? 4.5,
-    reviewCount: shop.reviewCount ?? 0,
+    rating,
+    reviewCount,
     distanceKm: shop.distanceKm ?? undefined,
     productCount: shop.productCount ?? undefined,
     createdAt: shop.createdAt,
@@ -40,6 +44,40 @@ export function toOwnerOrAdminShopDTO(shop: any) {
   };
 }
 
+export function toProductDTO(
+  product: any,
+  extras?: {
+    shopName?: string;
+    shopRating?: number | null;
+    shop?: ReturnType<typeof toPublicShopDTO> | ReturnType<typeof toOwnerOrAdminShopDTO> | null;
+    distanceKm?: number | null;
+  }
+) {
+  if (!product) return null;
+  return {
+    _id: stringifyId(product._id),
+    shopId: product.shopId,
+    name: product.name,
+    description: product.description || '',
+    categoryId: product.categoryId,
+    categoryName: product.categoryName,
+    price: product.price,
+    discountPrice: product.discountPrice ?? undefined,
+    stock: product.stock,
+    unit: product.unit || 'piece',
+    sku: product.sku || '',
+    images: Array.isArray(product.images) ? product.images : [],
+    weightKg: product.weightKg ?? 0.5,
+    availability: product.availability,
+    createdAt: product.createdAt,
+    updatedAt: product.updatedAt,
+    ...(extras?.shopName !== undefined ? { shopName: extras.shopName } : {}),
+    ...(extras?.shopRating !== undefined ? { shopRating: extras.shopRating } : {}),
+    ...(extras?.shop !== undefined ? { shop: extras.shop } : {}),
+    ...(extras?.distanceKm !== undefined ? { distanceKm: extras.distanceKm } : {}),
+  };
+}
+
 export function toSafeUserDTO(user: any) {
   if (!user) return null;
   return {
@@ -55,6 +93,154 @@ export function toSafeUserDTO(user: any) {
   };
 }
 
+export function toCategoryDTO(cat: any) {
+  if (!cat) return null;
+  return {
+    _id: stringifyId(cat._id),
+    name: cat.name,
+    slug: cat.slug,
+    description: cat.description || '',
+    iconName: cat.iconName || 'Package',
+    isActive: Boolean(cat.isActive),
+  };
+}
+
+export function toReviewDTO(review: any) {
+  if (!review) return null;
+  return {
+    _id: stringifyId(review._id),
+    orderId: review.orderId,
+    authorId: review.authorId,
+    authorName: review.authorName,
+    authorRole: review.authorRole,
+    targetType: review.targetType,
+    targetId: review.targetId,
+    rating: review.rating,
+    comment: review.comment || '',
+    createdAt: review.createdAt,
+  };
+}
+
+export function toReportDTO(report: any) {
+  if (!report) return null;
+  return {
+    _id: stringifyId(report._id),
+    reportNumber: report.reportNumber,
+    reporterId: report.reporterId,
+    reporterName: report.reporterName,
+    reporterRole: report.reporterRole,
+    orderId: report.orderId || undefined,
+    category: report.category,
+    description: report.description,
+    status: report.status,
+    resolutionNote: report.resolutionNote || '',
+    resolvedBy: report.resolvedBy || undefined,
+    resolvedAt: report.resolvedAt || undefined,
+    createdAt: report.createdAt,
+    updatedAt: report.updatedAt,
+  };
+}
+
+export function toNotificationDTO(notif: any) {
+  if (!notif) return null;
+  return {
+    _id: stringifyId(notif._id),
+    userId: notif.userId,
+    title: notif.title,
+    message: notif.message,
+    type: notif.type,
+    entityType: notif.entityType,
+    entityId: notif.entityId,
+    isRead: Boolean(notif.isRead),
+    createdAt: notif.createdAt,
+  };
+}
+
+export function toTravellerTripDTO(trip: any, options?: { includePhone?: boolean }) {
+  if (!trip) return null;
+  return {
+    _id: stringifyId(trip._id),
+    travellerId: trip.travellerId,
+    travellerName: trip.travellerName,
+    ...(options?.includePhone ? { travellerPhone: trip.travellerPhone || '' } : {}),
+    origin: trip.origin,
+    destination: trip.destination,
+    travelDate: trip.travelDate,
+    departureTime: trip.departureTime,
+    estimatedArrivalTime: trip.estimatedArrivalTime,
+    maxPackageCapacity: trip.maxPackageCapacity,
+    currentPackageCount: trip.currentPackageCount ?? 0,
+    maxWeightKg: trip.maxWeightKg,
+    currentWeightKg: trip.currentWeightKg ?? 0,
+    status: trip.status,
+    notes: trip.notes || '',
+    createdAt: trip.createdAt,
+    updatedAt: trip.updatedAt,
+  };
+}
+
+export function toRoutePoolDTO(pool: any, ordersDto?: any[]) {
+  if (!pool) return null;
+  return {
+    _id: stringifyId(pool._id),
+    poolCode: pool.poolCode,
+    travellerTripId: pool.travellerTripId,
+    travellerId: pool.travellerId,
+    travellerName: pool.travellerName,
+    origin: pool.origin,
+    destination: pool.destination,
+    orderIds: Array.isArray(pool.orderIds) ? pool.orderIds : [],
+    pickupStops: Array.isArray(pool.pickupStops) ? pool.pickupStops : [],
+    packageCount: pool.packageCount,
+    totalWeightKg: pool.totalWeightKg,
+    status: pool.status,
+    estimatedExtraTimeMinutes: pool.estimatedExtraTimeMinutes,
+    estimatedEarnings: pool.estimatedEarnings,
+    acceptedAt: pool.acceptedAt,
+    completedAt: pool.completedAt,
+    createdAt: pool.createdAt,
+    updatedAt: pool.updatedAt,
+    ...(ordersDto !== undefined ? { orders: ordersDto } : {}),
+  };
+}
+
+export function toBusinessRulesDTO(rules: any) {
+  if (!rules) return null;
+  return {
+    _id: stringifyId(rules._id),
+    baseDeliveryFee: rules.baseDeliveryFee,
+    expressDeliveryFee: rules.expressDeliveryFee,
+    platformCommissionPercent: rules.platformCommissionPercent,
+    shopCommissionPercent: rules.shopCommissionPercent,
+    travellerPayoutSharePercent: rules.travellerPayoutSharePercent,
+    partnerDefaultRadiusKm: rules.partnerDefaultRadiusKm,
+    partnerMaxRadiusKm: rules.partnerMaxRadiusKm,
+    orderMatchRadiusKm: rules.orderMatchRadiusKm,
+    maxPackageCapacity: rules.maxPackageCapacity,
+    maxRouteDistanceKm: rules.maxRouteDistanceKm,
+    updatedBy: rules.updatedBy || '',
+    updatedAt: rules.updatedAt,
+  };
+}
+
+export function toAdminActionDTO(log: any) {
+  if (!log) return null;
+  return {
+    _id: stringifyId(log._id),
+    adminId: log.adminId,
+    adminEmail: log.adminEmail,
+    action: log.action,
+    targetType: log.targetType,
+    targetId: log.targetId,
+    details: log.details,
+    createdAt: log.createdAt,
+  };
+}
+
+/**
+ * Legacy plaintext `order.deliveryOtp` read fallback is intentionally preserved
+ * until a dedicated OTP data migration script backfills/purges legacy orders.
+ */
 export function resolveOrderOtpForAuthorizedRole(order: any): string | undefined {
   if (order.deliveryOtpEncrypted) {
     const dec = decryptOtp(order.deliveryOtpEncrypted);
@@ -68,6 +254,7 @@ function stripSensitiveOrderFields(order: any) {
     deliveryOtp: _otp,
     deliveryOtpHash: _hash,
     deliveryOtpEncrypted: _enc,
+    __v: _v,
     ...rest
   } = order;
   return {
@@ -84,12 +271,11 @@ export function toCustomerOrderDTO(order: any) {
   };
 }
 
+/**
+ * Admins never receive customer delivery PINs/OTPs or secret credentials.
+ */
 export function toAdminOrderDTO(order: any) {
-  const base = stripSensitiveOrderFields(order);
-  return {
-    ...base,
-    deliveryOtp: resolveOrderOtpForAuthorizedRole(order),
-  };
+  return stripSensitiveOrderFields(order);
 }
 
 export function toShopOrderDTO(order: any) {

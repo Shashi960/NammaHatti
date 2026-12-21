@@ -4,6 +4,7 @@ import { BusinessRulesModel } from '@/models/BusinessRules';
 import { AdminActionModel } from '@/models/AdminAction';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { DEFAULT_BUSINESS_RULES } from '@/types/businessRules';
+import { toBusinessRulesDTO } from '@/lib/dto';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,9 +13,10 @@ export async function GET() {
     await connectDB();
     let rules: any = await BusinessRulesModel.findOne().lean();
     if (!rules) {
-      rules = await BusinessRulesModel.create(DEFAULT_BUSINESS_RULES);
+      const created = await BusinessRulesModel.create(DEFAULT_BUSINESS_RULES);
+      rules = created.toObject();
     }
-    return NextResponse.json({ success: true, rules });
+    return NextResponse.json({ success: true, rules: toBusinessRulesDTO(rules) });
   } catch (err: any) {
     console.error('Get business rules error:', err);
     return NextResponse.json({ error: 'Failed to retrieve business rules' }, { status: 500 });
@@ -58,7 +60,7 @@ export async function PUT(req: NextRequest) {
       details: body,
     });
 
-    return NextResponse.json({ success: true, rules: rules.toObject() });
+    return NextResponse.json({ success: true, rules: toBusinessRulesDTO(rules.toObject()) });
   } catch (err: any) {
     console.error('Update business rules error:', err);
     return NextResponse.json({ error: 'Failed to update business rules' }, { status: 500 });

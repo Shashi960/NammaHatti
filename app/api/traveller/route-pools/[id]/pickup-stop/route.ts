@@ -5,6 +5,7 @@ import { OrderModel } from '@/models/Order';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { notificationService } from '@/services/NotificationService';
 import { kycService } from '@/services/KYCService';
+import { toRoutePoolDTO } from '@/lib/dto';
 
 export async function POST(
   req: NextRequest,
@@ -120,10 +121,7 @@ export async function POST(
     return NextResponse.json({
       success: true,
       message: `Pickup confirmed from ${result.stop!.shopName}`,
-      routePool: {
-        ...result.pool!,
-        _id: result.pool!._id.toString(),
-      },
+      routePool: toRoutePoolDTO(result.pool!),
     });
   } catch (err: any) {
     console.error('Pickup stop error:', err);
