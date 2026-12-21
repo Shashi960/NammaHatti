@@ -107,6 +107,7 @@ const ShopSchema = new Schema<IShop>(
 
 ShopSchema.index({ ownerId: 1, createdAt: -1 });
 ShopSchema.index({ ownerId: 1, verificationStatus: 1 });
+ShopSchema.index({ verificationStatus: 1, category: 1 });
 ShopSchema.index({ 'location.geoJSON': '2dsphere' });
 ShopSchema.index({ businessName: 'text', description: 'text' });
 

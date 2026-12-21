@@ -11,6 +11,7 @@ export interface Product {
   shopId: string;
   shopName?: string;
   name: string;
+  brand?: string;
   description: string;
   categoryId: string;
   categoryName: string;
@@ -34,6 +35,7 @@ export interface Category {
   _id: string;
   slug: string;
   name: string;
+  brand?: string;
   description: string;
   iconName: string;
   isActive: boolean;

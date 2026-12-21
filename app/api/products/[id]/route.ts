@@ -78,6 +78,7 @@ export async function PUT(
 
     const data = parsed.data;
     if (data.name !== undefined) product.name = data.name;
+    if (data.brand !== undefined) product.brand = data.brand;
     if (data.description !== undefined) product.description = data.description;
     if (data.categoryId !== undefined) product.categoryId = data.categoryId;
     if (data.categoryName !== undefined) product.categoryName = data.categoryName;

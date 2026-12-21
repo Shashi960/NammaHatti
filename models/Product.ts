@@ -4,6 +4,7 @@ import { InventoryState } from '@/types/product';
 export interface IProduct extends Document {
   shopId: string;
   name: string;
+  brand?: string;
   description: string;
   categoryId: string;
   categoryName: string;
@@ -30,6 +31,7 @@ const ProductSchema = new Schema<IProduct>(
   {
     shopId: { type: String, required: true, index: true },
     name: { type: String, required: true, index: 'text' },
+    brand: { type: String, default: '', trim: true, maxlength: 120, index: true },
     description: { type: String, default: '' },
     categoryId: { type: String, required: true, index: true },
     categoryName: { type: String, required: true },
@@ -59,6 +61,9 @@ const ProductSchema = new Schema<IProduct>(
 
 ProductSchema.index({ shopId: 1, availability: 1 });
 ProductSchema.index({ shopId: 1, isArchived: 1, availability: 1 });
+ProductSchema.index({ shopId: 1, isArchived: 1, availability: 1, categoryId: 1, price: 1 });
+ProductSchema.index({ isArchived: 1, availability: 1, categoryId: 1, price: 1 });
+ProductSchema.index({ isArchived: 1, brand: 1, createdAt: -1 });
 ProductSchema.index({ name: 'text', description: 'text', sku: 'text' });
 
 export const ProductModel = mongoose.models.Product || mongoose.model<IProduct>('Product', ProductSchema);

@@ -179,6 +179,7 @@ export async function POST(req: NextRequest) {
     const product = await ProductModel.create({
       shopId,
       name: parsed.data.name,
+      brand: parsed.data.brand || '',
       description: parsed.data.description,
       categoryId: parsed.data.categoryId,
       categoryName: parsed.data.categoryName,

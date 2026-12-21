@@ -81,6 +81,7 @@ export function toProductDTO(
     _id: stringifyId(product._id),
     shopId: product.shopId,
     name: product.name,
+    brand: product.brand || '',
     description: product.description || '',
     categoryId: product.categoryId,
     categoryName: product.categoryName,

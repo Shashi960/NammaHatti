@@ -51,6 +51,7 @@ export const productSchema = z.object({
   storeId: z.string().optional(),
   shopId: z.string().optional(),
   name: z.string().min(2, 'Product name is required'),
+  brand: z.string().max(120).optional().default(''),
   description: z.string().optional().default(''),
   categoryId: z.string().min(1, 'Category is required'),
   categoryName: z.string().min(1, 'Category name is required'),
