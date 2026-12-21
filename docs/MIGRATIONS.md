@@ -111,4 +111,29 @@ npx tsx scripts/migrations/004-partner-verification-lifecycle.ts --apply
 1. Restore from the pre-Stage B JSON/BSON backup created before running `--apply`.
 2. Any backfilled legacy profiles carry `requiresManualLegacyReview: true` and `verificationHistory` tagged `migration-004` for selective inspection or cleanup without touching historical orders.
 
+---
+
+## Migration 005: Geospatial & Compound Discovery Indexes (Phase 5)
+
+**Script:** [`scripts/migrations/005-geospatial-discovery-indexes.ts`](../scripts/migrations/005-geospatial-discovery-indexes.ts)  
+**Target Collections:** `shops`, `products`
+
+### What It Does
+1. Scans every document in `shops` to inspect `location.geoJSON` alignment with `[location.longitude, location.latitude]` and reports shops missing valid coordinates cleanly without fabricating coordinates.
+2. When executed with `--apply`, backfills missing `location.geoJSON` Point fields only where valid finite `[lng, lat]` already exist on `shop.location`.
+3. Synchronizes missing `$geoNear` and compound discovery indexes:
+   - `shops`: `{ "location.geoJSON": "2dsphere" }` and `{ verificationStatus: 1, category: 1 }`
+   - `products`: `{ isArchived: 1, availability: 1, categoryId: 1, stock: 1 }` and `{ isArchived: 1, availability: 1, brand: 1 }`
+4. Defaults to **dry-run** (`--apply` required to write; supports isolated collection flags `--shops-col=` and `--products-col=`) and reports `ACTUAL_WRITES=0` on repeat dry-runs and `MODIFIED_SHOPS=0`, `MODIFIED_INDEXES=0` on idempotent re-applies.
+
+### Run Procedure
+```powershell
+npx tsx scripts/migrations/005-geospatial-discovery-indexes.ts
+npx tsx scripts/migrations/005-geospatial-discovery-indexes.ts --apply
+```
+
+### Rollback & Recovery Procedure
+1. Restore from the pre-Phase 5 snapshot (`mongodump` / scratch backup) if reverting backfilled `geoJSON` subfields is needed.
+2. New compound indexes are additive and can be dropped non-destructively via `db.shops.dropIndex({ verificationStatus: 1, category: 1 })` and `db.products.dropIndex(...)` if desired.
+
 

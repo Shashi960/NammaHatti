@@ -73,7 +73,7 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ## 🧪 Automated Testing
 
-Execute the automated unit, Phase 1 HTTP security, Phase 2 multi-role, Phase 3 multi-store, Phase 4 Stage A (shop verification), Phase 4 Stage B (delivery partner verification), and Playwright browser test suites:
+Execute the automated unit, Phase 1 HTTP security, Phase 2 multi-role, Phase 3 multi-store, Phase 4 Stage A (shop verification), Phase 4 Stage B (delivery partner verification), Tier 1 acceptance, Phase 5 marketplace/geospatial, and Playwright browser test suites:
 ```bash
 npm run test
 npm run test:api
@@ -81,6 +81,8 @@ npm run test:phase2
 npm run test:phase3
 npm run test:phase4
 npm run test:phase4b
+npm run test:tier1
+npm run test:phase5
 npm run test:browser
 ```
 For transaction-sensitive HTTP suites, configure a local MongoDB replica set (`rs0`) with `REQUIRE_DB_TRANSACTIONS=true`.
@@ -105,6 +107,8 @@ For detailed step-by-step instructions, see [`docs/demo-guide.md`](file:///c:/Na
 ## 📚 Complete Documentation Index
 
 All core architectural decisions and subsystem guides are located in `/docs`:
+- [Customer Marketplace Architecture (Phase 5)](file:///c:/NammaMart/docs/CUSTOMER_MARKETPLACE.md)
+- [Geospatial Product Discovery & Benchmarks (Phase 5)](file:///c:/NammaMart/docs/PRODUCT_DISCOVERY.md)
 - [Admin Verification Workflow (Stage A & B)](file:///c:/NammaMart/docs/ADMIN_VERIFICATION_WORKFLOW.md)
 - [Delivery Partner Onboarding & Endpoint Inventory (Stage B)](file:///c:/NammaMart/docs/DELIVERY_PARTNER_ONBOARDING.md)
 - [Architecture & System Design](file:///c:/NammaMart/docs/architecture.md)

@@ -61,7 +61,10 @@
 
 ### Tier 2 — Immediately Post-Launch
 
-- **Phase 5:** Customer Marketplace (`$geoNear` queries with pre-pagination filters, nearby + farther-away product discovery toggle, delivery availability labels rechecked at checkout, Standard vs Express rules).
+- **Phase 5: Product-First Customer Marketplace — COMPLETED**
+  - Replaced in-memory Haversine slicing with indexed MongoDB `2dsphere` `$geoNear` + DB `$facet` pagination before slicing/counting (`MED-02` resolved).
+  - Upgraded customer home (`/` & `/customer/home`), product search (`/search` & `/customer/search`) with Nearby (`5–100 km`) vs All Products toggle, product detail (`/products/[id]`) with reviews, honest delivery eligibility, and same-category verified alternatives, neutral/manual `LocationPicker`, and store-grouped multi-shop cart (`/cart`) free of fabricated discounts/ratings.
+  - Added optional `Product.brand` support, compound discovery indexes via idempotent Migration `005`, `npm run test:phase5` (`6 PASSED, 0 FAILED`), and Playwright desktop/mobile E2E checks (`30 PASSED, 0 FAILED`).
 - **Phase 6:** Partner Delivery Opportunities (destination & shop-wise grouping, selective individual/multi-stop order picking, corridor geometry route matching, shop hours & deadline feasibility, capacity atomic checks, duplicate-pool prevention).
 - **Phase 7:** Order Codes, Dual PINs & Custody (`WB-XXXXX` checkout codes, per-shop order IDs, unique `packageId` + QR labels, keyed-hash 6-digit **Pickup PIN** shop-to-commuter verification, hardened Delivery PIN reissue/expiry, append-only `CustodyEvent` log, per-package customer tracking DTOs, role-scoped de-duplicated notifications).
 
@@ -83,8 +86,8 @@ All migrations will live under `scripts/migrations/` as idempotent CLI scripts (
    - Backfill existing `shops.verificationStatus === 'PENDING'` -> `'PENDING_VERIFICATION'` (or normalize enum cleanly) while preserving `'VERIFIED'`, `'REJECTED'`, `'SUSPENDED'`.
    - Initialize `shops.reviewVersion: 0` (optimistic locking between concurrent admins) and `shops.pendingChanges: null`.
    - Backfill `kycverifications.status` (`PENDING` -> `PENDING_VERIFICATION` if standardized) and ensure `partnerlocalities` preserves `approvedLocality` + `pendingChange`.
-3. **Migration 003 — Geospatial & Search Compound Indexes (Phase 5)**
-   - Ensure `2dsphere` index on `shops.location.geoJSON` and compound indexes `{ verificationStatus: 1, category: 1 }` on `shops` and `{ shopId: 1, availability: 1, createdAt: -1 }` on `products` so `$geoNear` + filters run before pagination counts.
+3. **Migration 005 (`scripts/migrations/005-geospatial-discovery-indexes.ts`) — Geospatial & Search Compound Indexes (Phase 5 — COMPLETED)**
+   - Synced `2dsphere` index on `shops.location.geoJSON`, `{ verificationStatus: 1, category: 1 }` on `shops`, and compound discovery indexes `{ shopId: 1, availability: 1, createdAt: -1 }`, `{ isArchived: 1, availability: 1, categoryId: 1, stock: 1 }`, `{ isArchived: 1, availability: 1, brand: 1 }` on `products`, plus reporting missing shop coordinates safely without fabricating coordinates.
 4. **Migration 004 — Order/Package Identifiers & Active-Pool Uniqueness (Phases 6–7)**
    - Add `checkoutCode` (`WB-XXXXX`), `shopOrderCode` (`WB-XXXXX-01`), and `packages[]` (`packageId`) unique indexes on `orders` & `packages` (using `sparse: true` until backfilled, then strict unique).
    - Add `pickupPinHash`, `pickupPinEncryptedForTraveller`, `pickupPinAttempts`, `pickupPinExpiresAt` fields; strip legacy plaintext `deliveryOtp` field from stored documents once migrated to `deliveryOtpHash` + `deliveryOtpEncrypted`.

@@ -1,8 +1,8 @@
-# WayBasket — Production & Pilot Readiness Report (Phase 4 Stage B Status)
+# WayBasket — Production & Pilot Readiness Report (Phase 5 Status)
 
 **Report Date:** 2026-12-21  
-**Current Branch:** `feat/waybasket-tier1` (`checkpoint-phase4a` -> Phase 4 Stage B)  
-**Pilot Gate Status:** **CONTROLLED PILOT SOFTWARE COMPLETE (TIER 1 COMPLETE)** — Shop Onboarding (Stage A) and Delivery Partner Onboarding (Stage B, manual pilot verification policy) are complete; **Tier 1 software cannot go to live staging/production until the mandatory blockers below (OTP migration, legal counsel review, cloud S3/R2 storage, `rs0` DB, and Maps keys) are resolved**.
+**Current Branch:** `feat/waybasket-tier1` (`checkpoint-tier1-complete` -> Phase 5)  
+**Pilot Gate Status:** **TIER 1 + PHASE 5 PRODUCT-FIRST MARKETPLACE COMPLETE** — Core security, multi-role isolation, multi-store shop onboarding, manual shop & delivery partner verification, and indexed `$geoNear` customer discovery are implemented and verified under `rs0`; **staging/live launch remains gated on the mandatory blockers below (`MED-06` OTP migration, legal counsel review, cloud S3/R2 storage, `rs0` DB, and Maps keys)**.
 
 ---
 
@@ -16,7 +16,8 @@
 | **Phase 3: Multi-Store Ownership & Shop Onboarding** | **Implemented** | Authoritative `Shop.ownerId`, operational `User.shopId`/`JWT.shopId` removed, `authorizeBusinessStoreAccess()` spoofing checks, Store Switcher, My Stores, Add New Store, Edit Store, Store-scoped Products & Inventory, locality-masked `toShopOrderDTO`, `/api/uploads`, `/api/auth/apply-role`, idempotent `002-multi-store-ownership.ts` |
 | **Phase 4 Stage A: Shop Verification & Trust** | **Implemented** | 7-status shop lifecycle (`DRAFT`..`SUSPENDED`), required checklist + `ConsentRecord` submission, central `PUBLIC_VERIFIED_SHOP_FILTER`, `pendingChanges` staged re-review, manual contact verify, non-conclusive risk indicators, optimistic `reviewVersion` CAS (`409`), append-only `AdminAction`, suspension active-order flagging, private evidence ACL (`UploadAsset`), S3/R2 SigV4 adapter, `Report This Shop`, `003-verification-lifecycle.ts` |
 | **Phase 4 Stage B: Delivery Partner Onboarding (Manual Pilot Policy)** | **Implemented** | 6-status partner lifecycle (`PENDING_VERIFICATION`, `UNDER_REVIEW`, `ADDITIONAL_INFORMATION_REQUIRED`, `VERIFIED`, `REJECTED`, `SUSPENDED`), `PartnerProfile` + `/partner-agreement` `DRAFT` consent, strict privacy exclusions (no Aadhaar/PAN/DL#/RC#/DOB/emergency contact/ID scan uploads), centralized `authorizeOperationalDeliveryPartner()` across all 12 operational partner/delivery endpoints, Admin manual checks (`IN_PERSON`/`VIDEO_CHECK`, `PHONE_CALL`/`IN_PERSON_VISIT`, 18+ boolean, optional vehicle/licence flags), staged `PartnerLocality` change requests + non-conclusive `partnerRiskIndicators`, suspension + active delivery resolution queue, endpoint rate limits (`429`), `004-partner-verification-lifecycle.ts` (quarantines dev mock KYC) |
-| **Tier 2–3 (Phases 5–9)** | **Not Yet Started** | `$geoNear` pagination totals, route-corridor geometry, Pickup PIN + package custody ledger, FinancialLedger, live Google Maps / Razorpay / automated KYC / Email-SMS-Push adapters |
+| **Phase 5: Product-First Customer Marketplace** | **Implemented** | Indexed MongoDB `$geoNear` + DB `$facet` pre-pagination discovery (`MED-02` resolved), Nearby (`5–100 km`) vs All Products toggle, ReDoS-safe search & attribute filters (`category`, `brand`, price, stock, offers), neutral `LocationContext` + manual/saved `LocationPicker` (browseable without GPS), honest `deliveryEligibility` & straight-line estimate labels, genuine `ReviewModel` store reviews & same-category verified alternatives, store-grouped Cart without fabricated discounts, Migration `005` |
+| **Tier 2–3 (Phases 6–9)** | **Not Yet Started** | Route-corridor geometry & destination-wise pooling (Phase 6), Pickup PIN + package custody ledger (Phase 7), FinancialLedger & risk alerts (Phase 8), live Google Maps / Razorpay / automated KYC / Email-SMS-Push adapters (Phase 9) |
 
 ---
 
@@ -26,6 +27,7 @@
 2. **Migration 002 (`scripts/migrations/002-multi-store-ownership.ts`):** Multi-store `'SHOP'` role backfill + `{ ownerId: 1, createdAt: -1 }` and `{ ownerId: 1, verificationStatus: 1 }` indexes, orphan/conflict reporting.
 3. **Migration 003 (`scripts/migrations/003-verification-lifecycle.ts`):** Normalizes legacy `PENDING` shops -> `PENDING_VERIFICATION` without auto-approval, backfills `reviewVersion: 0`, `submissionAttempts: 0`, `contactVerified: false`, `pendingChanges: null`, `verificationHistory: []`.
 4. **Migration 004 (`scripts/migrations/004-partner-verification-lifecycle.ts`):** Ensures `PartnerProfile` records exist for `TRAVELLER` accounts without auto-promoting unverified applicants, sets `reviewVersion: 0`, normalizes legacy `KYCVerification.status = 'PENDING'` -> `'PENDING_VERIFICATION'`, and quarantines legacy `MockKYCProvider` records (`requiresManualLegacyReview: true`, `isDevelopmentMockVerification: true`) into `PENDING_VERIFICATION` while preserving historical orders/earnings.
+5. **Migration 005 (`scripts/migrations/005-geospatial-discovery-indexes.ts`):** Synchronizes `shops` `2dsphere` + `{ verificationStatus: 1, category: 1 }` and `products` compound discovery indexes (`categoryId`/`brand`/`availability`/`stock`), backfilling valid `[lng, lat]` GeoJSON points and reporting missing shop coordinates safely.
 
 ---
 
@@ -35,4 +37,4 @@
 2. **Legal Counsel Review Required:** `/terms`, `/privacy`, `/shop-agreement`, and `/partner-agreement` contain `DRAFT` placeholder legal copy and must be replaced with counsel-reviewed legal text prior to public pilot launch.
 3. **Cloudflare R2 / AWS S3 Credentials in Production (`STORAGE_DRIVER=s3`):** `lib/uploads.ts` implements pure-Node AWS SigV4 `PUT`/`GET` against S3/R2 buckets and fails closed (`501`) in unconfigured production unless `STORAGE_S3_*` credentials are provisioned (never rely on local filesystem uploads in production).
 4. **Production Infrastructure:** MongoDB replica set (`rs0`) with `REQUIRE_DB_TRANSACTIONS=true`; Google Maps Platform API keys configured in `.env`.
-5. **Remaining Tier 2–3 Open Items:** `HIGH-03` (Pickup PIN & custody — Phase 7), `HIGH-07` (corridor route matching — Phase 6), `MED-02` (`$geoNear` pagination — Phase 5), `MED-04` (dev static `JWT_SECRET` fallback outside prod), and post-pilot authorized third-party KYC/SMS OTP integration if moving beyond in-person/video manual pilot verification.
+5. **Remaining Tier 2–3 Open Items:** `HIGH-03` (Pickup PIN & custody — Phase 7), `HIGH-07` (corridor route matching — Phase 6), `MED-04` (dev static `JWT_SECRET` fallback outside prod), multi-instance Redis/shared rate-limit store (replacing per-process in-memory `Map`), and post-pilot authorized third-party KYC/SMS OTP integration if moving beyond in-person/video manual pilot verification.
