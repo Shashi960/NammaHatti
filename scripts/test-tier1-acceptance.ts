@@ -170,14 +170,14 @@ async function run() {
     else delete process.env.JWT_SECRET;
   }
 
-  // Spawn real `next start` in NODE_ENV=production WITHOUT ALLOW_MOCK_INTEGRATIONS!
+  // Spawn real `next start` in NODE_ENV=production with ALLOW_MOCK_INTEGRATIONS=false (overriding any local .env.local dev flag)
   const prodServerEnv: NodeJS.ProcessEnv = {
     ...process.env,
     NODE_ENV: 'production',
     ALLOW_HTTP_LOCAL: 'true',
+    ALLOW_MOCK_INTEGRATIONS: 'false',
     JWT_SECRET: PROD_JWT_SECRET,
   };
-  delete prodServerEnv.ALLOW_MOCK_INTEGRATIONS;
 
   const nextBin = require.resolve('next/dist/bin/next');
   const serverProc: ChildProcess = spawn(
