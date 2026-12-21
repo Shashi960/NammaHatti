@@ -22,24 +22,88 @@ export function LocationPicker({
   confirmButtonText = 'Confirm This Location',
   onClose,
 }: LocationPickerProps) {
-  const { detectCurrentLocation, isLocating, locationError, clearLocationError } = useLocation();
+  const {
+    detectCurrentLocation,
+    isLocating,
+    locationError,
+    clearLocationError,
+    savedLocations,
+  } = useLocation();
+
+  const hasValidInitialCoords =
+    initialLocation &&
+    initialLocation.locationId !== 'loc_unset' &&
+    (initialLocation.latitude !== 0 || initialLocation.longitude !== 0);
 
   const [selectedLoc, setSelectedLoc] = useState<Location>(
-    initialLocation ||
-      createLocation({
-        formattedAddress: 'Pin or search your location',
-        latitude: 12.9716,
-        longitude: 77.5946,
-        city: 'Local Area',
-        district: '',
-        state: '',
-        country: '',
-        postalCode: '',
-      })
+    hasValidInitialCoords
+      ? initialLocation!
+      : createLocation({
+          formattedAddress: 'Search, pin on map, or enter address manually',
+          latitude: 12.9716,
+          longitude: 77.5946,
+          city: 'Local Area',
+          district: '',
+          state: '',
+          country: '',
+          postalCode: '',
+        })
   );
 
   const [isReverseGeocoding, setIsReverseGeocoding] = useState(false);
-  const [landmark, setLandmark] = useState(selectedLoc.landmark || '');
+  const [landmark, setLandmark] = useState(hasValidInitialCoords ? selectedLoc.landmark || '' : '');
+  const [manualMode, setManualMode] = useState(false);
+  const [manualStreet, setManualStreet] = useState('');
+  const [manualCity, setManualCity] = useState('');
+  const [manualPostal, setManualPostal] = useState('');
+  const [resolvingManual, setResolvingManual] = useState(false);
+
+  const handleApplyManualAddress = async () => {
+    if (!manualStreet.trim() || !manualCity.trim()) return;
+    clearLocationError();
+    setResolvingManual(true);
+    const fullText = `${manualStreet.trim()}, ${manualCity.trim()}${
+      manualPostal.trim() ? `, ${manualPostal.trim()}` : ''
+    }`;
+    try {
+      const res = await fetch('/api/locations/geocode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address: fullText }),
+      });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.locations) && data.locations[0]) {
+        const hit = data.locations[0];
+        setSelectedLoc(
+          createLocation({
+            ...hit,
+            formattedAddress: fullText,
+            city: manualCity.trim(),
+            postalCode: manualPostal.trim() || hit.postalCode || '',
+            landmark,
+          })
+        );
+        setManualMode(false);
+        return;
+      }
+    } catch {
+      // fallback to manual coordinates retained on map pin
+    } finally {
+      setResolvingManual(false);
+    }
+
+    setSelectedLoc((prev) =>
+      createLocation({
+        formattedAddress: fullText,
+        latitude: prev.latitude,
+        longitude: prev.longitude,
+        city: manualCity.trim(),
+        postalCode: manualPostal.trim(),
+        landmark,
+      })
+    );
+    setManualMode(false);
+  };
 
   // When user clicks anywhere on map
   const handleMapClick = async (coords: { lat: number; lng: number }) => {
@@ -155,8 +219,40 @@ export function LocationPicker({
         </div>
       )}
 
+      {savedLocations.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-semibold text-slate-600">Saved Locations:</p>
+          <div className="flex flex-wrap gap-1.5">
+            {savedLocations.map((loc) => (
+              <button
+                key={`${loc.locationId}-${loc.formattedAddress}`}
+                type="button"
+                onClick={() => {
+                  clearLocationError();
+                  setSelectedLoc(loc);
+                  setLandmark(loc.landmark || '');
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:border-[#0f766e] hover:text-[#0f766e] max-w-full truncate"
+              >
+                <MapPin className="h-3 w-3 text-[#0f766e] shrink-0" />
+                <span className="truncate">{loc.city || loc.formattedAddress}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div>
-        <label className="mb-1 block text-xs font-medium text-slate-700">Search Area or Address</label>
+        <div className="mb-1 flex items-center justify-between">
+          <label className="block text-xs font-medium text-slate-700">Search Area or Address</label>
+          <button
+            type="button"
+            onClick={() => setManualMode((v) => !v)}
+            className="text-[11px] font-semibold text-[#0f766e] hover:underline"
+          >
+            {manualMode ? 'Hide Manual Entry' : 'Enter Address Manually'}
+          </button>
+        </div>
         <PlaceAutocomplete
           onLocationSelect={(loc) => {
             clearLocationError();
@@ -165,6 +261,43 @@ export function LocationPicker({
           placeholder="Search by street, area, market or place..."
         />
       </div>
+
+      {manualMode && (
+        <div className="rounded-xl border border-teal-200 bg-teal-50/50 p-3 space-y-2 text-xs">
+          <p className="font-bold text-slate-800">Manual Address Entry</p>
+          <input
+            type="text"
+            value={manualStreet}
+            onChange={(e) => setManualStreet(e.target.value)}
+            placeholder="Street / Colony / Locality"
+            className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              type="text"
+              value={manualCity}
+              onChange={(e) => setManualCity(e.target.value)}
+              placeholder="City / Town / Village"
+              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+            />
+            <input
+              type="text"
+              value={manualPostal}
+              onChange={(e) => setManualPostal(e.target.value)}
+              placeholder="Postal Code"
+              className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+            />
+          </div>
+          <button
+            type="button"
+            disabled={resolvingManual || !manualStreet.trim() || !manualCity.trim()}
+            onClick={() => void handleApplyManualAddress()}
+            className="rounded-full bg-[#0f766e] px-3.5 py-1.5 text-[11px] font-bold text-white hover:bg-teal-800 disabled:opacity-60"
+          >
+            {resolvingManual ? 'Applying Address...' : 'Apply Manual Address'}
+          </button>
+        </div>
+      )}
 
       {/* Interactive Map */}
       <div>

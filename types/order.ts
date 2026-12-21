@@ -95,6 +95,7 @@ export interface CartItem {
   shopName: string;
   name: string;
   price: number;
+  originalPrice?: number;
   quantity: number;
   unit: string;
   weightKg: number;

@@ -39,7 +39,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, logout } = useAuth();
-  const { currentLocation, setCurrentLocation } = useLocation();
+  const { currentLocation, hasCustomLocation, setCurrentLocation } = useLocation();
   const { totalItems } = useCart();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -79,7 +79,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
               >
                 <MapPin className="h-3.5 w-3.5 text-teal-200 shrink-0" />
                 <span className="max-w-[130px] truncate font-semibold">
-                  {currentLocation.city || 'Set Location'}
+                  {hasCustomLocation && currentLocation.city ? currentLocation.city : 'Set Location'}
                 </span>
                 <ChevronDown className="h-3 w-3 opacity-80" />
               </button>

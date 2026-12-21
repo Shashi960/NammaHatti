@@ -9,6 +9,7 @@ interface LocationContextType {
   currentLocation: Location;
   hasCustomLocation: boolean;
   setCurrentLocation: (loc: Location) => void;
+  clearLocation: () => void;
   isLocating: boolean;
   locationError: string | null;
   clearLocationError: () => void;
@@ -20,10 +21,10 @@ interface LocationContextType {
 
 const DEFAULT_NEUTRAL_LOCATION = createLocation({
   locationId: 'loc_unset',
-  formattedAddress: 'Set your delivery area or detect GPS location',
-  latitude: 12.9716,
-  longitude: 77.5946,
-  city: 'Set Location',
+  formattedAddress: 'Select or enable your location for nearby results',
+  latitude: 0,
+  longitude: 0,
+  city: '',
   district: '',
   state: '',
   country: '',
@@ -85,23 +86,38 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
     setLocationError(null);
   }, []);
 
-  const setCurrentLocation = useCallback((loc: Location) => {
-    setCurrentLocationState(loc);
-    setHasCustomLocation(true);
-    setLocationError(null);
-    try {
-      localStorage.setItem('wb_active_location', JSON.stringify(loc));
-    } catch {
-      // ignore storage quota errors
-    }
-  }, []);
-
   const saveLocation = useCallback((loc: Location) => {
     const prev = savedLocationsRef.current;
-    const updated = [loc, ...prev.filter((l) => l.locationId !== loc.locationId)].slice(0, 5);
+    const updated = [loc, ...prev.filter((l) => l.locationId !== loc.locationId && l.formattedAddress !== loc.formattedAddress)].slice(0, 5);
     setSavedLocations(updated);
     try {
       localStorage.setItem('wb_saved_locations', JSON.stringify(updated));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const setCurrentLocation = useCallback(
+    (loc: Location) => {
+      setCurrentLocationState(loc);
+      setHasCustomLocation(true);
+      setLocationError(null);
+      saveLocation(loc);
+      try {
+        localStorage.setItem('wb_active_location', JSON.stringify(loc));
+      } catch {
+        // ignore storage quota errors
+      }
+    },
+    [saveLocation]
+  );
+
+  const clearLocation = useCallback(() => {
+    setCurrentLocationState(DEFAULT_NEUTRAL_LOCATION);
+    setHasCustomLocation(false);
+    setLocationError(null);
+    try {
+      localStorage.removeItem('wb_active_location');
     } catch {
       // ignore
     }
@@ -252,6 +268,7 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
         currentLocation,
         hasCustomLocation,
         setCurrentLocation,
+        clearLocation,
         isLocating,
         locationError,
         clearLocationError,
