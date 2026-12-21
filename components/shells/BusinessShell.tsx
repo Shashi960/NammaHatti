@@ -9,41 +9,47 @@ import {
   Package,
   Boxes,
   Store,
+  PlusCircle,
+  Pencil,
   Settings,
   Bell,
   HelpCircle,
   LogOut,
   Menu,
   X,
+  Building2,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { useBusinessStore } from '@/context/BusinessStoreContext';
 import { RoleSwitcher } from './RoleSwitcher';
 
 const BUSINESS_NAV = [
   { label: 'Dashboard', href: '/business/dashboard', icon: LayoutDashboard },
-  { label: 'Orders', href: '/business/orders', icon: ClipboardList },
+  { label: 'My Stores', href: '/business/stores', icon: Building2, exact: true },
+  { label: 'Add New Store', href: '/business/stores/new', icon: PlusCircle },
+  { label: 'Store Details', href: '/business/shop-details', icon: Store },
+  { label: 'Edit Store', href: '/business/stores/edit', icon: Pencil },
   { label: 'Products', href: '/business/products', icon: Package },
   { label: 'Inventory', href: '/business/inventory', icon: Boxes },
-  { label: 'Shop Details', href: '/business/shop-details', icon: Store },
+  { label: 'Orders', href: '/business/orders', icon: ClipboardList },
   { label: 'Settings', href: '/business/settings', icon: Settings },
   { label: 'Notifications', href: '/business/notifications', icon: Bell },
   { label: 'Support', href: '/business/support', icon: HelpCircle },
 ];
 
-export function BusinessShell({
-  children,
-  shopName,
-  verificationStatus,
-}: {
-  children: React.ReactNode;
-  shopName?: string;
-  verificationStatus?: string;
-}) {
+export function BusinessShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
+  const { stores, selectedStore, selectedStoreId, setSelectedStoreId } = useBusinessStore();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'WayBasket';
+  const verificationStatus = selectedStore?.verificationStatus;
+
+  const isNavActive = (href: string, exact?: boolean) => {
+    if (exact) return pathname === href;
+    return pathname === href || pathname.startsWith(`${href}/`);
+  };
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900" data-shell="business">
@@ -58,18 +64,36 @@ export function BusinessShell({
                 Business
               </span>
             </Link>
-            {shopName && (
-              <span className="hidden sm:inline truncate text-xs text-slate-300 border-l border-slate-700 pl-3">
-                {shopName}
-              </span>
+
+            {stores.length > 0 && (
+              <div className="hidden sm:flex items-center gap-2 border-l border-slate-700 pl-3 min-w-0">
+                <Store className="h-3.5 w-3.5 text-teal-400 shrink-0" />
+                <select
+                  aria-label="Active Store Switcher"
+                  data-testid="store-switcher"
+                  value={selectedStoreId}
+                  onChange={(e) => setSelectedStoreId(e.target.value)}
+                  className="max-w-[230px] rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-semibold text-white focus:border-teal-400 focus:outline-none"
+                >
+                  {stores.map((s) => (
+                    <option key={s._id} value={s._id}>
+                      {s.businessName} ({s.verificationStatus})
+                    </option>
+                  ))}
+                </select>
+                <Link
+                  href="/business/stores"
+                  className="text-[11px] font-semibold text-teal-300 hover:text-white shrink-0"
+                >
+                  All ({stores.length})
+                </Link>
+              </div>
             )}
           </div>
 
           <div className="flex items-center gap-2.5">
             <RoleSwitcher compact />
-            <span className="hidden md:inline text-xs text-slate-300">
-              {user?.name}
-            </span>
+            <span className="hidden md:inline text-xs text-slate-300">{user?.name}</span>
             <button
               type="button"
               onClick={() => void logout()}
@@ -89,15 +113,40 @@ export function BusinessShell({
           </div>
         </div>
 
+        {/* Mobile store switcher bar */}
+        {stores.length > 0 && (
+          <div className="sm:hidden border-t border-slate-800 bg-slate-950/60 px-4 py-2 flex items-center justify-between gap-2">
+            <select
+              aria-label="Mobile Active Store Switcher"
+              value={selectedStoreId}
+              onChange={(e) => setSelectedStoreId(e.target.value)}
+              className="flex-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-white"
+            >
+              {stores.map((s) => (
+                <option key={s._id} value={s._id}>
+                  {s.businessName} ({s.verificationStatus})
+                </option>
+              ))}
+            </select>
+            <Link
+              href="/business/stores/new"
+              className="rounded-lg bg-[#0f766e] px-2.5 py-1.5 text-[11px] font-bold text-white shrink-0"
+            >
+              + Store
+            </Link>
+          </div>
+        )}
+
         {verificationStatus && verificationStatus !== 'VERIFIED' && (
           <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 text-xs text-amber-900 text-center font-medium">
-            Store verification status: <strong>{verificationStatus}</strong>. Public listings and customer orders remain disabled until an admin approves your shop.
+            Selected store ({selectedStore?.businessName}) status:{' '}
+            <strong>{verificationStatus}</strong>. Public listings and customer orders for this store
+            remain disabled until an admin approves it.
           </div>
         )}
       </header>
 
       <div className="flex-1 mx-auto w-full max-w-7xl flex flex-col md:flex-row">
-        {/* Desktop Sidebar */}
         <aside
           aria-label="Business navigation"
           className="hidden md:block w-60 shrink-0 border-r border-slate-200 bg-white p-4 space-y-1"
@@ -107,7 +156,7 @@ export function BusinessShell({
           </p>
           {BUSINESS_NAV.map((item) => {
             const Icon = item.icon;
-            const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+            const active = isNavActive(item.href, item.exact);
             return (
               <Link
                 key={item.href}
@@ -125,22 +174,18 @@ export function BusinessShell({
           })}
         </aside>
 
-        {/* Mobile Drawer */}
         {mobileOpen && (
-          <nav
-            aria-label="Mobile business menu"
-            className="md:hidden bg-white border-b border-slate-200 p-3 grid grid-cols-2 gap-2 text-xs"
-          >
+          <div className="md:hidden border-b border-slate-200 bg-white px-4 py-3 space-y-1">
             {BUSINESS_NAV.map((item) => {
               const Icon = item.icon;
-              const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+              const active = isNavActive(item.href, item.exact);
               return (
                 <Link
                   key={item.href}
                   href={item.href}
                   onClick={() => setMobileOpen(false)}
-                  className={`flex items-center gap-2 rounded-lg p-2.5 font-semibold ${
-                    active ? 'bg-teal-50 text-[#0f766e]' : 'bg-slate-50 text-slate-700'
+                  className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold ${
+                    active ? 'bg-teal-50 text-[#0f766e] font-bold' : 'text-slate-700'
                   }`}
                 >
                   <Icon className="h-4 w-4" />
@@ -151,40 +196,16 @@ export function BusinessShell({
             <button
               type="button"
               onClick={() => void logout()}
-              className="col-span-2 rounded-lg bg-rose-50 text-rose-700 font-bold py-2"
+              className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold text-rose-600"
             >
-              Sign Out
+              <LogOut className="h-4 w-4" />
+              <span>Sign Out</span>
             </button>
-          </nav>
+          </div>
         )}
 
-        <main className="flex-1 min-w-0 pb-20 md:pb-8">{children}</main>
+        <main className="flex-1 min-w-0">{children}</main>
       </div>
-
-      {/* Mobile Bottom Nav */}
-      <nav
-        aria-label="Mobile business bottom navigation"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-slate-200 px-2 py-1.5 shadow-lg"
-      >
-        <div className="flex items-center justify-around">
-          {BUSINESS_NAV.slice(0, 5).map((item) => {
-            const Icon = item.icon;
-            const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`flex flex-col items-center flex-1 py-1 text-[10px] ${
-                  active ? 'text-[#0f766e] font-bold' : 'text-slate-500'
-                }`}
-              >
-                <Icon className="h-5 w-5" />
-                <span className="mt-0.5 truncate max-w-[60px]">{item.label.split(' ')[0]}</span>
-              </Link>
-            );
-          })}
-        </div>
-      </nav>
     </div>
   );
 }
