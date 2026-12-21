@@ -427,8 +427,7 @@ async function run() {
     }
 
     const blockedIdUpload = new FormData();
-    blockedIdUpload.append('purpose', 'partner_evidence');
-    blockedIdUpload.append('visibility', 'private');
+    blockedIdUpload.append('purpose', 'partner_profile');
     blockedIdUpload.append(
       'file',
       new Blob([VALID_PNG_BYTES], { type: 'image/png' }),
@@ -440,10 +439,9 @@ async function run() {
       rawBody: blockedIdUpload,
     });
 
-    const safeEvForm = new FormData();
-    safeEvForm.append('purpose', 'partner_evidence');
-    safeEvForm.append('visibility', 'private');
-    safeEvForm.append(
+    const disabledEvForm = new FormData();
+    disabledEvForm.append('purpose', 'partner_evidence');
+    disabledEvForm.append(
       'file',
       new Blob([VALID_PNG_BYTES], { type: 'image/png' }),
       'utility_address_proof.png'
@@ -451,28 +449,28 @@ async function run() {
     const evRes = await httpReq('/api/uploads', {
       method: 'POST',
       cookie: p1Cookie,
-      rawBody: safeEvForm,
+      rawBody: disabledEvForm,
     });
-    const evUrl = evRes.data?.url || '';
-    if (evUrl) {
-      const fn = evUrl.split('/').pop();
-      if (fn) uploadedPaths.push(path.join(process.cwd(), 'storage', 'private-evidence', fn));
-    }
 
-    const evAnon = evUrl ? await httpReq(evUrl) : { status: 0 };
-    const evCust = evUrl ? await httpReq(evUrl, { cookie: custCookie }) : { status: 0 };
-    const evAdmin = evUrl ? await httpReq(evUrl, { cookie: admin1Cookie }) : { status: 0 };
-    const evOwner = evUrl ? await httpReq(evUrl, { cookie: p1Cookie }) : { status: 0 };
+    const disabledVehForm = new FormData();
+    disabledVehForm.append('purpose', 'vehicle_photo');
+    disabledVehForm.append(
+      'file',
+      new Blob([VALID_PNG_BYTES], { type: 'image/png' }),
+      'scooter_photo.png'
+    );
+    const vehRes = await httpReq('/api/uploads', {
+      method: 'POST',
+      cookie: p1Cookie,
+      rawBody: disabledVehForm,
+    });
 
     assert(
       photoRes.status === 200 &&
         idScanReject.status === 400 &&
-        evRes.status === 200 &&
-        evAnon.status === 401 &&
-        evCust.status === 403 &&
-        evOwner.status === 200 &&
-        evAdmin.status === 200,
-      'Profile photo & private non-ID evidence enforce file checks, reject ID-scan filenames, and restrict ACL to applicant + admin'
+        evRes.status === 400 &&
+        vehRes.status === 400,
+      'Partner uploads allow profile photograph only (200) and reject ID-scans, partner_evidence, and vehicle_photo (400)'
     );
 
     // Save draft first (stays DRAFT), then submit complete application with Delivery Partner Agreement consent
@@ -490,7 +488,6 @@ async function run() {
         maxWeightKg: 15,
         preferredTravelAreas: ['Hub A - Locality B'],
         profilePhotoUrl: photoUrl || '/api/uploads/sample.png',
-        supportingEvidenceUrls: evUrl ? [evUrl] : [],
         age18PlusDeclared: true,
         verificationStatus: 'VERIFIED', // spoofed attempt ignored
         locality: {
