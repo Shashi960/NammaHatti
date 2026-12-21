@@ -325,7 +325,7 @@ export default function ProductDetailPage() {
                 </>
               )}
               <span className="text-xs text-slate-500 ml-auto font-semibold">
-                {product.stock > 0 ? `${product.stock} ${product.unit} available` : 'Out of stock'}
+                {product.stock > 0 ? `${product.stock} × ${product.unit} available` : 'Out of stock'}
               </span>
             </div>
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useLocation } from '@/context/LocationContext';
@@ -45,6 +45,7 @@ function ProductSearchContent() {
   const [mode, setMode] = useState<'nearby' | 'all'>(
     initialMode === 'all' ? 'all' : initialMode === 'nearby' ? 'nearby' : hasCustomLocation ? 'nearby' : 'all'
   );
+  const userToggledModeRef = useRef(Boolean(initialMode));
   const [radiusKm, setRadiusKm] = useState<number>(15);
   const [sortBy, setSortBy] = useState<'relevance' | 'nearest' | 'price_asc' | 'price_desc' | 'rating'>('relevance');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
@@ -59,6 +60,15 @@ function ProductSearchContent() {
   const [fetchError, setFetchError] = useState('');
   const [addedItem, setAddedItem] = useState<string | null>(null);
   const [showLocationModal, setShowLocationModal] = useState(false);
+  const requestSeqRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  // Sync default mode once LocationContext hydrates from localStorage unless URL/user chose explicitly
+  useEffect(() => {
+    if (!initialMode && !userToggledModeRef.current) {
+      setMode(hasCustomLocation ? 'nearby' : 'all');
+    }
+  }, [hasCustomLocation, initialMode]);
 
   // Sync URL query params if navigation changes them
   useEffect(() => {
@@ -95,6 +105,11 @@ function ProductSearchContent() {
   }, []);
 
   const loadProducts = async () => {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const seq = ++requestSeqRef.current;
+
     try {
       setLoading(true);
       setFetchError('');
@@ -118,8 +133,12 @@ function ProductSearchContent() {
       if (inStockOnly) params.set('inStockOnly', 'true');
       if (discountOnly) params.set('discountOnly', 'true');
 
-      const res = await fetch(`/api/products?${params.toString()}`);
+      const res = await fetch(`/api/products?${params.toString()}`, {
+        signal: controller.signal,
+      });
       const data = await res.json();
+      if (seq !== requestSeqRef.current || controller.signal.aborted) return;
+
       if (!res.ok) {
         setFetchError(data.error || 'Failed to search products');
         setProducts([]);
@@ -134,10 +153,15 @@ function ProductSearchContent() {
       if (Array.isArray(data.availableBrands)) {
         setAvailableBrands(data.availableBrands);
       }
-    } catch {
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || controller.signal.aborted || seq !== requestSeqRef.current) {
+        return;
+      }
       setFetchError('Network error while fetching verified catalog');
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current && !controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   };
 
@@ -265,6 +289,7 @@ function ProductSearchContent() {
                   data-testid="mode-nearby-btn"
                   onClick={() => {
                     if (!hasCustomLocation) setShowLocationModal(true);
+                    userToggledModeRef.current = true;
                     setMode('nearby');
                     setPage(1);
                   }}
@@ -281,6 +306,7 @@ function ProductSearchContent() {
                   type="button"
                   data-testid="mode-all-btn"
                   onClick={() => {
+                    userToggledModeRef.current = true;
                     setMode('all');
                     setPage(1);
                   }}

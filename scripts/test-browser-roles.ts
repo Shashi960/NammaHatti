@@ -772,9 +772,10 @@ async function run() {
       await mPage.fill('input[placeholder="City / Town / Village"]', 'Sector 2');
       await mPage.fill('input[placeholder="Postal Code"]', '560001');
       await mPage.click('button:has-text("Apply Manual Address")');
+      await mPage.waitForSelector('button:has-text("Enter Address Manually")', { timeout: 10000 });
       await mPage.click('button:has-text("Confirm This Location")');
-      await mPage.waitForSelector('text=Nearby Products', { timeout: 10000 });
-      await mPage.waitForSelector('text=est.', { timeout: 10000 });
+      await mPage.waitForSelector('text=Nearby Local Products', { timeout: 10000 });
+      await mPage.waitForSelector('text=km est.', { timeout: 10000 });
 
       const homeOverflow = await mPage.evaluate(
         () => document.documentElement.scrollWidth > document.documentElement.clientWidth
@@ -784,7 +785,14 @@ async function run() {
 
       // Customer Search: Nearby hides distant product; All Products reveals it; empty state & filters work
       await mPage.goto(`${BASE_URL}/customer/search`, { waitUntil: 'domcontentloaded' });
+      await mPage.waitForSelector('[data-testid="mode-nearby-btn"].bg-\\[\\#0f766e\\]', {
+        timeout: 10000,
+      });
       await mPage.waitForSelector(`[data-testid="product-card-${nearProd1._id.toString()}"]`, {
+        timeout: 10000,
+      });
+      await mPage.waitForSelector(`[data-testid="product-card-${distantProd._id.toString()}"]`, {
+        state: 'detached',
         timeout: 10000,
       });
       const distantHiddenInNearby =
@@ -802,12 +810,12 @@ async function run() {
 
       // Search & Empty state verification
       await mPage.fill('[data-testid="search-page-input"]', 'zzzznonexistentproduct');
-      await mPage.waitForSelector('text=No matching verified products found', { timeout: 10000 });
+      await mPage.waitForSelector('text=No matching products found', { timeout: 10000 });
       assert(
-        await mPage.locator('text=No matching verified products found').isVisible(),
+        await mPage.locator('text=No matching products found').isVisible(),
         'Product search renders meaningful empty state on unmatched query'
       );
-      await mPage.click('button:has-text("Reset All Filters")');
+      await mPage.click('button:has-text("Reset Filters")');
       await mPage.waitForSelector(`[data-testid="product-card-${nearProd1._id.toString()}"]`, {
         timeout: 10000,
       });
