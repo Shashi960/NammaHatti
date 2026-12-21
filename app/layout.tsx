@@ -3,9 +3,7 @@ import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
 import { LocationProvider } from '@/context/LocationContext';
 import { CartProvider } from '@/context/CartContext';
-import { Navbar } from '@/components/Navbar';
-import { Footer } from '@/components/Footer';
-import { MobileBottomNav } from '@/components/MobileBottomNav';
+import { PublicStorefrontChrome } from '@/components/shells/PublicStorefrontChrome';
 
 export const metadata: Metadata = {
   title: 'WayBasket · Local Shops. Smarter Routes.',
@@ -49,10 +47,7 @@ export default function RootLayout({
         <AuthProvider>
           <LocationProvider>
             <CartProvider>
-              <Navbar />
-              <main className="flex-1 pb-16 md:pb-0">{children}</main>
-              <Footer />
-              <MobileBottomNav />
+              <PublicStorefrontChrome>{children}</PublicStorefrontChrome>
             </CartProvider>
           </LocationProvider>
         </AuthProvider>
