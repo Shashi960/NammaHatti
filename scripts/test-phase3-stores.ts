@@ -173,6 +173,7 @@ async function run() {
         password: 'Password123!',
         phone: '+91 9111111101',
         role: 'SHOP',
+        consentAccepted: true,
       },
     });
     let ownerACookie = extractCookie(ownerAReg.setCookie);
@@ -187,6 +188,7 @@ async function run() {
         password: 'Password123!',
         phone: '+91 9111111102',
         role: 'SHOP',
+        consentAccepted: true,
       },
     });
     const ownerBCookie = extractCookie(ownerBReg.setCookie);
@@ -201,6 +203,7 @@ async function run() {
         password: 'Password123!',
         phone: '+91 9111111103',
         role: 'CUSTOMER',
+        consentAccepted: true,
       },
     });
     const customerCookie = extractCookie(customerReg.setCookie);
@@ -214,6 +217,7 @@ async function run() {
         password: 'Password123!',
         phone: '+91 9111111104',
         role: 'TRAVELLER',
+        consentAccepted: true,
       },
     });
     const partnerCookie = extractCookie(partnerReg.setCookie);
@@ -262,9 +266,9 @@ async function run() {
       'One business owner can register two independent stores'
     );
     assert(
-      storeARes.data?.shop?.verificationStatus === 'PENDING' &&
-        storeBRes.data?.shop?.verificationStatus === 'PENDING',
-      'Both newly created stores start in PENDING verification regardless of payload spoofing'
+      storeARes.data?.shop?.verificationStatus === 'DRAFT' &&
+        storeBRes.data?.shop?.verificationStatus === 'DRAFT',
+      'Both newly created stores start in DRAFT verification regardless of payload spoofing'
     );
 
     // Owner B creates Store C
@@ -294,7 +298,7 @@ async function run() {
     assert(
       verifyA.status === 200 &&
         verifyA.data?.shop?.verificationStatus === 'VERIFIED' &&
-        checkB.data?.shop?.verificationStatus === 'PENDING',
+        checkB.data?.shop?.verificationStatus === 'DRAFT',
       'Approving Store A does not automatically approve Store B'
     );
 
@@ -513,6 +517,7 @@ async function run() {
     // ------------------------------------------------------------------
     console.log('\n[3] Verified Sensitive Locks, Historical Archive & Order Privacy:');
 
+    // In Phase 4 Stage A, sensitive edits on VERIFIED stores are staged into pendingChanges (200) without overwriting live businessName
     const sensitiveEditAttempt = await httpReq(`/api/business/stores/${storeAId}`, {
       method: 'PUT',
       cookie: ownerACookie,
@@ -524,8 +529,11 @@ async function run() {
       body: { openingTime: '07:30', description: 'Updated valid hours' },
     });
     assert(
-      sensitiveEditAttempt.status === 403 && nonSensitiveEdit.status === 200,
-      'Sensitive verified-store details are locked (403) while operational hours remain editable'
+      sensitiveEditAttempt.status === 200 &&
+        sensitiveEditAttempt.data?.shop?.businessName === `Store Alpha ${tag}` &&
+        sensitiveEditAttempt.data?.shop?.pendingChanges?.status === 'PENDING_REVIEW' &&
+        nonSensitiveEdit.status === 200,
+      'Sensitive verified-store changes are staged in pendingChanges while live businessName stays protected and hours update'
     );
 
     // Buyer places order on Verified Store A
@@ -617,7 +625,7 @@ async function run() {
     await httpReq('/api/admin/verify-shop', {
       method: 'POST',
       cookie: adminCookie,
-      body: { shopId: storeCId, status: 'SUSPENDED', note: 'Test suspend' },
+      body: { shopId: storeCId, status: 'SUSPENDED', reason: 'Test suspend compliance check' },
     });
     const suspendedStoreCheckout = await httpReq('/api/checkout', {
       method: 'POST',
@@ -729,6 +737,7 @@ async function run() {
         password: 'Password123!',
         phone: '+91 9111111199',
         role: 'CUSTOMER',
+        consentAccepted: true,
       },
     });
     const applicantCookie = extractCookie(applicantReg.setCookie);
@@ -749,6 +758,7 @@ async function run() {
       cookie: applicantCookie,
       body: {
         applicationType: 'SHOP_OWNER',
+        consentAccepted: true,
         verificationStatus: 'VERIFIED', // must be ignored
         businessName: `Applicant Kirana ${tag}`,
         contactName: 'Applicant Customer',
@@ -764,11 +774,11 @@ async function run() {
     if (appliedShopId) createdShopIds.push(appliedShopId);
     assert(
       shopApplyRes.status === 200 &&
-        shopApplyRes.data?.shop?.verificationStatus === 'PENDING' &&
+        shopApplyRes.data?.shop?.verificationStatus === 'DRAFT' &&
         Array.isArray(shopApplyRes.data?.user?.roles) &&
         shopApplyRes.data.user.roles.includes('SHOP') &&
         !shopApplyRes.data.user.roles.includes('ADMIN'),
-      'Become Shop Owner adds SHOP role and creates store strictly in PENDING status'
+      'Become Shop Owner adds SHOP role and creates store strictly in DRAFT status'
     );
 
     // Apply Become Delivery Partner -> adds TRAVELLER role with KYC PENDING (blocked on pool)
@@ -777,6 +787,7 @@ async function run() {
       cookie: shopApplyCookie,
       body: {
         applicationType: 'DELIVERY_PARTNER',
+        consentAccepted: true,
         status: 'VERIFIED', // must be ignored
         localityName: 'Town Delta Center',
         city: 'Town Delta',

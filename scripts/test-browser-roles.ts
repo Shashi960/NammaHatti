@@ -12,6 +12,7 @@ import { hashPassword } from '../lib/auth';
 import { UserModel } from '../models/User';
 import { ShopModel } from '../models/Shop';
 import { ProductModel } from '../models/Product';
+import { ProblemReportModel } from '../models/ProblemReport';
 import { createLocation } from '../types/location';
 
 const PORT = 3097;
@@ -364,10 +365,10 @@ async function run() {
       await page.waitForSelector(`h2:has-text("Alpha Kirana ${tag}")`, { timeout: 10000 });
       await page.locator('main').getByText('Verified Shop').waitFor({ state: 'visible', timeout: 10000 });
       const verifiedBadgeVisible = await page.locator('main').getByText('Verified Shop').first().isVisible();
-      const pendingBadgeVisible = await page.locator('main').getByText('PENDING', { exact: true }).first().isVisible();
+      const draftBadgeVisible = await page.locator('main').getByText('DRAFT — Submit on Dashboard').first().isVisible();
       assert(
-        ownedStores.length === 2 && verifiedBadgeVisible && pendingBadgeVisible,
-        'My Stores renders both owned stores with independent VERIFIED and PENDING badges'
+        ownedStores.length === 2 && verifiedBadgeVisible && draftBadgeVisible,
+        'My Stores renders both owned stores with independent Verified Shop and DRAFT badges'
       );
       await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'business-my-stores.png'), fullPage: false });
 
@@ -379,18 +380,32 @@ async function run() {
       await page.waitForSelector(`h1:has-text("Beta Hardware ${tag}")`, { timeout: 10000 });
       await page.waitForSelector('[data-testid="pending-verification-screen"]', { timeout: 10000 });
       assert(
-        await page.locator(`h1:has-text("Beta Hardware ${tag}")`).isVisible(),
-        'Store switcher updates Dashboard to display selected Store 2 data and pending verification notice'
+        await page.locator('text=Verification Submission Checklist').isVisible(),
+        'Store switcher updates Dashboard to display selected Store 2 DRAFT verification checklist'
       );
       await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'business-store-switcher.png'), fullPage: false });
+      await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'business-draft-checklist.png'), fullPage: false });
 
-      // Check locked sensitive fields notice on Verified Store 1 Edit Store page
-      await page.goto(`${BASE_URL}/business/stores/edit?storeId=${store1Id}`, { waitUntil: 'domcontentloaded' });
-      await page.waitForSelector('[data-testid="verified-lock-notice"]', { timeout: 10000 });
-      const lockedNameDisabled = await page.locator('input[placeholder*="Apex Hardware"]').isDisabled();
+      // Submit Store 2 from DRAFT -> PENDING_VERIFICATION via Draft Shop Agreement consent
+      await page.locator('[data-testid="pending-verification-screen"] input[type="checkbox"]').check();
+      await page.locator('button:has-text("Submit Store for Verification")').click();
+      await page.waitForSelector('text=Store Verification Status: PENDING VERIFICATION', { timeout: 10000 });
       assert(
-        lockedNameDisabled,
-        'Edit Store locks sensitive business identity fields and displays support guidance on verified stores'
+        await page.locator('text=Store Verification Status: PENDING VERIFICATION').isVisible(),
+        'Owner submits complete DRAFT store with consent into PENDING_VERIFICATION in browser UI'
+      );
+
+      // Check staged re-review notice on Verified Store 1 Edit Store page and stage a sensitive rename
+      await page.goto(`${BASE_URL}/business/stores/edit?storeId=${store1Id}`, { waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('[data-testid="staged-review-notice"]', { timeout: 10000 });
+      await page.fill('input[placeholder*="Apex Hardware"]', `Alpha Kirana Edited ${tag}`);
+      await page.click('button[type="submit"]');
+      await page.waitForSelector('text=Sensitive profile changes were queued for admin re-review', { timeout: 10000 });
+      const dbStore1AfterEdit = await ShopModel.findById(store1Id).lean();
+      assert(
+        dbStore1AfterEdit?.businessName === `Alpha Kirana ${tag}` &&
+          dbStore1AfterEdit?.pendingChanges?.status === 'PENDING_REVIEW',
+        'Verified store sensitive edit stages into pendingChanges in UI while live store name remains active'
       );
 
       // Add & Edit Product on Store 2
@@ -439,6 +454,54 @@ async function run() {
         `Business dashboard and store switcher fit cleanly on mobile (scroll overflow=${overflowPx}px)`
       );
       await mobileCtx.close();
+
+      // 6. Phase 4 Stage A: Admin Verification Workspace + Report This Shop Flow
+      const adminCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const adminPage = await adminCtx.newPage();
+      await loginInBrowser(adminPage, adminUser.email, 'BrowserPass123!');
+      await adminPage.waitForURL('**/admin/dashboard', { timeout: 15000 });
+      await adminPage.goto(`${BASE_URL}/admin/verification`, { waitUntil: 'domcontentloaded' });
+      await adminPage.waitForSelector(`text=Beta Hardware ${tag}`, { timeout: 10000 });
+      await adminPage.locator(`button:has-text("Beta Hardware ${tag}")`).first().click();
+      await adminPage.waitForSelector('button:has-text("Mark Call Verified")', { timeout: 10000 });
+      await adminPage.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'admin-verification-workspace.png'),
+        fullPage: false,
+      });
+
+      // Verify contact, request additional info with reason, then reject
+      await adminPage.click('button:has-text("Mark Call Verified")');
+      await adminPage.waitForSelector('text=Manual contact verification recorded (PHONE_CALL)', { timeout: 10000 });
+      await adminPage.fill('textarea[placeholder*="Required when rejecting"]', 'Missing storefront sign photo');
+      await adminPage.locator('button:text-is("Reject")').click();
+      await adminPage.waitForSelector('text=moved to REJECTED', { timeout: 10000 });
+
+      const dbStore2Rejected = await ShopModel.findById(store2Id).lean();
+      assert(
+        dbStore2Rejected?.contactVerified === true && dbStore2Rejected?.verificationStatus === 'REJECTED',
+        'Admin Verification Workspace supports manual contact verification and shop rejection with reason'
+      );
+
+      // Customer visits Store 1 public page and submits Report This Shop
+      const custCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const custPage = await custCtx.newPage();
+      await loginInBrowser(custPage, custUser.email, 'BrowserPass123!');
+      await custPage.waitForURL('**/customer/dashboard', { timeout: 15000 });
+      await custPage.goto(`${BASE_URL}/shops/${store1Id}`, { waitUntil: 'domcontentloaded' });
+      await custPage.waitForSelector('[data-testid="report-shop-button"]', { timeout: 10000 });
+      await custPage.click('[data-testid="report-shop-button"]');
+      await custPage.fill('textarea[placeholder*="Describe what looks incorrect"]', 'Incorrect opening timing on storefront.');
+      await custPage.click('button:has-text("Submit Report")');
+      await custPage.waitForSelector('text=Report submitted for admin review', { timeout: 10000 });
+      await custCtx.close();
+
+      await adminPage.goto(`${BASE_URL}/admin/disputes`, { waitUntil: 'domcontentloaded' });
+      await adminPage.waitForSelector(`text=Shop: Alpha Kirana ${tag}`, { timeout: 10000 });
+      assert(
+        await adminPage.locator(`text=Shop: Alpha Kirana ${tag}`).first().isVisible(),
+        'Customer Report This Shop submits to private Admin Disputes queue'
+      );
+      await adminCtx.close();
     }
 
     console.log('\n================================================================');
@@ -451,6 +514,17 @@ async function run() {
     const createdProducts = await ProductModel.find({ shopId: { $in: createdShopIds } }).select('_id').lean();
     await Promise.all([
       ProductModel.deleteMany({ _id: { $in: createdProducts.map((p) => p._id) } }),
+      ProblemReportModel.deleteMany({ shopId: { $in: createdShopIds } }),
+      mongoose.connection
+        .collection('consentrecords')
+        .deleteMany({
+          $or: [{ userId: { $in: createdUserIds } }, { targetId: { $in: createdShopIds } }],
+        })
+        .catch(() => {}),
+      mongoose.connection
+        .collection('adminactions')
+        .deleteMany({ targetId: { $in: createdShopIds } })
+        .catch(() => {}),
       UserModel.deleteMany({ _id: { $in: createdUserIds } }),
       ShopModel.deleteMany({ _id: { $in: createdShopIds } }),
     ]);

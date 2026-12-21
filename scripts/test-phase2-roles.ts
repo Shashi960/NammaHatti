@@ -205,6 +205,7 @@ async function run() {
         phone: '+91 9111111111',
         password: 'Password123!',
         role: 'ADMIN',
+        consentAccepted: true,
       },
     });
     const badReg2 = await httpReq('/api/auth/register', {
@@ -217,6 +218,7 @@ async function run() {
         role: 'CUSTOMER',
         roles: ['CUSTOMER', 'ADMIN'],
         activeRole: 'ADMIN',
+        consentAccepted: true,
       },
     });
     assert(badReg1.status === 403, 'Public ADMIN registration rejected (403)');
@@ -237,6 +239,7 @@ async function run() {
         phone: '+91 9111111113',
         password: 'Password123!',
         role: 'CUSTOMER',
+        consentAccepted: true,
       },
     });
     const custId = custReg.data?.user?.userId;

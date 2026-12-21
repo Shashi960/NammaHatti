@@ -73,12 +73,13 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ## 🧪 Automated Testing
 
-Execute the automated unit, Phase 1 HTTP security, Phase 2 multi-role, Phase 3 multi-store, and Playwright browser test suites:
+Execute the automated unit, Phase 1 HTTP security, Phase 2 multi-role, Phase 3 multi-store, Phase 4 Stage A shop verification, and Playwright browser test suites:
 ```bash
 npm run test
 npm run test:api
 npm run test:phase2
 npm run test:phase3
+npm run test:phase4
 npm run test:browser
 ```
 For transaction-sensitive HTTP suites, configure a local MongoDB replica set (`rs0`) with `REQUIRE_DB_TRANSACTIONS=true`.
@@ -103,6 +104,7 @@ For detailed step-by-step instructions, see [`docs/demo-guide.md`](file:///c:/Na
 ## 📚 Complete Documentation Index
 
 All core architectural decisions and subsystem guides are located in `/docs`:
+- [Admin Verification Workflow (Phase 4 Stage A)](file:///c:/NammaMart/docs/ADMIN_VERIFICATION_WORKFLOW.md)
 - [Architecture & System Design](file:///c:/NammaMart/docs/architecture.md)
 - [Deterministic Route Matching](file:///c:/NammaMart/docs/route-matching.md)
 - [KYC & Locality Privacy System](file:///c:/NammaMart/docs/kyc-and-locality.md)

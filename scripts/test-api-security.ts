@@ -139,6 +139,7 @@ async function run() {
         password: 'Password123!',
         phone: '+91 9999999999',
         role: 'ADMIN',
+        consentAccepted: true,
       },
     });
     assert(adminReg.status === 403, 'Public ADMIN registration strictly rejected (403)');
@@ -173,6 +174,7 @@ async function run() {
         password: 'Password123!',
         phone: '+91 9888888881',
         role: 'CUSTOMER',
+        consentAccepted: true,
       },
     });
     const custCookie = extractCookie(custReg.setCookie);
@@ -228,6 +230,7 @@ async function run() {
         password: 'Password123!',
         phone: '+91 9777777771',
         role: 'SHOP',
+        consentAccepted: true,
       },
     });
     const shopCookie = extractCookie(shopOwnerReg.setCookie);
@@ -525,6 +528,7 @@ async function run() {
           password: 'Password123!',
           phone: `+91 966666660${idx}`,
           role: 'TRAVELLER',
+          consentAccepted: true,
         },
       });
       createdUserIds.push(reg.data.user.userId);
@@ -866,7 +870,7 @@ async function run() {
       KYCVerificationModel.deleteMany({ partnerId: { $in: createdUserIds } }),
       PartnerLocalityModel.deleteMany({ partnerId: { $in: createdUserIds } }),
       NotificationModel.deleteMany({ userId: { $in: createdUserIds } }),
-      AdminActionModel.deleteMany({ adminId: { $in: createdUserIds } }),
+      mongoose.connection.collection('adminactions').deleteMany({ adminId: { $in: createdUserIds } }),
       ReviewModel.deleteMany({ authorId: { $in: createdUserIds } }),
       ProblemReportModel.deleteMany({ reporterId: { $in: createdUserIds } }),
     ]);

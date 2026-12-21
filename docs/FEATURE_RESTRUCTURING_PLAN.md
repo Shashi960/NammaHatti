@@ -54,11 +54,10 @@
   - Replaced operational `User.shopId` / `JWT.shopId` reliance with authoritative `Shop.ownerId` and `authorizeBusinessStoreAccess()` spoofing guards across body, query, and headers.
   - Added **My Stores**, **Add New Store**, **Store Switcher**, **Store Details**, **Edit Store** (with verified-store sensitive field locks & support guidance), **Products** (weight/dimensions, historical-order safe archive), **Inventory** (reserved stock aggregation), store-scoped **Orders** (locality-only DTOs), magic-byte-verified **Image Uploads** (`/api/uploads`), Customer **Role Applications** (`/api/auth/apply-role`), and idempotent Migration `002`.
 
-- **Phase 4: Admin Verification Workflow, Red Flags & Basic Monitoring**
-  - Implement full lifecycle statuses (`DRAFT`, `PENDING_VERIFICATION`, `UNDER_REVIEW`, `ADDITIONAL_INFORMATION_REQUIRED`, `VERIFIED`, `REJECTED`, `SUSPENDED`) for Shops and Travellers (without `DRAFT`).
-  - Hold edits to approved shops' name, category, address, or coordinates in a `pendingChanges` subdocument for admin re-review while keeping live verified details active.
-  - Add Admin review workspace displaying shop registration details, shopfront photos, map location, computed non-conclusive **red-flag indicators** (duplicate phone/email/name/coords, address-map mismatch distance, young account, repeated attempts, suspicious pricing, high cancellation/complaint rates), decision reason requirement, optimistic concurrency (`version` / `updatedAt` check), append-only `AdminAction` audit logs, applicant notifications, shop/commuter suspension handling, and the customer **"Report this shop"** flow.
-  - **Exit Gate:** Once Tiers 1–4 pass all tests and user approval is given, staging deployment and controlled real shop registration can begin.
+- **Phase 4: Admin Verification Workflow, Red Flags & Basic Monitoring — STAGE A COMPLETE (STAGE B PAUSED)**
+  - **Stage A (Completed):** Shop 7-state verification lifecycle (`DRAFT`, `PENDING_VERIFICATION`, `UNDER_REVIEW`, `ADDITIONAL_INFORMATION_REQUIRED`, `VERIFIED`, `REJECTED`, `SUSPENDED`), checklist + `ConsentRecord` submission (`/terms`, `/privacy`, `/shop-agreement` marked DRAFT), `pendingChanges` staged re-review for verified stores, manual contact verification (`PHONE_CALL` / `IN_PERSON_VISIT`), non-conclusive risk indicators, optimistic `reviewVersion` concurrency (`409`), append-only `AdminAction`, shop suspension active-order flagging, private evidence ACL + S3/R2 SigV4 storage adapter (`STORAGE_DRIVER=local|s3`), customer **Report This Shop**, and Migration `003`.
+  - **Stage B (Pending `"continue"`):** Delivery partner registration fields, 6-state partner verification lifecycle (`PENDING_VERIFICATION`..`SUSPENDED`), admin partner workspace, residential locality change workflow (`5 km` default / `7 km` max), partner suspension handling, and partner onboarding tests/screenshots.
+  - **Exit Gate:** Once Phase 4 Stage B passes all tests and user approval is given, staging deployment and controlled real shop/partner onboarding can begin.
 
 ### Tier 2 — Immediately Post-Launch
 

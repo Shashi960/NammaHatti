@@ -64,3 +64,26 @@ If Migration 002 needs to be reversed:
 db.shops.dropIndex({ ownerId: 1, createdAt: -1 })
 db.shops.dropIndex({ ownerId: 1, verificationStatus: 1 })
 ```
+
+---
+
+## Migration 003: Shop Verification Lifecycle Backfill (Phase 4 — Stage A)
+
+**Script:** [`scripts/migrations/003-verification-lifecycle.ts`](../scripts/migrations/003-verification-lifecycle.ts)  
+**Target Collection:** `shops` *(Stage B will add partner KYC / locality backfill cleanly)*
+
+### What It Does
+1. Converts legacy `verificationStatus: 'PENDING'` -> `'PENDING_VERIFICATION'` while leaving `'DRAFT'`, `'VERIFIED'`, `'REJECTED'`, `'SUSPENDED'`, `'UNDER_REVIEW'`, and `'ADDITIONAL_INFORMATION_REQUIRED'` untouched (never auto-approving any pending store).
+2. Initializes missing Phase 4 fields: `reviewVersion: 0`, `submissionAttempts: 0`, `contactVerified: false`, `pendingChanges: null`, `verificationHistory: []`.
+3. Defaults to **dry-run** (`--apply` is required to write; `--shops-col=<name>` lets you run against isolated test collections) and reports `MODIFIED=0` when re-executed cleanly.
+
+### Run Procedure
+```powershell
+npx tsx scripts/migrations/003-verification-lifecycle.ts
+npx tsx scripts/migrations/003-verification-lifecycle.ts --apply
+```
+
+### Rollback & Recovery Procedure
+1. Restore from the pre-Phase-4 JSON/BSON backup created before running `--apply`.
+2. Or revert `'PENDING_VERIFICATION'` back to `'PENDING'` on untouched applications (`{ verificationStatus: 'PENDING_VERIFICATION', reviewVersion: 0 }`).
+

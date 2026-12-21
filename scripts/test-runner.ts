@@ -10,6 +10,7 @@ import { DeterministicRouteMatchingService } from '../services/RouteMatchingServ
 import { MockKYCService, isOrderWithinPartnerLocality } from '../services/KYCService';
 import { createLocation } from '../types/location';
 import { OrderModel } from '../models/Order';
+import { ShopModel } from '../models/Shop';
 import { RoutePoolModel } from '../models/RoutePool';
 import { KYCVerificationModel } from '../models/KYCVerification';
 import { PartnerLocalityModel } from '../models/PartnerLocality';
@@ -204,12 +205,26 @@ async function runTestSuite() {
     city: 'City C',
   });
 
-  // Create an order A -> B ready for pickup
+  // Create verified test shop & order A -> B ready for pickup
+  const testShop = await ShopModel.create({
+    ownerId: 'owner_test',
+    businessName: 'Test Shop A',
+    contactName: 'Owner Test',
+    phone: '+91 9000000000',
+    email: 'shop_test@localmesh.test',
+    category: 'Grocery & Essentials',
+    address: 'Terminal A, Sector 1',
+    openingTime: '08:00',
+    closingTime: '21:00',
+    verificationStatus: 'VERIFIED',
+    location: tripOrigin,
+  });
+
   const orderAtoB = await OrderModel.create({
     orderNumber: `ORD-TEST-${Date.now()}`,
     customerId: 'cust_test',
     customerName: 'Test Customer',
-    shopId: 'shop_test',
+    shopId: testShop._id.toString(),
     shopName: 'Test Shop A',
     shopLocation: tripOrigin,
     items: [{ productId: 'p1', name: 'Item 1', price: 100, quantity: 1, unit: 'pc', weightKg: 1, subtotal: 100 }],
@@ -272,7 +287,10 @@ async function runTestSuite() {
   console.log('\n[7] Testing Route Pool Formation & Pickup Checklist:');
   const pool = await routeMatcher.createRoutePoolForTrip(tripAtoB, [orderAtoB._id.toString()]);
   assert(pool.status === 'OPEN' && pool.packageCount === 1, 'Route pool formed in OPEN status with package count');
-  assert(pool.pickupStops.length === 1 && pool.pickupStops[0].shopId === 'shop_test', 'Stops correctly grouped by shop');
+  assert(
+    pool.pickupStops.length === 1 && pool.pickupStops[0].shopId === testShop._id.toString(),
+    'Stops correctly grouped by shop'
+  );
 
   // Accept Route Pool
   const acceptedPool = await routeMatcher.acceptRoutePool(pool._id.toString(), testPartnerId, 'Test Partner');
@@ -322,6 +340,7 @@ async function runTestSuite() {
 
   // Cleanup all synthetic test documents
   await Promise.all([
+    ShopModel.findByIdAndDelete(testShop._id),
     OrderModel.findByIdAndDelete(orderAtoB._id),
     RoutePoolModel.findByIdAndDelete(pool._id),
     KYCVerificationModel.deleteOne({ partnerId: testPartnerId }),
