@@ -1,0 +1,143 @@
+'use client';
+
+import React, { useState } from 'react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import {
+  LayoutDashboard,
+  Store,
+  Users,
+  ShieldCheck,
+  ClipboardList,
+  Route,
+  AlertTriangle,
+  FileText,
+  Settings,
+  LogOut,
+  Menu,
+  X,
+  Shield,
+} from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
+
+const ADMIN_NAV = [
+  { label: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard },
+  { label: 'Shops', href: '/admin/shops', icon: Store },
+  { label: 'Commuters', href: '/admin/commuters', icon: Users },
+  { label: 'Verification', href: '/admin/verification', icon: ShieldCheck },
+  { label: 'Orders', href: '/admin/orders', icon: ClipboardList },
+  { label: 'Route Pools', href: '/admin/route-pools', icon: Route },
+  { label: 'Disputes', href: '/admin/disputes', icon: AlertTriangle },
+  { label: 'Audit Logs', href: '/admin/audit-logs', icon: FileText },
+  { label: 'Settings', href: '/admin/settings', icon: Settings },
+];
+
+export function AdminShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const { user, logout } = useAuth();
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'WayBasket';
+
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-100 text-slate-900" data-shell="admin">
+      <header className="sticky top-0 z-40 bg-slate-950 text-white border-b border-slate-800 shadow-sm">
+        <div className="mx-auto max-w-[1400px] px-4 py-3 flex items-center justify-between gap-3">
+          <Link href="/admin/dashboard" className="flex items-center gap-2.5">
+            <Shield className="h-5 w-5 text-emerald-400" />
+            <span className="text-lg font-black tracking-tight">{brandName}</span>
+            <span className="rounded-full bg-emerald-600/20 border border-emerald-500/40 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+              Admin
+            </span>
+          </Link>
+
+          {/* Admin session is isolated: NO marketplace RoleSwitcher */}
+          <div className="flex items-center gap-3">
+            <span className="hidden sm:inline text-xs text-slate-300">{user?.email}</span>
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className="hidden md:inline-flex items-center gap-1 rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-600/80 transition-colors"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Sign Out</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileOpen((p) => !p)}
+              aria-label="Toggle Admin Menu"
+              className="md:hidden p-1.5 rounded-lg hover:bg-white/10"
+            >
+              {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className="flex-1 mx-auto w-full max-w-[1400px] flex flex-col md:flex-row">
+        {/* Desktop Sidebar */}
+        <aside
+          aria-label="Admin navigation"
+          className="hidden md:block w-60 shrink-0 border-r border-slate-200 bg-white p-4 space-y-1"
+        >
+          <p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            Platform Operations
+          </p>
+          {ADMIN_NAV.map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'bg-slate-900 text-white font-bold'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </aside>
+
+        {/* Mobile Drawer */}
+        {mobileOpen && (
+          <nav
+            aria-label="Mobile admin navigation"
+            className="md:hidden bg-white border-b border-slate-200 p-3 grid grid-cols-2 gap-2 text-xs"
+          >
+            {ADMIN_NAV.map((item) => {
+              const Icon = item.icon;
+              const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileOpen(false)}
+                  className={`flex items-center gap-2 rounded-lg p-2.5 font-semibold ${
+                    active ? 'bg-slate-900 text-white' : 'bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => void logout()}
+              className="col-span-2 rounded-lg bg-rose-50 text-rose-700 font-bold py-2"
+            >
+              Sign Out
+            </button>
+          </nav>
+        )}
+
+        <main className="flex-1 min-w-0 pb-10">{children}</main>
+      </div>
+    </div>
+  );
+}

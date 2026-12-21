@@ -424,7 +424,7 @@ export default function AdminDashboardPage() {
 
                 <div className="flex flex-wrap items-center gap-2">
                   <Link
-                    href={`/shop/settings?shopId=${encodeURIComponent(s._id)}`}
+                    href={`/admin/shops?edit=${encodeURIComponent(s._id)}`}
                     className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
                   >
                     Edit Details
