@@ -4,7 +4,7 @@ import { TravellerTripModel } from '@/models/TravellerTrip';
 import { travellerTripSchema } from '@/schemas/index';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { createLocation } from '@/types/location';
-import { kycService } from '@/services/KYCService';
+import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
 import { toTravellerTripDTO } from '@/lib/dto';
 
 export async function GET(req: NextRequest) {
@@ -14,6 +14,11 @@ export async function GET(req: NextRequest) {
     const session = auth.session;
 
     await connectDB();
+    const partnerAuth = await authorizeOperationalDeliveryPartner(session, { allowAdminBypass: true });
+    if (!partnerAuth.authorized && partnerAuth.errorResponse) {
+      return partnerAuth.errorResponse;
+    }
+
     const query: any = {};
     if (session.role === 'TRAVELLER') {
       query.travellerId = session.userId;
@@ -40,7 +45,10 @@ export async function POST(req: NextRequest) {
 
     await connectDB();
 
-    const kyc = await kycService.getVerificationStatus(session.userId);
+    const partnerAuth = await authorizeOperationalDeliveryPartner(session, { allowAdminBypass: true });
+    if (!partnerAuth.authorized && partnerAuth.errorResponse) {
+      return partnerAuth.errorResponse;
+    }
 
     const body = await req.json();
     const parsed = travellerTripSchema.safeParse(body);
@@ -95,10 +103,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       trip: toTravellerTripDTO(trip.toObject(), { includePhone: session.role === 'TRAVELLER' }),
-      isKycVerified: kyc.isVerified,
-      warning: !kyc.isVerified
-        ? 'KYC verification is required before accepting customer orders.'
-        : undefined,
+      isKycVerified: true,
     });
   } catch (err: any) {
     console.error('Create trip error:', err);

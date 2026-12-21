@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/mongodb';
 import { OrderModel } from '@/models/Order';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
+import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
 import {
   toAdminOrderDTO,
   toCustomerOrderDTO,
@@ -46,6 +47,10 @@ export async function GET(req: NextRequest) {
         query.shopId = { $in: ownedShopIds };
       }
     } else if (session.activeRole === 'TRAVELLER') {
+      const partnerAuth = await authorizeOperationalDeliveryPartner(session);
+      if (!partnerAuth.authorized && partnerAuth.errorResponse) {
+        return partnerAuth.errorResponse;
+      }
       query.travellerId = session.userId;
     }
 

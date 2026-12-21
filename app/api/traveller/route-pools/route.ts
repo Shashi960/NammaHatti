@@ -4,8 +4,8 @@ import { RoutePoolModel } from '@/models/RoutePool';
 import { TravellerTripModel } from '@/models/TravellerTrip';
 import { OrderModel } from '@/models/Order';
 import { requireAuthenticatedRequest } from '@/lib/auth';
+import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
 import { routeMatchingService } from '@/services/RouteMatchingService';
-import { kycService } from '@/services/KYCService';
 import { toAdminOrderDTO, toRoutePoolDTO, toTravellerOrderDTO } from '@/lib/dto';
 
 export async function GET(req: NextRequest) {
@@ -15,17 +15,17 @@ export async function GET(req: NextRequest) {
     const session = auth.session;
 
     await connectDB();
+    const partnerAuth = await authorizeOperationalDeliveryPartner(session, { allowAdminBypass: true });
+    if (!partnerAuth.authorized && partnerAuth.errorResponse) {
+      return partnerAuth.errorResponse;
+    }
+
     const url = new URL(req.url);
     const status = url.searchParams.get('status');
 
     const query: any = {};
     if (session.role === 'TRAVELLER') {
-      const kyc = await kycService.getVerificationStatus(session.userId);
-      if (kyc.isVerified) {
-        query.$or = [{ travellerId: session.userId }, { status: 'OPEN', travellerId: session.userId }];
-      } else {
-        query.travellerId = session.userId;
-      }
+      query.$or = [{ travellerId: session.userId }, { status: 'OPEN', travellerId: session.userId }];
     }
 
     if (status && status !== 'all') {
@@ -61,12 +61,9 @@ export async function POST(req: NextRequest) {
 
     await connectDB();
 
-    const kyc = await kycService.getVerificationStatus(session.userId);
-    if (!kyc.isVerified && session.role !== 'ADMIN') {
-      return NextResponse.json(
-        { error: 'KYC verification is required before accepting customer orders or forming route pools.' },
-        { status: 403 }
-      );
+    const partnerAuth = await authorizeOperationalDeliveryPartner(session, { allowAdminBypass: true });
+    if (!partnerAuth.authorized && partnerAuth.errorResponse) {
+      return partnerAuth.errorResponse;
     }
 
     const body = await req.json();

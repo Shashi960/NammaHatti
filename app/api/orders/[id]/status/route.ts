@@ -6,6 +6,7 @@ import { ProductModel } from '@/models/Product';
 import { InventoryReservationModel } from '@/models/InventoryReservation';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
+import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
 import { validateOrderTransition } from '@/lib/orderStateMachine';
 import { notificationService } from '@/services/NotificationService';
 import { OrderStatus } from '@/types/order';
@@ -37,6 +38,11 @@ export async function PUT(
     if (session.activeRole === 'SHOP') {
       const spoofCheck = await authorizeBusinessStoreAccess(req, session, { body });
       if (spoofCheck.errorResponse) return spoofCheck.errorResponse;
+    } else if (session.activeRole === 'TRAVELLER') {
+      const partnerAuth = await authorizeOperationalDeliveryPartner(session);
+      if (!partnerAuth.authorized && partnerAuth.errorResponse) {
+        return partnerAuth.errorResponse;
+      }
     }
 
     const { result } = await runWithTransaction(async (dbSession) => {

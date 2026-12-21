@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { requireAuthenticatedRequest } from '@/lib/auth';
+import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
 import { routeMatchingService } from '@/services/RouteMatchingService';
 import { notificationService } from '@/services/NotificationService';
 import { OrderModel } from '@/models/Order';
@@ -17,6 +18,11 @@ export async function POST(
 
     const { id } = await context.params;
     await connectDB();
+
+    const partnerAuth = await authorizeOperationalDeliveryPartner(session, { allowAdminBypass: true });
+    if (!partnerAuth.authorized && partnerAuth.errorResponse) {
+      return partnerAuth.errorResponse;
+    }
 
     const pool = await routeMatchingService.acceptRoutePool(id, session.userId, session.name);
 

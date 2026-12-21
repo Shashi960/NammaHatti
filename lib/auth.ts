@@ -4,7 +4,10 @@ import { UserRole, UserSession } from '@/types/auth';
 import { verifySessionToken, getSessionCookieName, getCurrentSession } from './session';
 import { connectDB } from './mongodb';
 import { UserModel } from '@/models/User';
+import { PartnerProfileModel } from '@/models/PartnerProfile';
+import { PartnerLocalityModel } from '@/models/PartnerLocality';
 import { KYCVerificationModel } from '@/models/KYCVerification';
+import { getAdminPartnerApprovalReadiness } from './partnerVerification';
 import { verifyCsrfOrigin } from './security';
 
 const VALID_ROLES: readonly UserRole[] = ['CUSTOMER', 'SHOP', 'TRAVELLER', 'ADMIN'];
@@ -107,10 +110,23 @@ export async function getAuthenticatedSession(req?: NextRequest): Promise<UserSe
 
   let isKycVerified = false;
   if (activeRole === 'TRAVELLER' || roles.includes('TRAVELLER')) {
-    const kyc: any = await KYCVerificationModel.findOne({ partnerId: dbUser._id.toString() })
-      .select('status')
-      .lean();
-    isKycVerified = kyc?.status === 'VERIFIED';
+    const [profile, locality, kyc]: [any, any, any] = await Promise.all([
+      PartnerProfileModel.findOne({ partnerId: dbUser._id.toString() }).lean(),
+      PartnerLocalityModel.findOne({ partnerId: dbUser._id.toString() }).lean(),
+      KYCVerificationModel.findOne({ partnerId: dbUser._id.toString() }).select('status providerName').lean(),
+    ]);
+    if (profile) {
+      const readiness = getAdminPartnerApprovalReadiness(profile, locality);
+      isKycVerified =
+        profile.verificationStatus === 'VERIFIED' &&
+        readiness.ready &&
+        !(
+          kyc?.providerName === 'MockKYCProvider' &&
+          profile.isDevelopmentMockVerification === true &&
+          process.env.NODE_ENV === 'production' &&
+          process.env.ALLOW_MOCK_INTEGRATIONS !== 'true'
+        );
+    }
   }
 
   return {

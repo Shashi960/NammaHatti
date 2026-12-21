@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { TravellerTripModel } from '@/models/TravellerTrip';
 import { requireAuthenticatedRequest } from '@/lib/auth';
+import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
 import { routeMatchingService } from '@/services/RouteMatchingService';
 import { toAdminOrderDTO, toTravellerOrderDTO, toTravellerTripDTO } from '@/lib/dto';
 
@@ -16,6 +17,11 @@ export async function GET(
 
     const { id } = await context.params;
     await connectDB();
+
+    const partnerAuth = await authorizeOperationalDeliveryPartner(session, { allowAdminBypass: true });
+    if (!partnerAuth.authorized && partnerAuth.errorResponse) {
+      return partnerAuth.errorResponse;
+    }
 
     const trip: any = await TravellerTripModel.findById(id).lean();
     if (!trip) {

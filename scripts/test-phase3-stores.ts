@@ -946,6 +946,14 @@ async function run() {
       await ShopModel.deleteMany({ _id: { $in: createdShopIds } });
     }
     if (createdUserIds.length > 0) {
+      await mongoose.connection
+        .collection('partnerprofiles')
+        .deleteMany({ partnerId: { $in: createdUserIds } })
+        .catch(() => {});
+      await mongoose.connection
+        .collection('partnerlocalities')
+        .deleteMany({ partnerId: { $in: createdUserIds } })
+        .catch(() => {});
       await KYCVerificationModel.deleteMany({ partnerId: { $in: createdUserIds } });
       await UserModel.deleteMany({ _id: { $in: createdUserIds } });
     }

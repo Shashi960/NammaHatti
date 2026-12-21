@@ -15,6 +15,7 @@ import { CheckoutSessionModel } from '../models/CheckoutSession';
 import { InventoryReservationModel } from '../models/InventoryReservation';
 import { TravellerTripModel } from '../models/TravellerTrip';
 import { RoutePoolModel } from '../models/RoutePool';
+import { PartnerProfileModel } from '../models/PartnerProfile';
 import { KYCVerificationModel } from '../models/KYCVerification';
 import { PartnerLocalityModel } from '../models/PartnerLocality';
 import { NotificationModel } from '../models/Notification';
@@ -546,41 +547,40 @@ async function run() {
       'Customer blocked from traveller trips and route-pools endpoints (403)'
     );
 
-    // T1 submits KYC + initial locality (pending)
-    await httpReq('/api/traveller/kyc', {
-      method: 'POST',
-      cookie: t1.cookie,
-      body: {
-        documentType: 'DRIVING_LICENSE',
-        locality: {
-          localityName: 'Town B Verified',
-          city: 'Town B',
-          postalCode: '560034',
-          latitude: locDestB.latitude,
-          longitude: locDestB.longitude,
-          radiusKm: 5,
+    // T1 & T2 submit Stage B delivery partner applications & residential locality (pending manual checks)
+    for (const [idx, trav] of [t1, t2].entries()) {
+      await httpReq('/api/partner/application', {
+        method: 'PUT',
+        cookie: trav.cookie,
+        body: {
+          fullName: `Traveller ${idx + 1}`,
+          phone: `+91 966666660${idx + 1}`,
+          residentialAddress: '20 Test Lane, Town B',
+          vehicleType: 'BICYCLE',
+          maxPackageCapacity: 5,
+          maxWeightKg: 15,
+          preferredTravelAreas: ['Town B'],
+          profilePhotoUrl: '/api/uploads/sample-partner.png',
+          age18PlusDeclared: true,
+          locality: {
+            localityName: 'Town B Verified',
+            city: 'Town B',
+            postalCode: '560034',
+            latitude: locDestB.latitude,
+            longitude: locDestB.longitude,
+            radiusKm: 5,
+          },
         },
-      },
-    });
-    await httpReq('/api/traveller/kyc', {
-      method: 'POST',
-      cookie: t2.cookie,
-      body: {
-        documentType: 'DRIVING_LICENSE',
-        locality: {
-          localityName: 'Town B Verified',
-          city: 'Town B',
-          postalCode: '560034',
-          latitude: locDestB.latitude,
-          longitude: locDestB.longitude,
-          radiusKm: 5,
-        },
-      },
-    });
+      });
+      await httpReq('/api/partner/application/submit', {
+        method: 'POST',
+        cookie: trav.cookie,
+        body: { consentAccepted: true },
+      });
+    }
 
-    // Unverified traveller cannot form route pool
+    // Unverified traveller cannot form route pool OR declare operational trips
     const readyOrderId = createdOrderIds[1]; // the second active order from concurrent batch
-    // Advance order through shop to READY_FOR_PICKUP
     await httpReq(`/api/orders/${readyOrderId}/status`, {
       method: 'PUT',
       cookie: refreshedShopCookie,
@@ -597,7 +597,39 @@ async function run() {
       body: { status: 'READY_FOR_PICKUP' },
     });
 
-    // T1 & T2 create trips
+    const unverifiedPoolAttempt = await httpReq('/api/traveller/route-pools', {
+      method: 'POST',
+      cookie: t1.cookie,
+      body: { tripId: '000000000000000000000001', orderIds: [readyOrderId] },
+    });
+    assert(
+      unverifiedPoolAttempt.status === 403,
+      'Unverified traveller blocked from forming route pool (403)'
+    );
+
+    // Admin completes manual verification checks and approves both travellers
+    for (const tid of [t1.id, t2.id]) {
+      await httpReq(`/api/admin/partners/${tid}/verify-checks`, {
+        method: 'POST',
+        cookie: adminCookie,
+        body: {
+          identityChecked: true,
+          identityCheckMethod: 'IN_PERSON',
+          contactVerified: true,
+          contactVerificationMethod: 'PHONE_CALL',
+          age18PlusConfirmed: true,
+          vehicleDocsChecked: true,
+          approveLocality: true,
+        },
+      });
+      await httpReq('/api/admin/verify-traveller', {
+        method: 'POST',
+        cookie: adminCookie,
+        body: { partnerId: tid, status: 'VERIFIED', reason: 'Manual pilot checks approved' },
+      });
+    }
+
+    // Now verified T1 & T2 create operational trips
     const trip1Res = await httpReq('/api/traveller/trips', {
       method: 'POST',
       cookie: t1.cookie,
@@ -628,28 +660,6 @@ async function run() {
     const trip2Id = trip2Res.data?.trip?._id;
     if (trip1Id) createdTripIds.push(trip1Id);
     if (trip2Id) createdTripIds.push(trip2Id);
-
-    const unverifiedPoolAttempt = await httpReq('/api/traveller/route-pools', {
-      method: 'POST',
-      cookie: t1.cookie,
-      body: { tripId: trip1Id, orderIds: [readyOrderId] },
-    });
-    assert(
-      unverifiedPoolAttempt.status === 403,
-      'Unverified traveller blocked from forming route pool (403)'
-    );
-
-    // Admin verifies both travellers
-    await httpReq('/api/admin/verify-traveller', {
-      method: 'POST',
-      cookie: adminCookie,
-      body: { partnerId: t1.id, status: 'VERIFIED' },
-    });
-    await httpReq('/api/admin/verify-traveller', {
-      method: 'POST',
-      cookie: adminCookie,
-      body: { partnerId: t2.id, status: 'VERIFIED' },
-    });
 
     // Traveller attempts to self-overwrite verified locality -> must stay PENDING_VERIFICATION and NOT alter active approved locality!
     const selfLocReq = await httpReq('/api/traveller/locality', {
@@ -867,6 +877,7 @@ async function run() {
       InventoryReservationModel.deleteMany({ customerId: { $in: createdUserIds } }),
       TravellerTripModel.deleteMany({ _id: { $in: createdTripIds } }),
       RoutePoolModel.deleteMany({ _id: { $in: createdPoolIds } }),
+      PartnerProfileModel.deleteMany({ partnerId: { $in: createdUserIds } }),
       KYCVerificationModel.deleteMany({ partnerId: { $in: createdUserIds } }),
       PartnerLocalityModel.deleteMany({ partnerId: { $in: createdUserIds } }),
       NotificationModel.deleteMany({ userId: { $in: createdUserIds } }),

@@ -3,8 +3,8 @@ import { runWithTransaction } from '@/lib/mongodb';
 import { RoutePoolModel } from '@/models/RoutePool';
 import { OrderModel } from '@/models/Order';
 import { requireAuthenticatedRequest } from '@/lib/auth';
+import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
 import { notificationService } from '@/services/NotificationService';
-import { kycService } from '@/services/KYCService';
 import { toRoutePoolDTO } from '@/lib/dto';
 
 export async function POST(
@@ -23,14 +23,9 @@ export async function POST(
       return NextResponse.json({ error: 'shopId is required' }, { status: 400 });
     }
 
-    if (session.role === 'TRAVELLER') {
-      const kyc = await kycService.getVerificationStatus(session.userId);
-      if (!kyc.isVerified) {
-        return NextResponse.json(
-          { error: 'KYC verification is required to perform pickups' },
-          { status: 403 }
-        );
-      }
+    const partnerAuth = await authorizeOperationalDeliveryPartner(session, { allowAdminBypass: true });
+    if (!partnerAuth.authorized && partnerAuth.errorResponse) {
+      return partnerAuth.errorResponse;
     }
 
     const { result } = await runWithTransaction(async (dbSession) => {

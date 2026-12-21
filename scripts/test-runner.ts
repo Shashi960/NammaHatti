@@ -13,6 +13,7 @@ import { OrderModel } from '../models/Order';
 import { ShopModel } from '../models/Shop';
 import { RoutePoolModel } from '../models/RoutePool';
 import { KYCVerificationModel } from '../models/KYCVerification';
+import { PartnerProfileModel } from '../models/PartnerProfile';
 import { PartnerLocalityModel } from '../models/PartnerLocality';
 
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/localmesh';
@@ -251,6 +252,28 @@ async function runTestSuite() {
     verifiedBy: 'admin',
   });
 
+  // Approve manual Stage B PartnerProfile for testPartnerId so RouteMatchingService validates end-to-end
+  await PartnerProfileModel.create({
+    partnerId: testPartnerId,
+    verificationStatus: 'VERIFIED',
+    fullName: 'Verified Partner',
+    email: 'partner@test.local',
+    phone: '+91 9000012345',
+    profilePhotoUrl: '/api/uploads/sample.png',
+    residentialAddress: '12 Test Lane',
+    vehicleType: 'BICYCLE',
+    requiresLicence: false,
+    age18PlusDeclared: true,
+    age18PlusConfirmed: true,
+    identityChecked: true,
+    identityCheckMethod: 'IN_PERSON',
+    contactVerified: true,
+    contactVerificationMethod: 'PHONE_CALL',
+    vehicleDocsChecked: true,
+    consentAcceptedAt: new Date(),
+    submissionAttempts: 1,
+  });
+
   // Trip A -> B
   const tripAtoB: any = {
     travellerId: testPartnerId,
@@ -343,6 +366,7 @@ async function runTestSuite() {
     ShopModel.findByIdAndDelete(testShop._id),
     OrderModel.findByIdAndDelete(orderAtoB._id),
     RoutePoolModel.findByIdAndDelete(pool._id),
+    PartnerProfileModel.deleteOne({ partnerId: testPartnerId }),
     KYCVerificationModel.deleteOne({ partnerId: testPartnerId }),
     PartnerLocalityModel.deleteOne({ partnerId: testPartnerId }),
   ]);

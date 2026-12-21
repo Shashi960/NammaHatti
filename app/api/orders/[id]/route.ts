@@ -4,6 +4,7 @@ import { OrderModel } from '@/models/Order';
 import { ShopModel } from '@/models/Shop';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
+import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
 import {
   toAdminOrderDTO,
   toCustomerOrderDTO,
@@ -33,6 +34,11 @@ export async function GET(
         pathStoreId: order.shopId,
       });
       if (storeCheck.errorResponse) return storeCheck.errorResponse;
+    } else if (session.activeRole === 'TRAVELLER') {
+      const partnerAuth = await authorizeOperationalDeliveryPartner(session);
+      if (!partnerAuth.authorized && partnerAuth.errorResponse) {
+        return partnerAuth.errorResponse;
+      }
     }
 
     const orderShop: any =

@@ -5,7 +5,7 @@ import { RoutePoolModel } from '@/models/RoutePool';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { verifyOtpSchema } from '@/schemas/index';
 import { notificationService } from '@/services/NotificationService';
-import { kycService } from '@/services/KYCService';
+import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
 import { verifyOtpHash } from '@/lib/crypto';
 import { checkRateLimit, getClientIp } from '@/lib/security';
 import { toAdminOrderDTO, toTravellerOrderDTO } from '@/lib/dto';
@@ -44,12 +44,16 @@ export async function POST(
     const { result } = await runWithTransaction(async (dbSession) => {
       const opt = dbSession ? { session: dbSession } : {};
 
-      if (session.role === 'TRAVELLER') {
-        const kycStatus = await kycService.getVerificationStatus(session.userId);
-        if (!kycStatus.isVerified) {
+      if (session.activeRole === 'TRAVELLER') {
+        const partnerAuth = await authorizeOperationalDeliveryPartner(session);
+        if (!partnerAuth.authorized) {
           return {
             errorStatus: 403,
-            errorBody: { error: 'KYC verification is required before completing customer deliveries.' },
+            errorBody: {
+              error:
+                partnerAuth.error ||
+                'Delivery partner verification is required before completing customer deliveries.',
+            },
           };
         }
       }

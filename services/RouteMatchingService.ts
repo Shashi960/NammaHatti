@@ -2,7 +2,9 @@ import mongoose from 'mongoose';
 import { OrderModel } from '@/models/Order';
 import { RoutePoolModel } from '@/models/RoutePool';
 import { PartnerLocalityModel } from '@/models/PartnerLocality';
+import { PartnerProfileModel } from '@/models/PartnerProfile';
 import { KYCVerificationModel } from '@/models/KYCVerification';
+import { getAdminPartnerApprovalReadiness } from '@/lib/partnerVerification';
 import { BusinessRulesModel } from '@/models/BusinessRules';
 import { TravellerTripModel } from '@/models/TravellerTrip';
 import { ShopModel } from '@/models/Shop';
@@ -38,9 +40,24 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
     trip: TravellerTrip,
     travellerId: string
   ): Promise<{ compatibleOrders: Order[]; explanations: RouteMatchExplanation[] }> {
-    // 1. Verify Partner KYC Status
-    const kyc: any = await KYCVerificationModel.findOne({ partnerId: travellerId }).lean();
-    if (!kyc || kyc.status !== 'VERIFIED') {
+    // 1 & 2. Verify Stage B Delivery Partner Eligibility & Approved Locality
+    const [profile, kyc, locality]: [any, any, any] = await Promise.all([
+      PartnerProfileModel.findOne({ partnerId: travellerId }).lean(),
+      KYCVerificationModel.findOne({ partnerId: travellerId }).lean(),
+      PartnerLocalityModel.findOne({ partnerId: travellerId }).lean(),
+    ]);
+    const readiness = getAdminPartnerApprovalReadiness(profile, locality);
+    const blockedByMockProd =
+      profile?.isDevelopmentMockVerification === true &&
+      kyc?.providerName === 'MockKYCProvider' &&
+      process.env.NODE_ENV === 'production' &&
+      process.env.ALLOW_MOCK_INTEGRATIONS !== 'true';
+    if (
+      !profile ||
+      profile.verificationStatus !== 'VERIFIED' ||
+      !readiness.ready ||
+      blockedByMockProd
+    ) {
       return {
         compatibleOrders: [],
         explanations: [
@@ -48,23 +65,10 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
             orderId: '',
             orderNumber: '',
             matched: false,
-            reasons: ['KYC verification is required before accepting customer orders.'],
-          },
-        ],
-      };
-    }
-
-    // 2. Fetch Partner Verified Locality
-    const locality: any = await PartnerLocalityModel.findOne({ partnerId: travellerId }).lean();
-    if (!locality || locality.verificationStatus === 'PENDING_VERIFICATION' || locality.verificationStatus === 'REJECTED') {
-      return {
-        compatibleOrders: [],
-        explanations: [
-          {
-            orderId: '',
-            orderNumber: '',
-            matched: false,
-            reasons: ['Admin-approved residential locality is required before matching routes.'],
+            reasons: [
+              readiness.missingChecks[0] ||
+                'Manual delivery partner verification and admin-approved locality are required before matching routes.',
+            ],
           },
         ],
       };
@@ -287,14 +291,26 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
    * and cancels competing OPEN pools containing those claimed orders.
    */
   async acceptRoutePool(poolId: string, travellerId: string, travellerName: string): Promise<RoutePool> {
-    // 1. Verify traveller KYC & approved locality before starting transaction
-    const [kyc, locality]: [any, any] = await Promise.all([
+    // 1. Verify Stage B manual delivery partner approval & approved locality before starting transaction
+    const [profile, kyc, locality]: [any, any, any] = await Promise.all([
+      PartnerProfileModel.findOne({ partnerId: travellerId }).lean(),
       KYCVerificationModel.findOne({ partnerId: travellerId }).lean(),
       PartnerLocalityModel.findOne({ partnerId: travellerId }).lean(),
     ]);
 
-    if (!kyc || kyc.status !== 'VERIFIED') {
-      throw new Error('KYC verification is required before accepting route pool');
+    const readiness = getAdminPartnerApprovalReadiness(profile, locality);
+    if (!profile || profile.verificationStatus !== 'VERIFIED' || !readiness.ready) {
+      throw new Error(
+        `KYC / Partner verification incomplete: ${readiness.missingChecks[0] || 'Manual verification and admin approval required'}`
+      );
+    }
+    if (
+      profile.isDevelopmentMockVerification === true &&
+      kyc?.providerName === 'MockKYCProvider' &&
+      process.env.NODE_ENV === 'production' &&
+      process.env.ALLOW_MOCK_INTEGRATIONS !== 'true'
+    ) {
+      throw new Error('Mock KYC verification cannot authorize production delivery operations');
     }
     if (
       !locality ||
