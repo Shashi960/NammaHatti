@@ -171,8 +171,12 @@ export default function ShopDetailPage() {
             <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 pt-1">
               <div className="flex items-center space-x-1 text-amber-600 font-semibold">
                 <Star className="h-4 w-4 fill-current" />
-                <span>{shop.rating.toFixed(1)}</span>
-                <span className="text-slate-400 font-normal">({shop.reviewCount} customer reviews)</span>
+                <span>
+                  {typeof shop.rating === 'number' && shop.reviewCount > 0
+                    ? shop.rating.toFixed(1)
+                    : 'No rating yet'}
+                </span>
+                <span className="text-slate-400 font-normal">({shop.reviewCount || 0} customer reviews)</span>
               </div>
               <span>·</span>
               <div className="flex items-center space-x-1">

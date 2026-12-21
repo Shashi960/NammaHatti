@@ -19,7 +19,7 @@ export interface Shop {
   verificationStatus: ShopVerificationStatus;
   minOrderAmount: number; // 0 if no minimum
   location: Location;
-  rating: number;
+  rating: number | null;
   reviewCount: number;
   distanceKm?: number;
   productCount?: number;

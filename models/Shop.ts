@@ -19,7 +19,7 @@ export interface IShop extends Document {
   verificationStatus: ShopVerificationStatus;
   minOrderAmount: number;
   location: Location;
-  rating: number;
+  rating: number | null;
   reviewCount: number;
   createdAt: Date;
   updatedAt: Date;
@@ -47,7 +47,7 @@ const ShopSchema = new Schema<IShop>(
     },
     minOrderAmount: { type: Number, default: 0 },
     location: { type: LocationSubSchema, required: true },
-    rating: { type: Number, default: 4.5 },
+    rating: { type: Number, default: null },
     reviewCount: { type: Number, default: 0 },
   },
   { timestamps: true }

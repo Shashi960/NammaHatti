@@ -20,17 +20,16 @@ export async function GET(req: NextRequest) {
     const latStr = url.searchParams.get('lat');
     const lngStr = url.searchParams.get('lng');
     const radiusKm = parseFloat(url.searchParams.get('radius') || '25');
-    const includeAll = url.searchParams.get('all') === 'true';
     const mineOnly = url.searchParams.get('mine') === 'true';
 
-    const session = includeAll || mineOnly ? await getAuthenticatedSession(req) : null;
-
-    if (includeAll && session?.role !== 'ADMIN') {
+    if (url.searchParams.has('all')) {
       return NextResponse.json(
-        { error: 'Forbidden: Only administrators can list unverified shops' },
+        { error: 'Removed: ?all=true is no longer supported. Use /api/admin/shops.' },
         { status: 403 }
       );
     }
+
+    const session = mineOnly ? await getAuthenticatedSession(req) : await getAuthenticatedSession(req);
 
     if (mineOnly && !session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -39,7 +38,7 @@ export async function GET(req: NextRequest) {
     const query: any = {};
     if (mineOnly && session) {
       query.ownerId = session.userId;
-    } else if (!includeAll) {
+    } else {
       query.verificationStatus = 'VERIFIED';
     }
 
@@ -150,7 +149,7 @@ export async function POST(req: NextRequest) {
       minOrderAmount: parsed.data.minOrderAmount,
       location: locationObj,
       verificationStatus: 'PENDING',
-      rating: 4.8,
+      rating: null,
       reviewCount: 0,
     });
 

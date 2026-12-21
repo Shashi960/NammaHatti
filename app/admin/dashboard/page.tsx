@@ -34,7 +34,7 @@ export default function AdminDashboardPage() {
     try {
       const [statRes, shopRes, travRes, usersRes, repRes, rulesRes, logRes] = await Promise.all([
         fetch('/api/admin/stats'),
-        fetch('/api/shops?all=true'),
+        fetch('/api/admin/shops'),
         fetch('/api/admin/travellers'),
         fetch('/api/admin/users'),
         fetch('/api/admin/reports'),

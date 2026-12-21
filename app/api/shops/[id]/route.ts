@@ -5,7 +5,7 @@ import { ProductModel } from '@/models/Product';
 import { AdminActionModel } from '@/models/AdminAction';
 import { getAuthenticatedSession, requireAuthenticatedRequest } from '@/lib/auth';
 import { shopUpdateSchema } from '@/schemas/index';
-import { toOwnerOrAdminShopDTO, toPublicShopDTO } from '@/lib/dto';
+import { toOwnerOrAdminShopDTO, toProductDTO, toPublicShopDTO } from '@/lib/dto';
 import { createLocation } from '@/types/location';
 
 export async function GET(
@@ -34,7 +34,7 @@ export async function GET(
     return NextResponse.json({
       success: true,
       shop: isAdminOrOwner ? toOwnerOrAdminShopDTO(shop) : toPublicShopDTO(shop),
-      products: products.map((p: any) => ({ ...p, _id: p._id.toString() })),
+      products: products.map((p: any) => toProductDTO(p)),
     });
   } catch (err: any) {
     console.error('Get shop detail error:', err);

@@ -3,9 +3,9 @@ import { connectDB } from '@/lib/mongodb';
 import { ProductModel } from '@/models/Product';
 import { ShopModel } from '@/models/Shop';
 import { productSchema } from '@/schemas/index';
-import { requireAuthenticatedRequest } from '@/lib/auth';
+import { getAuthenticatedSession, requireAuthenticatedRequest } from '@/lib/auth';
 import { haversineDistanceKm } from '@/services/MapService';
-import { toPublicShopDTO } from '@/lib/dto';
+import { toProductDTO, toPublicShopDTO } from '@/lib/dto';
 
 export async function GET(req: NextRequest) {
   try {
@@ -26,6 +26,26 @@ export async function GET(req: NextRequest) {
     const query: any = {};
 
     if (shopId) {
+      const requestedShop: any = await ShopModel.findById(shopId)
+        .select('verificationStatus ownerId')
+        .lean();
+      const session =
+        requestedShop && requestedShop.verificationStatus !== 'VERIFIED'
+          ? await getAuthenticatedSession(req)
+          : null;
+      const isAdminOrOwner =
+        session?.role === 'ADMIN' ||
+        (session && requestedShop && requestedShop.ownerId === session.userId);
+
+      if (!requestedShop || (requestedShop.verificationStatus !== 'VERIFIED' && !isAdminOrOwner)) {
+        return NextResponse.json({
+          success: true,
+          total: 0,
+          page,
+          limit,
+          products: [],
+        });
+      }
       query.shopId = shopId;
     } else {
       // Public product browsing should only expose products belonging to VERIFIED shops
@@ -88,19 +108,17 @@ export async function GET(req: NextRequest) {
 
       const publicShop = shop ? toPublicShopDTO({ ...shop, distanceKm }) : null;
 
-      return {
-        ...p,
-        _id: p._id.toString(),
+      return toProductDTO(p, {
         shopName: shop?.businessName || 'Local Shop',
-        shopRating: shop?.rating ?? null,
+        shopRating: publicShop?.rating ?? null,
         shop: publicShop,
         distanceKm,
-      };
+      })!;
     });
 
     if (userLat !== null && userLng !== null) {
       productsWithShop = productsWithShop.filter(
-        (p) => p.distanceKm === null || p.distanceKm <= radiusKm
+        (p) => p.distanceKm == null || p.distanceKm <= radiusKm
       );
       productsWithShop.sort((a, b) => (a.distanceKm || 0) - (b.distanceKm || 0));
     }
@@ -172,10 +190,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      product: {
-        ...product.toObject(),
-        _id: product._id.toString(),
-      },
+      product: toProductDTO(product.toObject()),
     });
   } catch (err: any) {
     console.error('Create product error:', err);

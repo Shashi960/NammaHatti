@@ -38,7 +38,10 @@ export function ShopMap({ shops, userLocation, onShopSelect, height = '450px' }:
       const safeName = escapeHtml(s.businessName);
       const safeCategory = escapeHtml(s.category);
       const safeAddress = escapeHtml(s.address);
-      const safeRating = Number(s.rating || 4.5).toFixed(1);
+      const safeRating =
+        typeof s.rating === 'number' && (s.reviewCount || 0) > 0
+          ? `★ ${Number(s.rating).toFixed(1)}`
+          : 'New';
 
       markers.push({
         id: s._id,
@@ -47,14 +50,14 @@ export function ShopMap({ shops, userLocation, onShopSelect, height = '450px' }:
         title: s.businessName,
         label: s.businessName.substring(0, 8),
         color: s.verificationStatus === 'VERIFIED' ? 'green' : 'route',
-        subtitle: `${s.category} · ★ ${safeRating}`,
+        subtitle: `${s.category} · ${safeRating}`,
         details: s.address,
         actionHref: `/shops/${safeId}`,
         actionLabel: 'View Shop & Products →',
         infoHtml: `
           <div style="font-family: sans-serif; padding: 4px;">
             <p style="font-weight: 700; margin: 0 0 2px 0; color: #212121;">${safeName}</p>
-            <p style="font-size: 11px; color: #878787; margin: 0 0 4px 0;">${safeCategory} · ★ ${safeRating}</p>
+            <p style="font-size: 11px; color: #878787; margin: 0 0 4px 0;">${safeCategory} · ${safeRating}</p>
             <p style="font-size: 11px; color: #212121; margin: 0 0 4px 0;">${safeAddress}</p>
             <a href="/shops/${safeId}" style="font-size: 11px; color: #0f766e; font-weight: bold; text-decoration: underline;">View Shop & Products →</a>
           </div>

@@ -218,11 +218,19 @@ export default function ShopsDiscoveryPage() {
                     <p className="text-xs text-slate-600">{shop.address}</p>
 
                     <div className="flex items-center space-x-3 text-xs text-slate-500">
-                      <span className="inline-flex items-center space-x-0.5 bg-[#388e3c] text-white text-[10px] font-bold px-1.5 py-0.5 rounded">
-                        <span>{shop.rating.toFixed(1)}</span>
-                        <Star className="h-2.5 w-2.5 fill-white" />
+                      {typeof shop.rating === 'number' && (shop.reviewCount || 0) > 0 ? (
+                        <span className="inline-flex items-center space-x-0.5 bg-[#388e3c] text-white text-[10px] font-bold px-1.5 py-0.5 rounded">
+                          <span>{shop.rating.toFixed(1)}</span>
+                          <Star className="h-2.5 w-2.5 fill-white" />
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center bg-slate-100 text-slate-600 text-[10px] font-semibold px-1.5 py-0.5 rounded">
+                          New
+                        </span>
+                      )}
+                      <span className="text-slate-400 font-normal">
+                        {shop.reviewCount ? `(${shop.reviewCount} ratings)` : '(No ratings yet)'}
                       </span>
-                      <span className="text-slate-400 font-normal">({shop.reviewCount || 0} ratings)</span>
                       <span>·</span>
                       <span>Hours: {shop.openingTime} - {shop.closingTime}</span>
                       <span>·</span>

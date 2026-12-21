@@ -4,7 +4,7 @@ import { ProductModel } from '@/models/Product';
 import { ShopModel } from '@/models/Shop';
 import { getAuthenticatedSession, requireAuthenticatedRequest } from '@/lib/auth';
 import { productUpdateSchema } from '@/schemas/index';
-import { toOwnerOrAdminShopDTO, toPublicShopDTO } from '@/lib/dto';
+import { toOwnerOrAdminShopDTO, toProductDTO, toPublicShopDTO } from '@/lib/dto';
 
 export async function GET(
   req: NextRequest,
@@ -24,17 +24,15 @@ export async function GET(
     const isAdminOrOwner =
       session?.role === 'ADMIN' || (session && shop?.ownerId === session.userId);
 
+    if (!shop || (shop.verificationStatus !== 'VERIFIED' && !isAdminOrOwner)) {
+      return NextResponse.json({ error: 'Product not found' }, { status: 404 });
+    }
+
     return NextResponse.json({
       success: true,
-      product: {
-        ...product,
-        _id: product._id.toString(),
-        shop: shop
-          ? isAdminOrOwner
-            ? toOwnerOrAdminShopDTO(shop)
-            : toPublicShopDTO(shop)
-          : null,
-      },
+      product: toProductDTO(product, {
+        shop: isAdminOrOwner ? toOwnerOrAdminShopDTO(shop) : toPublicShopDTO(shop),
+      }),
     });
   } catch (err: any) {
     console.error('Get product error:', err);
@@ -100,10 +98,7 @@ export async function PUT(
 
     return NextResponse.json({
       success: true,
-      product: {
-        ...product.toObject(),
-        _id: product._id.toString(),
-      },
+      product: toProductDTO(product.toObject()),
     });
   } catch (err: any) {
     console.error('Update product error:', err);
