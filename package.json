@@ -17,6 +17,7 @@
     "test:phase4": "tsx scripts/test-phase4-shops.ts",
     "test:phase4b": "tsx scripts/test-phase4b-partners.ts",
     "test:tier1": "tsx scripts/test-tier1-acceptance.ts",
+    "test:phase5": "tsx scripts/test-phase5-marketplace.ts",
     "test:browser": "tsx scripts/test-browser-roles.ts"
   },
   "dependencies": {
