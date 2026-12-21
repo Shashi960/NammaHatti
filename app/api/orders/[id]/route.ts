@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { OrderModel } from '@/models/Order';
+import { ShopModel } from '@/models/Shop';
 import { requireAuthenticatedRequest } from '@/lib/auth';
+import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
 import {
   toAdminOrderDTO,
   toCustomerOrderDTO,
@@ -26,10 +28,22 @@ export async function GET(
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
     }
 
+    if (session.activeRole === 'SHOP') {
+      const storeCheck = await authorizeBusinessStoreAccess(req, session, {
+        pathStoreId: order.shopId,
+      });
+      if (storeCheck.errorResponse) return storeCheck.errorResponse;
+    }
+
+    const orderShop: any =
+      session.activeRole === 'SHOP'
+        ? await ShopModel.findById(order.shopId).select('ownerId').lean()
+        : null;
+
     const isOwner = order.customerId === session.userId;
-    const isShop = Boolean(session.shopId && order.shopId === session.shopId);
+    const isShop = Boolean(session.activeRole === 'SHOP' && orderShop?.ownerId === session.userId);
     const isTraveller = order.travellerId === session.userId;
-    const isAdmin = session.role === 'ADMIN';
+    const isAdmin = session.activeRole === 'ADMIN';
 
     if (!isOwner && !isShop && !isTraveller && !isAdmin) {
       return NextResponse.json({ error: 'Forbidden: Access denied to this order' }, { status: 403 });
@@ -37,10 +51,10 @@ export async function GET(
 
     const dto = isAdmin
       ? toAdminOrderDTO(order)
-      : isOwner
-      ? toCustomerOrderDTO(order)
       : isShop
       ? toShopOrderDTO(order)
+      : isOwner
+      ? toCustomerOrderDTO(order)
       : toTravellerOrderDTO(order);
 
     return NextResponse.json({

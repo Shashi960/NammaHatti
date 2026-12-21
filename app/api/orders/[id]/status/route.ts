@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { runWithTransaction } from '@/lib/mongodb';
 import { OrderModel } from '@/models/Order';
+import { ShopModel } from '@/models/Shop';
 import { ProductModel } from '@/models/Product';
 import { InventoryReservationModel } from '@/models/InventoryReservation';
 import { requireAuthenticatedRequest } from '@/lib/auth';
+import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
 import { validateOrderTransition } from '@/lib/orderStateMachine';
 import { notificationService } from '@/services/NotificationService';
 import { OrderStatus } from '@/types/order';
@@ -32,6 +34,11 @@ export async function PUT(
       return NextResponse.json({ error: 'Status is required' }, { status: 400 });
     }
 
+    if (session.activeRole === 'SHOP') {
+      const spoofCheck = await authorizeBusinessStoreAccess(req, session, { body });
+      if (spoofCheck.errorResponse) return spoofCheck.errorResponse;
+    }
+
     const { result } = await runWithTransaction(async (dbSession) => {
       const opt = dbSession ? { session: dbSession } : {};
 
@@ -40,10 +47,17 @@ export async function PUT(
         return { errorStatus: 404, errorMsg: 'Order not found' };
       }
 
-      const isShopOwner = Boolean(session.shopId && order.shopId === session.shopId);
+      const orderShop: any =
+        session.activeRole === 'SHOP'
+          ? await ShopModel.findById(order.shopId, 'ownerId', opt).lean()
+          : null;
+
+      const isShopOwner = Boolean(
+        session.activeRole === 'SHOP' && orderShop?.ownerId === session.userId
+      );
       const isAssignedTraveller = order.travellerId === session.userId;
       const isCustomer = order.customerId === session.userId;
-      const isAdmin = session.role === 'ADMIN';
+      const isAdmin = session.activeRole === 'ADMIN';
 
       if (isAdmin) {
         // Admin may perform administrative transitions subject to state machine

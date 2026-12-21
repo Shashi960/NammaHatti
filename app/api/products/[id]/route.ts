@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { ProductModel } from '@/models/Product';
 import { ShopModel } from '@/models/Shop';
+import { OrderModel } from '@/models/Order';
 import { getAuthenticatedSession, requireAuthenticatedRequest } from '@/lib/auth';
+import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
 import { productUpdateSchema } from '@/schemas/index';
 import { toOwnerOrAdminShopDTO, toProductDTO, toPublicShopDTO } from '@/lib/dto';
 
@@ -22,9 +24,9 @@ export async function GET(
     const shop: any = await ShopModel.findById(product.shopId).lean();
     const session = await getAuthenticatedSession(req);
     const isAdminOrOwner =
-      session?.role === 'ADMIN' || (session && shop?.ownerId === session.userId);
+      session?.activeRole === 'ADMIN' || (session && shop?.ownerId === session.userId);
 
-    if (!shop || (shop.verificationStatus !== 'VERIFIED' && !isAdminOrOwner)) {
+    if (!shop || ((shop.verificationStatus !== 'VERIFIED' || product.isArchived) && !isAdminOrOwner)) {
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
@@ -50,6 +52,7 @@ export async function PUT(
     const session = auth.session;
 
     const { id } = await context.params;
+    const body = await req.json();
     await connectDB();
 
     const product = await ProductModel.findById(id);
@@ -57,12 +60,13 @@ export async function PUT(
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
-    const shop = await ShopModel.findById(product.shopId);
-    if (!shop || (shop.ownerId !== session.userId && session.role !== 'ADMIN')) {
-      return NextResponse.json({ error: 'Forbidden: You do not own this product' }, { status: 403 });
-    }
+    const storeCheck = await authorizeBusinessStoreAccess(req, session, {
+      pathStoreId: product.shopId,
+      body,
+      allowAdmin: true,
+    });
+    if (storeCheck.errorResponse) return storeCheck.errorResponse;
 
-    const body = await req.json();
     const parsed = productUpdateSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -93,6 +97,14 @@ export async function PUT(
     if (data.sku !== undefined) product.sku = data.sku;
     if (data.images !== undefined) product.images = data.images;
     if (data.weightKg !== undefined) product.weightKg = data.weightKg;
+    if (data.dimensions !== undefined) product.dimensions = data.dimensions;
+    if (data.isArchived !== undefined) {
+      product.isArchived = data.isArchived;
+      product.archivedAt = data.isArchived ? new Date() : undefined;
+      if (data.isArchived) {
+        product.availability = 'UNAVAILABLE';
+      }
+    }
 
     await product.save();
 
@@ -123,13 +135,28 @@ export async function DELETE(
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
-    const shop = await ShopModel.findById(product.shopId);
-    if (!shop || (shop.ownerId !== session.userId && session.role !== 'ADMIN')) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    const storeCheck = await authorizeBusinessStoreAccess(req, session, {
+      pathStoreId: product.shopId,
+      allowAdmin: true,
+    });
+    if (storeCheck.errorResponse) return storeCheck.errorResponse;
+
+    const hasHistoricalOrders = await OrderModel.exists({ 'items.productId': id });
+    if (hasHistoricalOrders) {
+      product.isArchived = true;
+      product.availability = 'UNAVAILABLE';
+      product.archivedAt = new Date();
+      await product.save();
+      return NextResponse.json({
+        success: true,
+        archived: true,
+        product: toProductDTO(product.toObject()),
+        message: 'Product referenced in historical orders was archived safely instead of deleted',
+      });
     }
 
     await ProductModel.findByIdAndDelete(id);
-    return NextResponse.json({ success: true, message: 'Product removed' });
+    return NextResponse.json({ success: true, archived: false, message: 'Product removed' });
   } catch (err: any) {
     console.error('Delete product error:', err);
     return NextResponse.json({ error: 'Failed to delete product' }, { status: 500 });

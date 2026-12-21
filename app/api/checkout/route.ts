@@ -160,7 +160,7 @@ export async function POST(req: NextRequest) {
             );
           }
 
-          if (prod.availability === 'UNAVAILABLE' || prod.availability === 'OUT_OF_STOCK') {
+          if (prod.isArchived || prod.availability === 'UNAVAILABLE' || prod.availability === 'OUT_OF_STOCK') {
             throw new CheckoutClientError(
               `Product "${prod.name}" is currently unavailable`,
               400

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { OrderModel } from '@/models/Order';
 import { requireAuthenticatedRequest } from '@/lib/auth';
+import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
 import {
   toAdminOrderDTO,
   toCustomerOrderDTO,
@@ -20,18 +21,31 @@ export async function GET(req: NextRequest) {
     await connectDB();
     const url = new URL(req.url);
     const status = url.searchParams.get('status');
+    const explicitStoreParam =
+      url.searchParams.get('storeId') ||
+      url.searchParams.get('shopId') ||
+      req.headers.get('x-store-id') ||
+      req.headers.get('x-shop-id');
     const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '50', 10) || 50, 1), 100);
 
     const query: any = {};
 
-    if (session.role === 'CUSTOMER') {
+    if (session.activeRole === 'CUSTOMER') {
       query.customerId = session.userId;
-    } else if (session.role === 'SHOP') {
-      if (!session.shopId) {
-        return NextResponse.json({ success: true, count: 0, orders: [] });
+    } else if (session.activeRole === 'SHOP') {
+      const storeCheck = await authorizeBusinessStoreAccess(req, session);
+      if (storeCheck.errorResponse) return storeCheck.errorResponse;
+
+      if (explicitStoreParam && storeCheck.shop) {
+        query.shopId = storeCheck.shop._id.toString();
+      } else {
+        const ownedShopIds = storeCheck.ownedShops.map((s) => s._id.toString());
+        if (ownedShopIds.length === 0) {
+          return NextResponse.json({ success: true, count: 0, orders: [] });
+        }
+        query.shopId = { $in: ownedShopIds };
       }
-      query.shopId = session.shopId;
-    } else if (session.role === 'TRAVELLER') {
+    } else if (session.activeRole === 'TRAVELLER') {
       query.travellerId = session.userId;
     }
 
@@ -42,9 +56,9 @@ export async function GET(req: NextRequest) {
     const orders: any[] = await OrderModel.find(query).sort({ createdAt: -1 }).limit(limit).lean();
 
     const sanitized = orders.map((ord: any) => {
-      if (session.role === 'ADMIN') return toAdminOrderDTO(ord);
+      if (session.activeRole === 'ADMIN') return toAdminOrderDTO(ord);
+      if (session.activeRole === 'SHOP') return toShopOrderDTO(ord);
       if (ord.customerId === session.userId) return toCustomerOrderDTO(ord);
-      if (session.role === 'SHOP' && ord.shopId === session.shopId) return toShopOrderDTO(ord);
       return toTravellerOrderDTO(ord);
     });
 

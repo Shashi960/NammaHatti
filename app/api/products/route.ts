@@ -4,6 +4,7 @@ import { ProductModel } from '@/models/Product';
 import { ShopModel } from '@/models/Shop';
 import { productSchema } from '@/schemas/index';
 import { getAuthenticatedSession, requireAuthenticatedRequest } from '@/lib/auth';
+import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
 import { haversineDistanceKm } from '@/services/MapService';
 import { toProductDTO, toPublicShopDTO } from '@/lib/dto';
 
@@ -13,7 +14,8 @@ export async function GET(req: NextRequest) {
     const url = new URL(req.url);
     const search = url.searchParams.get('search') || '';
     const categoryId = url.searchParams.get('categoryId') || '';
-    const shopId = url.searchParams.get('shopId') || '';
+    const shopId = url.searchParams.get('shopId') || url.searchParams.get('storeId') || '';
+    const includeArchived = url.searchParams.get('includeArchived') === 'true';
     const availability = url.searchParams.get('availability') || '';
     const minPrice = url.searchParams.get('minPrice') ? parseFloat(url.searchParams.get('minPrice')!) : null;
     const maxPrice = url.searchParams.get('maxPrice') ? parseFloat(url.searchParams.get('maxPrice')!) : null;
@@ -30,11 +32,11 @@ export async function GET(req: NextRequest) {
         .select('verificationStatus ownerId')
         .lean();
       const session =
-        requestedShop && requestedShop.verificationStatus !== 'VERIFIED'
+        (requestedShop && requestedShop.verificationStatus !== 'VERIFIED') || includeArchived
           ? await getAuthenticatedSession(req)
           : null;
       const isAdminOrOwner =
-        session?.role === 'ADMIN' ||
+        session?.activeRole === 'ADMIN' ||
         (session && requestedShop && requestedShop.ownerId === session.userId);
 
       if (!requestedShop || (requestedShop.verificationStatus !== 'VERIFIED' && !isAdminOrOwner)) {
@@ -47,12 +49,16 @@ export async function GET(req: NextRequest) {
         });
       }
       query.shopId = shopId;
+      if (!includeArchived || !isAdminOrOwner) {
+        query.isArchived = { $ne: true };
+      }
     } else {
-      // Public product browsing should only expose products belonging to VERIFIED shops
+      // Public product browsing should only expose active products belonging to VERIFIED shops
       const verifiedShops: any[] = await ShopModel.find({ verificationStatus: 'VERIFIED' })
         .select('_id')
         .lean();
       query.shopId = { $in: verifiedShops.map((s) => s._id.toString()) };
+      query.isArchived = { $ne: true };
     }
 
     if (categoryId && categoryId !== 'all') {
@@ -142,21 +148,18 @@ export async function POST(req: NextRequest) {
     if (auth.errorResponse) return auth.errorResponse;
     const session = auth.session;
 
+    const body = await req.json();
     await connectDB();
 
-    let shopId = session.shopId;
-    if (!shopId) {
-      const shop = await ShopModel.findOne({ ownerId: session.userId });
-      if (!shop) {
-        return NextResponse.json(
-          { error: 'Please register your shop first before adding products' },
-          { status: 400 }
-        );
-      }
-      shopId = shop._id.toString();
-    }
+    const storeCheck = await authorizeBusinessStoreAccess(req, session, {
+      body,
+      requireExplicitStore: true,
+      allowAdmin: true,
+    });
+    if (storeCheck.errorResponse) return storeCheck.errorResponse;
 
-    const body = await req.json();
+    const shopId = storeCheck.shop._id.toString();
+
     const parsed = productSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -185,7 +188,9 @@ export async function POST(req: NextRequest) {
       sku: parsed.data.sku || `SKU-${Date.now().toString().slice(-6)}`,
       images: parsed.data.images.length > 0 ? parsed.data.images : ['/placeholder-product.svg'],
       weightKg: parsed.data.weightKg,
+      dimensions: parsed.data.dimensions || { lengthCm: 10, widthCm: 10, heightCm: 10 },
       availability,
+      isArchived: Boolean(parsed.data.isArchived),
     });
 
     return NextResponse.json({
