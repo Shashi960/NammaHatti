@@ -87,3 +87,28 @@ npx tsx scripts/migrations/003-verification-lifecycle.ts --apply
 1. Restore from the pre-Phase-4 JSON/BSON backup created before running `--apply`.
 2. Or revert `'PENDING_VERIFICATION'` back to `'PENDING'` on untouched applications (`{ verificationStatus: 'PENDING_VERIFICATION', reviewVersion: 0 }`).
 
+---
+
+## Migration 004: Delivery Partner Verification Lifecycle & Legacy Mock KYC Quarantine (Phase 4 — Stage B)
+
+**Script:** [`scripts/migrations/004-partner-verification-lifecycle.ts`](../scripts/migrations/004-partner-verification-lifecycle.ts)  
+**Target Collections:** `users`, `kycverifications`, `partnerlocalities`, `partnerprofiles`
+
+### What It Does
+1. Scans every `TRAVELLER` user and `KYCVerification` record without modifying existing user accounts, roles, orders, assignments, trips, route pools, or earnings.
+2. Detects legacy `MockKYCProvider` records (`[LEGACY_MOCK_KYC]`) and creates missing `PartnerProfile` records **quarantined in `PENDING_VERIFICATION`** (`requiresManualLegacyReview: true`, `isDevelopmentMockVerification: true` when legacy mock), ensuring unverified or mock-verified records are **never** auto-promoted to operational Stage B `VERIFIED` status.
+3. Normalizes legacy `KYCVerification.status` (`PENDING` and unreviewed `MockKYCProvider` `VERIFIED` rows) -> `'PENDING_VERIFICATION'`.
+4. Initializes missing `reviewVersion: 0` on `PartnerLocality` records while retaining existing locality boundaries, `pendingChange`, and `history`.
+5. Defaults to **dry-run** (`--apply` required to write; supports isolated collection flags `--users-col=`, `--kyc-col=`, `--loc-col=`, `--profiles-col=`) and reports zero modifications on repeat runs.
+
+### Run Procedure
+```powershell
+npx tsx scripts/migrations/004-partner-verification-lifecycle.ts
+npx tsx scripts/migrations/004-partner-verification-lifecycle.ts --apply
+```
+
+### Rollback & Recovery Procedure
+1. Restore from the pre-Stage B JSON/BSON backup created before running `--apply`.
+2. Any backfilled legacy profiles carry `requiresManualLegacyReview: true` and `verificationHistory` tagged `migration-004` for selective inspection or cleanup without touching historical orders.
+
+

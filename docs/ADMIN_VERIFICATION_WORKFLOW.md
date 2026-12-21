@@ -57,8 +57,19 @@ Instead of locking verified store fields completely:
 
 - Logged-in users can report verified stores from `/shops/[id]` (`Report This Shop` modal -> `POST /api/reports`).
 - Reports are rate-limited (`10 / 15 min`), deduplicated per active `(reporterId, shopId)`, never exposed to the shop owner, and never trigger automatic store suspension.
-- `/terms`, `/privacy`, and `/shop-agreement` are clearly labeled **`DRAFT — Legal Review Required Prior to Pilot Launch`**. Acceptance creates an append-only `ConsentRecord`.
+- `/terms`, `/privacy`, `/shop-agreement`, and `/partner-agreement` are clearly labeled **`DRAFT — Legal Review Required Prior to Pilot Launch`**. Acceptance creates an append-only `ConsentRecord`.
 
-## 8. Pending Stage B Scope
+## 8. Stage B: Delivery Partner Verification Workspace (`/admin/verification?tab=partners`)
 
-Stage B will implement the full Delivery Partner (Commuter) verification lifecycle, partner application fields (without storing raw Aadhaar or licence images), `ADMIN` partner verification workspace, residential locality change request workflow (`5 km` default / `7 km` cap), partner suspension order/assignment flagging, and partner migration updates.
+Detailed endpoint inventory and pilot privacy rules live in [DELIVERY_PARTNER_ONBOARDING.md](file:///c:/NammaMart/docs/DELIVERY_PARTNER_ONBOARDING.md). Summary of admin controls:
+
+1. **Workspace Filters & Non-Conclusive Signals:** Tabs for `PENDING_VERIFICATION`, `UNDER_REVIEW`, `ADDITIONAL_INFORMATION_REQUIRED`, `VERIFIED`, `REJECTED`, `SUSPENDED`, `DRAFT`, `Locality Requests`, and search; informational signals (`DUPLICATE_PHONE`, `REPEATED_OR_REJECTED_APPS`, `PRIOR_SUSPENSION`, `INCONSISTENT_VEHICLE_INFO`, `LOCALITY_CHANGE_REVIEW`, `LEGACY_MOCK_MIGRATED`, `UNUSUAL_RECENT_ACTIVITY`) never auto-reject applicants.
+2. **Mandatory Manual Checks (`/api/admin/partners/[id]/verify-checks`):** Before approving any applicant (`VERIFIED`), admin must record:
+   - Manual Identity Check (`IN_PERSON` or `VIDEO_CHECK` — explicitly not government-certified KYC)
+   - Manual Contact Verification (`PHONE_CALL` or `IN_PERSON_VISIT`)
+   - Age 18+ confirmation (`age18PlusConfirmed` after `age18PlusDeclared`, no DOB stored)
+   - Initial approved residential locality (`ADMIN_APPROVED`, `1–7 km` cap)
+   - Manual driving licence & vehicle eligibility confirmation when motorized (`TWO_WHEELER | THREE_WHEELER | FOUR_WHEELER`), storing booleans/notes only (no DL/RC numbers or ID scans).
+3. **Staged Locality Change Requests (`/api/admin/update-locality`):** Displays active approved locality vs proposed coordinates/radius/reason + private evidence, with `expectedReviewVersion` optimistic concurrency (`409 Conflict`). Declining preserves approved locality cleanly.
+4. **Partner Suspension & Controlled Resolution (`/api/admin/verify-traveller` & `/api/admin/partners/[id]/resolve-active`):** Suspending immediately revokes operational endpoint access (`authorizeOperationalDeliveryPartner`), preserves historical orders & earnings, flags active orders/pools (`requiresAdminResolution: true`), and provides `UNASSIGN_FOR_REASSIGNMENT` / `INITIATE_RETURN` workflows.
+
