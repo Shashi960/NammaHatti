@@ -16,9 +16,11 @@ export default function NewTripPage() {
 
   const [travelDate, setTravelDate] = useState(todayStr);
   const [departureTime, setDepartureTime] = useState('09:00');
-  const [estimatedArrivalTime, setEstimatedArrivalTime] = useState('11:00');
+  const [estimatedArrivalTime, setEstimatedArrivalTime] = useState('18:00');
+  const [vehicleType, setVehicleType] = useState<'WALKING' | 'BICYCLE' | 'TWO_WHEELER' | 'THREE_WHEELER' | 'FOUR_WHEELER'>('TWO_WHEELER');
   const [maxPackageCapacity, setMaxPackageCapacity] = useState<number>(5);
   const [maxWeightKg, setMaxWeightKg] = useState<number>(15);
+  const [maxDetourKm, setMaxDetourKm] = useState<number>(5);
   const [notes, setNotes] = useState('');
 
   // Origin & Destination Locations
@@ -72,8 +74,10 @@ export default function NewTripPage() {
           travelDate,
           departureTime,
           estimatedArrivalTime,
+          vehicleType,
           maxPackageCapacity: Number(maxPackageCapacity),
           maxWeightKg: Number(maxWeightKg),
+          maxDetourKm: Number(maxDetourKm),
           notes,
         }),
       });
@@ -206,10 +210,28 @@ export default function NewTripPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                Max Package Slots (Capacity)
+                Travel Mode / Vehicle
+              </label>
+              <select
+                aria-label="Vehicle type"
+                value={vehicleType}
+                onChange={(e: any) => setVehicleType(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 bg-white p-2.5 text-xs focus:border-brand-500 focus:outline-none"
+              >
+                <option value="TWO_WHEELER">Two-Wheeler</option>
+                <option value="BICYCLE">Bicycle</option>
+                <option value="FOUR_WHEELER">Car / Four-Wheeler</option>
+                <option value="THREE_WHEELER">Three-Wheeler</option>
+                <option value="WALKING">Walking / Transit</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Max Package Slots
               </label>
               <input
                 type="number"
@@ -220,7 +242,7 @@ export default function NewTripPage() {
                 onChange={(e) => setMaxPackageCapacity(Number(e.target.value))}
                 className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:border-brand-500 focus:outline-none"
               />
-              <span className="text-[11px] text-slate-400">e.g. 5 packages in your boot/carrier</span>
+              <span className="text-[11px] text-slate-400">e.g. 5 packages</span>
             </div>
 
             <div>
@@ -236,7 +258,24 @@ export default function NewTripPage() {
                 onChange={(e) => setMaxWeightKg(Number(e.target.value))}
                 className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:border-brand-500 focus:outline-none"
               />
-              <span className="text-[11px] text-slate-400">e.g. 15 kg maximum</span>
+              <span className="text-[11px] text-slate-400">e.g. 15 kg max</span>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Max Detour Off Corridor (km)
+              </label>
+              <input
+                type="number"
+                required
+                min={1}
+                max={30}
+                step={0.5}
+                value={maxDetourKm}
+                onChange={(e) => setMaxDetourKm(Number(e.target.value))}
+                className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:border-brand-500 focus:outline-none"
+              />
+              <span className="text-[11px] text-slate-400">Max lateral shop detour</span>
             </div>
           </div>
 
