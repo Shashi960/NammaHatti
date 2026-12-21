@@ -262,7 +262,7 @@ async function run() {
       await switcher.selectOption('TRAVELLER');
       await page.waitForURL('**/partner/home', { timeout: 15000 });
       await page.waitForSelector('[data-shell="partner"]', { timeout: 10000 });
-      await page.waitForSelector('h1:has-text("Partner Route Hub")', { timeout: 10000 });
+      await page.waitForSelector('[data-testid="partner-pending-gate"]', { timeout: 10000 });
 
       const shopCartLinks = await page
         .locator('a[href="/cart"], a[href="/customer/cart"], a[href^="/business"], a[href^="/admin"]')
@@ -501,6 +501,121 @@ async function run() {
         await adminPage.locator(`text=Shop: Alpha Kirana ${tag}`).first().isVisible(),
         'Customer Report This Shop submits to private Admin Disputes queue'
       );
+
+      // 7. Phase 4 Stage B: Partner Pending Screen, Application Form, Admin Manual Verification, Approval & Suspension
+      const uiPartnerUser = await UserModel.create({
+        name: `StageB Rider ${tag}`,
+        email: `ui.partner.${tag}@waybasket.test`,
+        passwordHash: pwdHash,
+        phone: '+91 9866666661',
+        role: 'TRAVELLER',
+        activeRole: 'TRAVELLER',
+        roles: ['TRAVELLER'],
+        status: 'ACTIVE',
+      });
+      createdUserIds.push(uiPartnerUser._id.toString());
+
+      const pCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const pPage = await pCtx.newPage();
+      await loginInBrowser(pPage, uiPartnerUser.email, 'BrowserPass123!');
+      await pPage.waitForURL('**/partner/home', { timeout: 15000 });
+      await pPage.waitForSelector('[data-testid="partner-pending-gate"]', { timeout: 10000 });
+      const pendingBlocksTrips = (await pPage.locator('a[href="/partner/trips/new"]').count()) === 0;
+      assert(
+        pendingBlocksTrips,
+        'Unverified delivery partner sees pending checklist screen with operational navigation hidden'
+      );
+      await pPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'partner-pending.png'), fullPage: false });
+
+      // Complete Partner Application Form & Submit
+      await pPage.goto(`${BASE_URL}/partner/verification`, { waitUntil: 'domcontentloaded' });
+      await pPage.waitForSelector('h1:has-text("Delivery Partner Application & Verification")', {
+        timeout: 10000,
+      });
+
+      const tmpPng = path.join(SCREENSHOT_DIR, `_tmp_avatar_${tag}.png`);
+      fs.writeFileSync(
+        tmpPng,
+        Buffer.from(
+          '89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de0000000c49444154789c63606060000000040001f61738550000000049454e44ae426082',
+          'hex'
+        )
+      );
+      await pPage.locator('input[type="file"]').first().setInputFiles(tmpPng);
+      await pPage.waitForSelector('img[alt="Partner profile"]', { timeout: 10000 });
+      fs.unlinkSync(tmpPng);
+
+      await pPage.fill('input[placeholder*="House/street"]', '44 Market Colony, Sector B');
+      await pPage.fill('input[placeholder*="Town Center"]', 'Town Center - Market Road');
+      await pPage.fill('input[placeholder="Locality / Area Name"]', 'Sector B Hub');
+      await pPage.fill('input[placeholder="City / Town"]', 'Town Beta');
+      await pPage.fill('input[placeholder="Postal Code"]', '560034');
+      await pPage.locator('label:has-text("at least 18 years old") input[type="checkbox"]').check();
+      await pPage.locator('label:has-text("Delivery Partner Agreement") input[type="checkbox"]').check();
+      await pPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'partner-application.png'), fullPage: false });
+
+      await pPage.click('button:has-text("Submit Application for Review")');
+      await pPage.waitForSelector('[data-testid="partner-status-pill"]:has-text("PENDING VERIFICATION")', {
+        timeout: 10000,
+      });
+      assert(
+        await pPage.locator('[data-testid="partner-status-pill"]:has-text("PENDING VERIFICATION")').isVisible(),
+        'Applicant completes Stage B application and submits into PENDING_VERIFICATION'
+      );
+
+      // Admin inspects in Delivery Partner Verification Workspace, records manual checks, and approves
+      await adminPage.goto(`${BASE_URL}/admin/verification?tab=partners`, { waitUntil: 'domcontentloaded' });
+      await adminPage.waitForSelector(`button:has-text("StageB Rider ${tag}")`, { timeout: 10000 });
+      await adminPage.locator(`button:has-text("StageB Rider ${tag}")`).first().click();
+      await adminPage.click('button:has-text("Mark In-Person Checked")');
+      await adminPage.waitForSelector('text=Checked (IN_PERSON)', { timeout: 10000 });
+      await adminPage.click('button:has-text("Mark Call Verified")');
+      await adminPage.waitForSelector('text=Verified (PHONE_CALL)', { timeout: 10000 });
+      await adminPage.click('button:has-text("Confirm Age 18+ & Locality")');
+      await adminPage.waitForSelector('text=Admin Confirmed ✓', { timeout: 10000 });
+      await adminPage.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'admin-partner-verification.png'),
+        fullPage: false,
+      });
+      await adminPage.click('button:has-text("Approve Partner")');
+      await adminPage.waitForSelector('text=moved to VERIFIED', { timeout: 10000 });
+
+      // Approved Partner loads operational Partner Route Hub & requests locality change
+      await pPage.goto(`${BASE_URL}/partner/home`, { waitUntil: 'domcontentloaded' });
+      await pPage.waitForSelector('a[href="/partner/trips/new"]', { timeout: 10000 });
+      assert(
+        await pPage.locator('a[href="/partner/trips/new"]').isVisible(),
+        'Approved partner unlocks operational Partner Route Hub and trip tools'
+      );
+      await pPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'partner-approved.png'), fullPage: false });
+
+      await pPage.goto(`${BASE_URL}/partner/verification`, { waitUntil: 'domcontentloaded' });
+      await pPage.fill('input[placeholder="New Locality Name"]', 'East Ward Proposed');
+      await pPage.fill('input[placeholder="New City / Town"]', 'Town Gamma');
+      await pPage.fill('input[placeholder*="Reason for residential locality change"]', 'Shifted house');
+      await pPage.click('button:has-text("Request Locality Change")');
+      await pPage.waitForSelector('text=Pending Change Status: PENDING VERIFICATION', { timeout: 10000 });
+
+      // Admin reviews & declines locality change (keeping approved locality intact), then suspends partner with reason
+      await adminPage.goto(`${BASE_URL}/admin/verification?tab=partners`, { waitUntil: 'domcontentloaded' });
+      await adminPage.click('button:text-is("Verified Partners")');
+      await adminPage.waitForSelector(`button:has-text("StageB Rider ${tag}")`, { timeout: 10000 });
+      await adminPage.locator(`button:has-text("StageB Rider ${tag}")`).first().click();
+      await adminPage.fill('textarea[placeholder*="Required when rejecting"]', 'Outside current pilot zone');
+      await adminPage.click('button:has-text("Reject Locality Change")');
+      await adminPage.waitForSelector('text=Locality request declined', { timeout: 10000 });
+      await adminPage.fill('textarea[placeholder*="Required when rejecting"]', 'Temporary suspension test');
+      await adminPage.click('button:has-text("Suspend Partner")');
+      await adminPage.waitForSelector('text=moved to SUSPENDED', { timeout: 10000 });
+
+      await pPage.goto(`${BASE_URL}/partner/home`, { waitUntil: 'domcontentloaded' });
+      await pPage.waitForSelector('[data-testid="partner-pending-gate"]', { timeout: 10000 });
+      assert(
+        await pPage.locator('h1:has-text("Delivery Partner Status: SUSPENDED")').isVisible(),
+        'Suspended partner immediately loses operational interface access'
+      );
+
+      await pCtx.close();
       await adminCtx.close();
     }
 
@@ -523,7 +638,23 @@ async function run() {
         .catch(() => {}),
       mongoose.connection
         .collection('adminactions')
-        .deleteMany({ targetId: { $in: createdShopIds } })
+        .deleteMany({ $or: [{ targetId: { $in: createdShopIds } }, { targetId: { $in: createdUserIds } }] })
+        .catch(() => {}),
+      mongoose.connection
+        .collection('partnerprofiles')
+        .deleteMany({ partnerId: { $in: createdUserIds } })
+        .catch(() => {}),
+      mongoose.connection
+        .collection('partnerlocalities')
+        .deleteMany({ partnerId: { $in: createdUserIds } })
+        .catch(() => {}),
+      mongoose.connection
+        .collection('kycverifications')
+        .deleteMany({ partnerId: { $in: createdUserIds } })
+        .catch(() => {}),
+      mongoose.connection
+        .collection('uploadassets')
+        .deleteMany({ ownerId: { $in: createdUserIds } })
         .catch(() => {}),
       UserModel.deleteMany({ _id: { $in: createdUserIds } }),
       ShopModel.deleteMany({ _id: { $in: createdShopIds } }),
