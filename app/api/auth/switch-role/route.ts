@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { UserModel } from '@/models/User';
-import { ShopModel } from '@/models/Shop';
 import { KYCVerificationModel } from '@/models/KYCVerification';
 import { switchRoleSchema } from '@/schemas/auth';
 import { requireAuthenticatedRequest, resolveAuthoritativeRoles } from '@/lib/auth';
@@ -88,17 +87,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    let shopId = updatedUser.shopId;
-    if ((targetRole === 'SHOP' || roles.includes('SHOP')) && !shopId) {
-      const shop: any = await ShopModel.findOne({ ownerId: session.userId })
-        .select('_id')
-        .lean();
-      if (shop) {
-        shopId = shop._id.toString();
-        await UserModel.updateOne({ _id: session.userId }, { $set: { shopId } });
-      }
-    }
-
     let isKycVerified = false;
     if (targetRole === 'TRAVELLER' || roles.includes('TRAVELLER')) {
       const kyc: any = await KYCVerificationModel.findOne({ partnerId: session.userId })
@@ -116,7 +104,6 @@ export async function POST(req: NextRequest) {
       activeRole: targetRole,
       roles,
       status: updatedUser.status,
-      shopId,
       isKycVerified,
       tokenVersion: updatedUser.tokenVersion ?? 0,
     };

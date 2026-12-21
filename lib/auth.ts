@@ -4,7 +4,6 @@ import { UserRole, UserSession } from '@/types/auth';
 import { verifySessionToken, getSessionCookieName, getCurrentSession } from './session';
 import { connectDB } from './mongodb';
 import { UserModel } from '@/models/User';
-import { ShopModel } from '@/models/Shop';
 import { KYCVerificationModel } from '@/models/KYCVerification';
 import { verifyCsrfOrigin } from './security';
 
@@ -80,7 +79,8 @@ export function requireRole(
  * - Rejects revoked tokens (tokenVersion mismatch)
  * - Immediately blocks SUSPENDED users
  * - Resolves authoritative roles[] and activeRole from the database
- * - Resolves shopId for SHOP accounts and fresh isKycVerified for TRAVELLER accounts
+ * - Ignores legacy JWT/User.shopId claims so store access is always checked via Shop.ownerId
+ * - Resolves fresh isKycVerified for TRAVELLER accounts
  */
 export async function getAuthenticatedSession(req?: NextRequest): Promise<UserSession | null> {
   const tokenSession = req ? await getSessionFromRequest(req) : await getCurrentSession();
@@ -90,7 +90,7 @@ export async function getAuthenticatedSession(req?: NextRequest): Promise<UserSe
 
   await connectDB();
   const dbUser: any = await UserModel.findById(tokenSession.userId)
-    .select('name email phone role roles activeRole status shopId tokenVersion')
+    .select('name email phone role roles activeRole status tokenVersion')
     .lean();
 
   if (!dbUser || dbUser.status === 'SUSPENDED') {
@@ -104,17 +104,6 @@ export async function getAuthenticatedSession(req?: NextRequest): Promise<UserSe
   }
 
   const { roles, activeRole } = resolveAuthoritativeRoles(dbUser);
-
-  let shopId = dbUser.shopId;
-  if ((activeRole === 'SHOP' || roles.includes('SHOP')) && !shopId) {
-    const shop: any = await ShopModel.findOne({ ownerId: dbUser._id.toString() })
-      .select('_id')
-      .lean();
-    if (shop) {
-      shopId = shop._id.toString();
-      await UserModel.updateOne({ _id: dbUser._id }, { $set: { shopId } });
-    }
-  }
 
   let isKycVerified = false;
   if (activeRole === 'TRAVELLER' || roles.includes('TRAVELLER')) {
@@ -133,7 +122,6 @@ export async function getAuthenticatedSession(req?: NextRequest): Promise<UserSe
     activeRole,
     roles,
     status: dbUser.status,
-    shopId,
     isKycVerified,
     tokenVersion: dbTokenVersion,
   };
