@@ -118,7 +118,14 @@ async function run() {
 
   try {
     await waitForServerReady();
-    console.log(`\nServer ready at ${BASE_URL}\n`);
+    const healthRes = await httpReq('/api/health');
+    if (process.env.REQUIRE_DB_TRANSACTIONS === 'true') {
+      assert(
+        healthRes.status === 200 && healthRes.data?.transactionsSupported === true,
+        'MongoDB replica set (rs0) active: /api/health reports transactionsSupported === true'
+      );
+    }
+    console.log(`\nServer ready at ${BASE_URL} (transactionsSupported=${healthRes.data?.transactionsSupported})\n`);
 
     // ------------------------------------------------------------------
     // 1. PUBLIC ADMIN REGISTRATION REJECTION & AUTH FLOW

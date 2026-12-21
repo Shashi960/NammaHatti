@@ -4,23 +4,33 @@
 In production, provide the following environment variables:
 
 ```bash
-# Production MongoDB Cluster URI (Atlas or replica set)
-MONGODB_URI=mongodb+srv://<username>:<password>@cluster0.mongodb.net/localmesh?retryWrites=true&w=majority
+# Production MongoDB Cluster URI (Atlas or replica set rs0 — required for ACID transactions)
+MONGODB_URI=mongodb+srv://<username>:<password>@cluster0.mongodb.net/waybasket?retryWrites=true&w=majority
+REQUIRE_DB_TRANSACTIONS=true
 
 # Cryptographically Secure JWT Secret (min 32 random characters)
 JWT_SECRET=production-secret-random-32-character-crypto-string-here
 
 # Platform Brand
-BRAND_NAME=LocalMesh
-NEXT_PUBLIC_BRAND_NAME=LocalMesh
+BRAND_NAME=WayBasket
+NEXT_PUBLIC_BRAND_NAME=WayBasket
+BRAND_TAGLINE=Local Shops. Smarter Routes.
+NEXT_PUBLIC_BRAND_TAGLINE=Local Shops. Smarter Routes.
 
-# Google Maps API Credentials
+# Google Maps API Credentials (optional if OpenStreetMap fallback is acceptable)
 NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=AIzaSy... (HTTP referrer restricted)
 GOOGLE_MAPS_API_KEY=AIzaSy... (IP address restricted)
 
 # Node Environment
 NODE_ENV=production
+ALLOW_HTTP_LOCAL=false
+ALLOW_MOCK_INTEGRATIONS=false
 ```
+
+### Enabling Replica Set (`rs0`) for Transactions
+- **Docker:** `docker compose up -d` starts `mongo:8.0` with `--replSet rs0` and initiates `rs0` automatically.
+- **Self-hosted Windows/Linux:** Add `replication:\n  replSetName: "rs0"` to `mongod.cfg`, restart MongoDB, and run `rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: '127.0.0.1:27017' }] })`, then set `REQUIRE_DB_TRANSACTIONS=true` and `MONGODB_URI=mongodb://127.0.0.1:27017/localmesh?replicaSet=rs0`.
+- Verify readiness at `GET /api/health` (`"transactionsSupported": true`).
 
 ---
 
