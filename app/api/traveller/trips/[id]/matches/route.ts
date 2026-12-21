@@ -28,7 +28,7 @@ export async function GET(
       return NextResponse.json({ error: 'Trip not found' }, { status: 404 });
     }
 
-    if (trip.travellerId !== session.userId && session.role !== 'ADMIN') {
+    if (trip.travellerId !== session.userId && session.activeRole !== 'ADMIN') {
       return NextResponse.json({ error: 'Forbidden: You do not own this trip' }, { status: 403 });
     }
 
@@ -39,9 +39,9 @@ export async function GET(
 
     return NextResponse.json({
       success: true,
-      trip: toTravellerTripDTO(trip, { includePhone: session.role === 'TRAVELLER' }),
+      trip: toTravellerTripDTO(trip, { includePhone: session.activeRole === 'TRAVELLER' }),
       compatibleOrders: compatibleOrders.map((o: any) =>
-        session.role === 'ADMIN' ? toAdminOrderDTO(o) : toTravellerOrderDTO(o)
+        session.activeRole === 'ADMIN' ? toAdminOrderDTO(o) : toTravellerOrderDTO(o)
       ),
       explanations,
       count: compatibleOrders.length,

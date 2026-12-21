@@ -20,7 +20,7 @@ export async function GET(req: NextRequest) {
     }
 
     const query: any = {};
-    if (session.role === 'TRAVELLER') {
+    if (session.activeRole === 'TRAVELLER') {
       query.travellerId = session.userId;
     }
 
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       success: true,
       trips: trips.map((t: any) =>
-        toTravellerTripDTO(t, { includePhone: session.role === 'TRAVELLER' })
+        toTravellerTripDTO(t, { includePhone: session.activeRole === 'TRAVELLER' })
       ),
     });
   } catch (err: any) {
@@ -102,7 +102,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      trip: toTravellerTripDTO(trip.toObject(), { includePhone: session.role === 'TRAVELLER' }),
+      trip: toTravellerTripDTO(trip.toObject(), { includePhone: session.activeRole === 'TRAVELLER' }),
       isKycVerified: true,
     });
   } catch (err: any) {

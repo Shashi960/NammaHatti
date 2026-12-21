@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
     const status = url.searchParams.get('status');
 
     const query: any = {};
-    if (session.role === 'TRAVELLER') {
+    if (session.activeRole === 'TRAVELLER') {
       query.$or = [{ travellerId: session.userId }, { status: 'OPEN', travellerId: session.userId }];
     }
 
@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
         return toRoutePoolDTO(
           p,
           orders.map((o: any) =>
-            session.role === 'ADMIN' ? toAdminOrderDTO(o) : toTravellerOrderDTO(o)
+            session.activeRole === 'ADMIN' ? toAdminOrderDTO(o) : toTravellerOrderDTO(o)
           )
         );
       })
@@ -81,7 +81,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Trip not found' }, { status: 404 });
     }
 
-    if (trip.travellerId !== session.userId && session.role !== 'ADMIN') {
+    if (trip.travellerId !== session.userId && session.activeRole !== 'ADMIN') {
       return NextResponse.json({ error: 'Forbidden: You do not own this trip' }, { status: 403 });
     }
 

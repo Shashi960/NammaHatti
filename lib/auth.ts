@@ -7,7 +7,10 @@ import { UserModel } from '@/models/User';
 import { PartnerProfileModel } from '@/models/PartnerProfile';
 import { PartnerLocalityModel } from '@/models/PartnerLocality';
 import { KYCVerificationModel } from '@/models/KYCVerification';
-import { getAdminPartnerApprovalReadiness } from './partnerVerification';
+import {
+  getAdminPartnerApprovalReadiness,
+  isMockVerificationBlockedInProduction,
+} from './partnerVerification';
 import { verifyCsrfOrigin } from './security';
 
 const VALID_ROLES: readonly UserRole[] = ['CUSTOMER', 'SHOP', 'TRAVELLER', 'ADMIN'];
@@ -120,12 +123,7 @@ export async function getAuthenticatedSession(req?: NextRequest): Promise<UserSe
       isKycVerified =
         profile.verificationStatus === 'VERIFIED' &&
         readiness.ready &&
-        !(
-          kyc?.providerName === 'MockKYCProvider' &&
-          profile.isDevelopmentMockVerification === true &&
-          process.env.NODE_ENV === 'production' &&
-          process.env.ALLOW_MOCK_INTEGRATIONS !== 'true'
-        );
+        !isMockVerificationBlockedInProduction(profile, kyc);
     }
   }
 

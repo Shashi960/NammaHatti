@@ -63,8 +63,8 @@ export async function GET(req: NextRequest) {
     const sanitized = orders.map((ord: any) => {
       if (session.activeRole === 'ADMIN') return toAdminOrderDTO(ord);
       if (session.activeRole === 'SHOP') return toShopOrderDTO(ord);
-      if (ord.customerId === session.userId) return toCustomerOrderDTO(ord);
-      return toTravellerOrderDTO(ord);
+      if (session.activeRole === 'TRAVELLER') return toTravellerOrderDTO(ord);
+      return toCustomerOrderDTO(ord);
     });
 
     return NextResponse.json({ success: true, count: sanitized.length, orders: sanitized });

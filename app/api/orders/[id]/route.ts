@@ -46,9 +46,9 @@ export async function GET(
         ? await ShopModel.findById(order.shopId).select('ownerId').lean()
         : null;
 
-    const isOwner = order.customerId === session.userId;
+    const isOwner = session.activeRole === 'CUSTOMER' && order.customerId === session.userId;
     const isShop = Boolean(session.activeRole === 'SHOP' && orderShop?.ownerId === session.userId);
-    const isTraveller = order.travellerId === session.userId;
+    const isTraveller = session.activeRole === 'TRAVELLER' && order.travellerId === session.userId;
     const isAdmin = session.activeRole === 'ADMIN';
 
     if (!isOwner && !isShop && !isTraveller && !isAdmin) {

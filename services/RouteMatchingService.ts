@@ -4,7 +4,10 @@ import { RoutePoolModel } from '@/models/RoutePool';
 import { PartnerLocalityModel } from '@/models/PartnerLocality';
 import { PartnerProfileModel } from '@/models/PartnerProfile';
 import { KYCVerificationModel } from '@/models/KYCVerification';
-import { getAdminPartnerApprovalReadiness } from '@/lib/partnerVerification';
+import {
+  getAdminPartnerApprovalReadiness,
+  isMockVerificationBlockedInProduction,
+} from '@/lib/partnerVerification';
 import { BusinessRulesModel } from '@/models/BusinessRules';
 import { TravellerTripModel } from '@/models/TravellerTrip';
 import { ShopModel } from '@/models/Shop';
@@ -47,11 +50,7 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
       PartnerLocalityModel.findOne({ partnerId: travellerId }).lean(),
     ]);
     const readiness = getAdminPartnerApprovalReadiness(profile, locality);
-    const blockedByMockProd =
-      profile?.isDevelopmentMockVerification === true &&
-      kyc?.providerName === 'MockKYCProvider' &&
-      process.env.NODE_ENV === 'production' &&
-      process.env.ALLOW_MOCK_INTEGRATIONS !== 'true';
+    const blockedByMockProd = isMockVerificationBlockedInProduction(profile, kyc);
     if (
       !profile ||
       profile.verificationStatus !== 'VERIFIED' ||
@@ -304,12 +303,7 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
         `KYC / Partner verification incomplete: ${readiness.missingChecks[0] || 'Manual verification and admin approval required'}`
       );
     }
-    if (
-      profile.isDevelopmentMockVerification === true &&
-      kyc?.providerName === 'MockKYCProvider' &&
-      process.env.NODE_ENV === 'production' &&
-      process.env.ALLOW_MOCK_INTEGRATIONS !== 'true'
-    ) {
+    if (isMockVerificationBlockedInProduction(profile, kyc)) {
       throw new Error('Mock KYC verification cannot authorize production delivery operations');
     }
     if (
@@ -323,9 +317,13 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
     const { result } = await runWithTransaction(async (session) => {
       const opt = session ? { session } : {};
 
-      // 2. Atomically lock RoutePool from OPEN -> ACCEPTED
+      // 2. Atomically lock RoutePool from OPEN -> ACCEPTED (never let another partner claim a trip pool owned by someone else)
       const lockedPool = await RoutePoolModel.findOneAndUpdate(
-        { _id: poolId, status: 'OPEN' },
+        {
+          _id: poolId,
+          status: 'OPEN',
+          $or: [{ travellerId: { $in: ['', null] } }, { travellerId }, { travellerId: { $exists: false } }],
+        },
         {
           $set: {
             status: 'ACCEPTED',
@@ -340,6 +338,9 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
       if (!lockedPool) {
         const existing: any = await RoutePoolModel.findById(poolId, null, opt).lean();
         if (!existing) throw new Error('Route pool not found');
+        if (existing.travellerId && existing.travellerId !== travellerId && existing.status === 'OPEN') {
+          throw new Error('Forbidden: Another partner owns this route pool');
+        }
         throw new Error(`Route pool is already ${existing.status}`);
       }
 

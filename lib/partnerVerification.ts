@@ -248,11 +248,7 @@ export function getAdminPartnerApprovalReadiness(
     }
   }
 
-  if (
-    profile.isDevelopmentMockVerification === true &&
-    process.env.NODE_ENV === 'production' &&
-    process.env.ALLOW_MOCK_INTEGRATIONS !== 'true'
-  ) {
+  if (isMockVerificationBlockedInProduction(profile)) {
     missingChecks.push(
       'Development/mock KYC record cannot authorize production partner operations'
     );
@@ -262,4 +258,27 @@ export function getAdminPartnerApprovalReadiness(
     ready: missingChecks.length === 0,
     missingChecks,
   };
+}
+
+/**
+ * Blocks legacy/development MockKYC records in production unless ALLOW_MOCK_INTEGRATIONS=true.
+ * Genuinely manually verified partners with ZERO KYCVerification records pass cleanly (`false`).
+ */
+export function isMockVerificationBlockedInProduction(
+  profile: { isDevelopmentMockVerification?: boolean; identityChecked?: boolean } | null | undefined,
+  legacyKyc?: { providerName?: string } | null
+): boolean {
+  if (
+    process.env.NODE_ENV !== 'production' ||
+    process.env.ALLOW_MOCK_INTEGRATIONS === 'true'
+  ) {
+    return false;
+  }
+  if (profile?.isDevelopmentMockVerification === true) {
+    return true;
+  }
+  if (legacyKyc?.providerName === 'MockKYCProvider' && !profile?.identityChecked) {
+    return true;
+  }
+  return false;
 }

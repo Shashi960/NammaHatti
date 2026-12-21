@@ -47,7 +47,7 @@ export async function POST(
     const msg = err?.message || 'Failed to accept route pool';
     const status = msg.includes('already') || msg.includes('claimed')
       ? 409
-      : msg.includes('KYC') || msg.includes('locality')
+      : msg.includes('KYC') || msg.includes('locality') || msg.includes('Forbidden')
       ? 403
       : msg.includes('not found')
       ? 404

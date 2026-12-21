@@ -36,7 +36,7 @@ export async function POST(
         {
           _id: id,
           status: { $in: ['ACCEPTED', 'IN_PROGRESS'] },
-          ...(session.role === 'ADMIN' ? {} : { travellerId: session.userId }),
+          ...(session.activeRole === 'ADMIN' ? {} : { travellerId: session.userId }),
           pickupStops: {
             $elemMatch: { shopId, isPickedUp: false },
           },
@@ -53,7 +53,7 @@ export async function POST(
       if (!pool) {
         const existing: any = await RoutePoolModel.findById(id, null, opt).lean();
         if (!existing) return { errorStatus: 404, errorMsg: 'Route pool not found' };
-        if (existing.travellerId !== session.userId && session.role !== 'ADMIN') {
+        if (existing.travellerId !== session.userId && session.activeRole !== 'ADMIN') {
           return { errorStatus: 403, errorMsg: 'Forbidden: You are not assigned to this pool' };
         }
         const stop = existing.pickupStops?.find((s: any) => s.shopId === shopId);

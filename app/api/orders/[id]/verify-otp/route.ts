@@ -63,7 +63,7 @@ export async function POST(
         return { errorStatus: 404, errorBody: { error: 'Order not found' } };
       }
 
-      if (session.role === 'TRAVELLER' && order.travellerId !== session.userId) {
+      if (session.activeRole === 'TRAVELLER' && order.travellerId !== session.userId) {
         return {
           errorStatus: 403,
           errorBody: { error: 'You are not the assigned traveller for this order' },

@@ -7,6 +7,7 @@ import { PartnerLocalityModel } from '@/models/PartnerLocality';
 import { KYCVerificationModel } from '@/models/KYCVerification';
 import {
   getAdminPartnerApprovalReadiness,
+  isMockVerificationBlockedInProduction,
   isMotorizedVehicleType,
 } from './partnerVerification';
 
@@ -127,12 +128,7 @@ export async function authorizeOperationalDeliveryPartner(
     };
   }
 
-  if (
-    legacyKyc?.providerName === 'MockKYCProvider' &&
-    profile.isDevelopmentMockVerification === true &&
-    process.env.NODE_ENV === 'production' &&
-    process.env.ALLOW_MOCK_INTEGRATIONS !== 'true'
-  ) {
+  if (isMockVerificationBlockedInProduction(profile, legacyKyc)) {
     return {
       authorized: false,
       profile,
