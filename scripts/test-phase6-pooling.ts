@@ -769,7 +769,7 @@ async function run() {
     // [4] Live Partner Location Sharing, Navigation Post-Assign & Revocation (Sections 23 & 24)
     // ------------------------------------------------------------------
     console.log('\n[4] Navigation Links Post-Assign & Consent-Based Live Partner Location Tracking:');
-    const [assignedPoolsRes, shareOk, ownerATrackBefore, ownerBUnrelatedTrack] = await Promise.all([
+    const [assignedPoolsRes, shareOk] = await Promise.all([
       httpReq(`/api/traveller/route-pools`, { cookie: raceWinner.cookie }),
       httpReq('/api/partner/location', {
         method: 'POST',
@@ -782,13 +782,17 @@ async function run() {
           isSharingActive: true,
         },
       }),
+    ]);
+    const [ownerATrackBefore, ownerBUnrelatedTrack] = await Promise.all([
       httpReq(`/api/business/partner-tracking?storeId=${shopMid1._id}`, { cookie: ownerACookie }),
       httpReq(`/api/business/partner-tracking?storeId=${shopDetour._id}`, { cookie: ownerBCookie }),
     ]);
 
     const winningPoolDto = (assignedPoolsRes.data?.routePools || []).find((p: any) => p._id === winningPoolId);
     const assignedOrderDto = (winningPoolDto?.orders || []).find((o: any) => o._id === ordG1S1a._id.toString());
-    const shop1TrackRow = (ownerATrackBefore.data?.partners || [])[0];
+    const shop1TrackRow = (ownerATrackBefore.data?.partners || []).find(
+      (p: any) => p.partnerId === raceWinner.partner._id.toString()
+    );
 
     // Pick up ShopMid1 (marks order ordG1S1a PICKED_UP), then check shopMid1 tracking vanishes!
     // First test stale location warning if telemetry is > 90s old while ShopMid1 is unpicked
@@ -799,7 +803,9 @@ async function run() {
     const staleTrackRes = await httpReq(`/api/business/partner-tracking?storeId=${shopMid1._id}`, {
       cookie: ownerACookie,
     });
-    const staleRow = (staleTrackRes.data?.partners || [])[0];
+    const staleRow = (staleTrackRes.data?.partners || []).find(
+      (p: any) => p.partnerId === raceWinner.partner._id.toString()
+    );
 
     const pickupShop1Res = await httpReq(`/api/partner/route-pools/${winningPoolId}/pickup-stop`, {
       method: 'POST',
@@ -809,6 +815,9 @@ async function run() {
     const ownerATrackAfterPickup = await httpReq(`/api/business/partner-tracking?storeId=${shopMid1._id}`, {
       cookie: ownerACookie,
     });
+    const winnerAfterPickupRow = (ownerATrackAfterPickup.data?.partners || []).find(
+      (p: any) => p.partnerId === raceWinner.partner._id.toString()
+    );
 
     // Unready order cannot be picked up (Rule 17)
     const pickupUnreadyAttempt = await httpReq(`/api/orders/${ordUnready._id}/status`, {
@@ -821,16 +830,17 @@ async function run() {
       Boolean(assignedOrderDto?.deliveryLocation?.formattedAddress?.includes('HOUSE-SECRET-77A')) &&
         shareOk.status === 200 &&
         ownerATrackBefore.status === 200 &&
-        Boolean(shop1TrackRow) &&
+        Boolean(shop1TrackRow?.locationAvailable) &&
         shop1TrackRow.partnerName === raceWinner.partner.name &&
         Boolean(staleRow?.isStale) &&
         !JSON.stringify(ownerATrackBefore.data).includes('Verified Residence') &&
         (ownerBUnrelatedTrack.data?.partners || []).length === 0 &&
         pickupShop1Res.status === 200 &&
-        (ownerATrackAfterPickup.data?.partners || []).length === 0 &&
+        winnerAfterPickupRow?.locationAvailable === false &&
+        winnerAfterPickupRow?.latitude === null &&
         (pickupUnreadyAttempt.status === 400 || pickupUnreadyAttempt.status === 403),
-      'Assigned partner unlocks customer address, shares live GPS strictly to assigned unpicked shop without exposing residence, flags stale telemetry, clears tracking upon pickup completion, and blocks unready pickups',
-      `addr=${Boolean(assignedOrderDto?.deliveryLocation?.formattedAddress)} share=${shareOk.status} track1=${ownerATrackBefore.data?.partners?.length} stale=${staleRow?.isStale} unrel=${ownerBUnrelatedTrack.data?.partners?.length} afterPk=${ownerATrackAfterPickup.data?.partners?.length} urPk=${pickupUnreadyAttempt.status}`
+      'Assigned partner unlocks customer address, shares live GPS strictly to assigned unpicked shop without exposing residence, flags stale telemetry, revokes GPS sharing upon pickup completion, and blocks unready pickups',
+      `addr=${Boolean(assignedOrderDto?.deliveryLocation?.formattedAddress)} share=${shareOk.status} locBefore=${shop1TrackRow?.locationAvailable} stale=${staleRow?.isStale} unrel=${ownerBUnrelatedTrack.data?.partners?.length} locAfter=${winnerAfterPickupRow?.locationAvailable} urPk=${pickupUnreadyAttempt.status}`
     );
 
     // ------------------------------------------------------------------
