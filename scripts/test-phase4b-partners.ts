@@ -235,7 +235,7 @@ async function run() {
 
     const custCookie = extractCookie(custReg.setCookie);
     const ownerCookie = extractCookie(ownerReg.setCookie);
-    let p1Cookie = extractCookie(p1Reg.setCookie);
+    const p1Cookie = extractCookie(p1Reg.setCookie);
     const p2Cookie = extractCookie(p2Reg.setCookie);
     let p3Cookie = extractCookie(p3Reg.setCookie);
 
