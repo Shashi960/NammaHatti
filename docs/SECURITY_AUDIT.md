@@ -65,9 +65,9 @@ Each item required by Phase 0 was verified directly against the current source f
 - **[HIGH-05] Incomplete Verification Lifecycle & Live Overwrite on Approved Shop Edits** — **VERIFIED**
   - **Where:** `models/Shop.ts` lines 42–47, `app/api/shops/[id]/route.ts` lines 74–95.
   - **Details:** `verificationStatus` lacks `DRAFT`, `UNDER_REVIEW`, and `ADDITIONAL_INFORMATION_REQUIRED`; editing an approved shop's name, address, or coordinates in `PUT /api/shops/[id]` updates the live public listing immediately rather than holding pending changes for admin approval (B4).
-- **[HIGH-06] Mixed-Role UI Shells & Client-Side-Only Page Guards** — **VERIFIED**
-  - **Where:** `components/Navbar.tsx`, `components/MobileBottomNav.tsx`, `app/**/page.tsx`, `middleware` (absent).
-  - **Details:** Customer cart/search/location UI shares the same chrome with Commuter CTA (`Earn on Commute`) and single-role dashboard routes; users cannot switch between multiple roles on one account (`roles[]` + active role on server), and `/customer/*`, `/business/*`, `/partner/*`, `/admin/*` shells do not exist yet. Page components rely only on client-side `if (!user)` checks rather than SSR/layout/server guards.
+- **[HIGH-06] Mixed-Role UI Shells & Client-Side-Only Page Guards** — **RESOLVED IN PHASE 2**
+  - **Where:** `components/shells/{CustomerShell,BusinessShell,PartnerShell,AdminShell,RoleSwitcher,RoleAccessDenied,PublicStorefrontChrome}.tsx`, `lib/serverPageAuth.ts`, `lib/redirects.ts`, `app/{customer,business,partner,admin}/layout.tsx`, `app/api/auth/switch-role/route.ts`.
+  - **Resolution:** Separated all four workspaces onto independent layouts with server-side `requirePageRole()` guards, database-authoritative `roles[]` and `activeRole` session checks, isolated `ADMIN` authentication, server-validated role switching, open-redirect sanitization (`sanitizeRelativeRedirect`), and guarded legacy URL redirects.
 - **[HIGH-07] Route-Pool Creation Allows Duplicate Order References Across Open Pools & Lacks Corridor Matching** — **VERIFIED**
   - **Where:** `services/RouteMatchingService.ts` lines 75–181 & 183–264.
   - **Details:** Multiple `OPEN` pools can include the same unassigned order until one accepts; matching ignores pickup route-corridor geometry, shop opening hours, preparation deadlines, and road distances.
@@ -80,9 +80,23 @@ Each item required by Phase 0 was verified directly against the current source f
 - **[MED-01] `GET /api/shops?all=true` Remains on Public Route Pattern** — **VERIFIED** (`app/api/shops/route.ts` lines 23–33). Although guarded for `ADMIN`, Phase 1 requires removing `?all=true` and serving all/pending stores via dedicated `/api/admin/*` endpoints.
 - **[MED-02] In-Memory Geo Filtering Breaks Pagination Totals (`$geoNear` / `$geoWithin` Needed)** — **VERIFIED** (`app/api/shops/route.ts` lines 91–95; `app/api/products/route.ts` lines 61–106). `totalCount` is computed before distance radius filtering, causing mismatched page totals.
 - **[MED-03] Standalone MongoDB Without Replica Set (`transactionsSupported: false`)** — **VERIFIED** (`GET /api/health`). Multi-shop checkout, cancellation, route-pool acceptance, and delivery OTP completion rely on compensating rollbacks locally until MongoDB runs as a replica set (`rs0`) with `REQUIRE_DB_TRANSACTIONS=true`.
-- **[MED-04] Static Dev JWT Secret Fallback Outside Production** — **VERIFIED** (`lib/config.ts` lines 31–38). Safe in production (throws fatal error), but generates a fixed dev string when `JWT_SECRET` is omitted locally rather than requiring an explicit dev `.env.local` secret or random process secret.
-- **[MED-05] Moderate Dependency Advisory in `semver` (`6.0.0-6.3.1`)** — **VERIFIED** via `npm audit --json`.
-- **[MED-06] Legacy Plaintext `deliveryOtp` Read Fallback** — **VERIFIED** (`lib/dto.ts` line 63, `verify-otp/route.ts` line 111) still exists alongside encrypted/hashed OTP fields.
+- **[MED-04] Static Dev JWT Secret Fallback Outside Production** — **CONFIRMED NON-BLOCKING IN PHASE 2 (HARDENED FOR PROD)** (`lib/config.ts` lines 31–38). Production runtime throws a fatal error if `JWT_SECRET` is missing, placeholder, or weak; outside `NODE_ENV === 'production'`, a static fallback remains only if `.env.local` omits `JWT_SECRET`. Tracked as an optional dev-hygiene hardening item and does not affect production or Phase 2 isolation.
+- **[MED-05] Moderate Dependency Advisory in `semver` (`6.0.0-6.3.1`)** — **RESOLVED IN PHASE 1** (`npm audit` reports `0 vulnerabilities`).
+- **[MED-06] Legacy Plaintext `deliveryOtp` Read Fallback** — **OPEN — MANDATORY STAGING PREREQUISITE** (`lib/dto.ts`, `app/api/orders/[id]/verify-otp/route.ts`). Retained intentionally until an idempotent OTP migration script backfills/expires legacy plaintext orders; **must be removed prior to the first staging deployment**.
+
+---
+
+## 5. Remediation Status Summary (Through Phase 2)
+
+| ID | Status | Phase Resolved / Notes |
+| :--- | :--- | :--- |
+| `CRIT-01`, `MED-05` | **Resolved** | Phase 1: Upgraded `mongoose@^9.x` and `semver`, `npm audit` -> `0 vulnerabilities`. |
+| `HIGH-01`, `HIGH-02`, `HIGH-08`, `MED-01` | **Resolved** | Phase 1: Verified-shop product enforcement, removed `deliveryOtp` from `toAdminOrderDTO`, DTO allowlists across APIs, removed `?all=true` from public `/api/shops`. |
+| `HIGH-06` | **Resolved** | Phase 2: 4 role shells (`/customer/*`, `/business/*`, `/partner/*`, `/admin/*`), SSR `requirePageRole`, `roles[]`/`activeRole`, `POST /api/auth/switch-role`, legacy redirects + open-redirect protection. |
+| `MED-04` | **Confirmed (Dev-only)** | Verified in Phase 2: Production fails closed; dev fallback applies only outside production when `JWT_SECRET` is unset locally. |
+| `MED-06` | **Open (Staging Gate)** | Legacy plaintext OTP fallback cannot be removed without a migration; **mandatory prerequisite before first staging deployment**. |
+| `HIGH-04`, `HIGH-05` | **Open (Tier 1 Phases 3–4)** | Scheduled for Phase 3 (`ownerId` multi-store decoupling, `User.shopId` removal) and Phase 4 (full verification lifecycle, staged edits, admin red flags). |
+| `HIGH-03`, `HIGH-07`, `MED-02` | **Open (Tier 2 Phases 5–7)** | Scheduled for Phases 5–7 (`$geoNear` pagination, corridor route matching, Pickup PIN & custody). |
 
 ### LOW
 
