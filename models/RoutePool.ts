@@ -17,6 +17,8 @@ export interface IRoutePool extends Document {
   status: RoutePoolStatus;
   estimatedExtraTimeMinutes: number;
   estimatedEarnings: number;
+  requiresAdminResolution?: boolean;
+  suspensionFlagReason?: string;
   acceptedAt?: Date;
   completedAt?: Date;
   createdAt: Date;
@@ -57,6 +59,8 @@ const RoutePoolSchema = new Schema<IRoutePool>(
     },
     estimatedExtraTimeMinutes: { type: Number, default: 15 },
     estimatedEarnings: { type: Number, default: 0 },
+    requiresAdminResolution: { type: Boolean, default: false, index: true },
+    suspensionFlagReason: { type: String, default: '' },
     acceptedAt: { type: Date },
     completedAt: { type: Date },
   },

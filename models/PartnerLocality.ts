@@ -13,7 +13,8 @@ export interface IPartnerLocality extends Document {
   verifiedAt?: Date;
   verifiedBy?: string;
   verificationStatus: 'PENDING_VERIFICATION' | 'ADMIN_APPROVED' | 'REJECTED';
-  pendingChange?: PendingLocalityChange | null;
+  reviewVersion: number;
+  pendingChange?: (PendingLocalityChange & { supportingEvidenceUrls?: string[] }) | null;
   history: LocalityHistory[];
   createdAt: Date;
   updatedAt: Date;
@@ -57,6 +58,7 @@ const PendingLocalityChangeSchema = new Schema(
     },
     requestedAt: { type: Date, default: Date.now },
     reason: { type: String, default: '' },
+    supportingEvidenceUrls: { type: [String], default: [] },
     rejectionReason: { type: String },
   },
   { _id: false }
@@ -77,9 +79,10 @@ const PartnerLocalitySchema = new Schema<IPartnerLocality>(
     verificationStatus: {
       type: String,
       enum: ['PENDING_VERIFICATION', 'ADMIN_APPROVED', 'REJECTED'],
-      default: 'ADMIN_APPROVED',
+      default: 'PENDING_VERIFICATION',
       index: true,
     },
+    reviewVersion: { type: Number, default: 0 },
     pendingChange: { type: PendingLocalityChangeSchema, default: null },
     history: { type: [LocalityHistorySchema], default: [] },
   },

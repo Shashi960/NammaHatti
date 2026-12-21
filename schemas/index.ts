@@ -91,6 +91,70 @@ export const localityChangeRequestSchema = z.object({
   longitude: z.number().min(-180).max(180),
   radiusKm: z.number().min(1).max(7).default(5),
   reason: z.string().optional().default('Partner requested locality verification'),
+  supportingEvidenceUrls: z.array(z.string().max(300)).max(6).optional().default([]),
+});
+
+export const FORBIDDEN_PARTNER_SENSITIVE_KEYS = [
+  'aadhaar',
+  'aadhaarNumber',
+  'aadhar',
+  'aadharNumber',
+  'pan',
+  'panNumber',
+  'drivingLicenceNumber',
+  'drivingLicenseNumber',
+  'licenceNumber',
+  'licenseNumber',
+  'dlNumber',
+  'vehicleRegistrationNumber',
+  'registrationNumber',
+  'rcNumber',
+  'dob',
+  'dateOfBirth',
+  'emergencyContact',
+  'emergencyContactName',
+  'emergencyContactPhone',
+  'identityDocumentImage',
+  'identityDocumentUrl',
+  'aadhaarImage',
+  'aadhaarImageUrl',
+  'panImage',
+  'dlImage',
+  'videoRecordingUrl',
+] as const;
+
+export function findForbiddenPartnerFields(payload: Record<string, unknown> | null | undefined): string[] {
+  if (!payload || typeof payload !== 'object') return [];
+  const lowerForbidden = new Set(FORBIDDEN_PARTNER_SENSITIVE_KEYS.map((k) => k.toLowerCase()));
+  const found: string[] = [];
+  for (const key of Object.keys(payload)) {
+    const val = payload[key];
+    if (lowerForbidden.has(key.toLowerCase()) && val !== undefined && val !== null && val !== '') {
+      found.push(key);
+    }
+  }
+  return found;
+}
+
+export const partnerApplicationSchema = z.object({
+  fullName: z.string().min(2, 'Full name is required').max(120).optional().default(''),
+  email: z.string().email('Valid email address required').max(160).optional(),
+  phone: z.string().min(7, 'Valid mobile number required').max(32).optional().default(''),
+  profilePhotoUrl: z.string().max(300).optional().default(''),
+  residentialAddress: z.string().max(400).optional().default(''),
+  vehicleType: z
+    .enum(['WALKING', 'BICYCLE', 'TWO_WHEELER', 'THREE_WHEELER', 'FOUR_WHEELER'])
+    .default('BICYCLE'),
+  hasValidDrivingLicenceDeclared: z.boolean().optional().default(false),
+  hasVehicleEligibilityDeclared: z.boolean().optional().default(false),
+  maxPackageCapacity: z.coerce.number().int().min(1).max(20).default(5),
+  maxWeightKg: z.coerce.number().min(1).max(50).default(15),
+  preferredTravelAreas: z.array(z.string().min(1).max(120)).max(15).optional().default([]),
+  supportingEvidenceUrls: z.array(z.string().max(300)).max(6).optional().default([]),
+  age18PlusDeclared: z.boolean().optional().default(false),
+  consentAccepted: z.boolean().optional().default(false),
+  locality: localityChangeRequestSchema.optional(),
+  responseNote: z.string().max(500).optional().default(''),
 });
 
 export const checkoutSchema = z.object({

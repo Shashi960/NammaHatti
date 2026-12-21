@@ -236,11 +236,95 @@ export function toRoutePoolDTO(pool: any, ordersDto?: any[]) {
     status: pool.status,
     estimatedExtraTimeMinutes: pool.estimatedExtraTimeMinutes,
     estimatedEarnings: pool.estimatedEarnings,
+    requiresAdminResolution: Boolean(pool.requiresAdminResolution),
+    suspensionFlagReason: pool.suspensionFlagReason || '',
     acceptedAt: pool.acceptedAt,
     completedAt: pool.completedAt,
     createdAt: pool.createdAt,
     updatedAt: pool.updatedAt,
     ...(ordersDto !== undefined ? { orders: ordersDto } : {}),
+  };
+}
+
+export function toPartnerProfileDTO(profile: any) {
+  if (!profile) return null;
+  return {
+    _id: stringifyId(profile._id),
+    partnerId: String(profile.partnerId || ''),
+    verificationStatus: profile.verificationStatus || 'DRAFT',
+    fullName: profile.fullName || '',
+    email: profile.email || '',
+    phone: profile.phone || '',
+    profilePhotoUrl: profile.profilePhotoUrl || '',
+    residentialAddress: profile.residentialAddress || '',
+    vehicleType: profile.vehicleType || 'BICYCLE',
+    requiresLicence: Boolean(profile.requiresLicence),
+    hasValidDrivingLicenceDeclared: Boolean(profile.hasValidDrivingLicenceDeclared),
+    hasVehicleEligibilityDeclared: Boolean(profile.hasVehicleEligibilityDeclared),
+    maxPackageCapacity: profile.maxPackageCapacity ?? 5,
+    maxWeightKg: profile.maxWeightKg ?? 15,
+    preferredTravelAreas: Array.isArray(profile.preferredTravelAreas)
+      ? profile.preferredTravelAreas
+      : [],
+    supportingEvidenceUrls: Array.isArray(profile.supportingEvidenceUrls)
+      ? profile.supportingEvidenceUrls
+      : [],
+    age18PlusDeclared: Boolean(profile.age18PlusDeclared),
+    age18PlusConfirmed: Boolean(profile.age18PlusConfirmed),
+    ageConfirmedBy: profile.ageConfirmedBy || '',
+    ageConfirmedAt: profile.ageConfirmedAt || null,
+    identityChecked: Boolean(profile.identityChecked),
+    identityCheckedBy: profile.identityCheckedBy || '',
+    identityCheckedAt: profile.identityCheckedAt || null,
+    identityCheckMethod: profile.identityCheckMethod || '',
+    identityCheckNote: profile.identityCheckNote || '',
+    contactVerified: Boolean(profile.contactVerified),
+    contactVerifiedBy: profile.contactVerifiedBy || '',
+    contactVerifiedAt: profile.contactVerifiedAt || null,
+    contactVerificationMethod: profile.contactVerificationMethod || '',
+    contactVerificationNote: profile.contactVerificationNote || '',
+    drivingLicenceChecked: Boolean(profile.drivingLicenceChecked),
+    vehicleDocsChecked: Boolean(profile.vehicleDocsChecked),
+    vehicleCheckNote: profile.vehicleCheckNote || '',
+    isDevelopmentMockVerification: Boolean(profile.isDevelopmentMockVerification),
+    requiresManualLegacyReview: Boolean(profile.requiresManualLegacyReview),
+    reviewVersion: profile.reviewVersion ?? 0,
+    submissionAttempts: profile.submissionAttempts ?? 0,
+    submittedAt: profile.submittedAt || null,
+    lastReviewedBy: profile.lastReviewedBy || '',
+    lastReviewedAt: profile.lastReviewedAt || null,
+    decisionReason: profile.decisionReason || '',
+    additionalInfoRequest: profile.additionalInfoRequest || '',
+    consentVersion: profile.consentVersion || '',
+    consentAcceptedAt: profile.consentAcceptedAt || null,
+    verificationHistory: Array.isArray(profile.verificationHistory)
+      ? profile.verificationHistory
+      : [],
+    createdAt: profile.createdAt,
+    updatedAt: profile.updatedAt,
+  };
+}
+
+export function toPartnerLocalityDTO(loc: any) {
+  if (!loc) return null;
+  return {
+    _id: stringifyId(loc._id),
+    partnerId: String(loc.partnerId || ''),
+    localityName: loc.localityName || '',
+    city: loc.city || '',
+    district: loc.district || '',
+    state: loc.state || '',
+    postalCode: loc.postalCode || '',
+    centroid: loc.centroid,
+    radiusKm: loc.radiusKm ?? 5,
+    verifiedAt: loc.verifiedAt || null,
+    verifiedBy: loc.verifiedBy || '',
+    verificationStatus: loc.verificationStatus || 'PENDING_VERIFICATION',
+    reviewVersion: loc.reviewVersion ?? 0,
+    pendingChange: loc.pendingChange || null,
+    history: Array.isArray(loc.history) ? loc.history : [],
+    createdAt: loc.createdAt,
+    updatedAt: loc.updatedAt,
   };
 }
 

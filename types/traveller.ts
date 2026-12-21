@@ -1,6 +1,99 @@
 import { Location, GeoJSONPoint } from './location';
 
-export type KYCStatus = 'PENDING' | 'VERIFIED' | 'REJECTED' | 'SUSPENDED';
+export type KYCStatus =
+  | 'DRAFT'
+  | 'PENDING'
+  | 'PENDING_VERIFICATION'
+  | 'UNDER_REVIEW'
+  | 'ADDITIONAL_INFORMATION_REQUIRED'
+  | 'VERIFIED'
+  | 'REJECTED'
+  | 'SUSPENDED';
+
+export type PartnerVerificationStatus =
+  | 'DRAFT'
+  | 'PENDING_VERIFICATION'
+  | 'UNDER_REVIEW'
+  | 'ADDITIONAL_INFORMATION_REQUIRED'
+  | 'VERIFIED'
+  | 'REJECTED'
+  | 'SUSPENDED';
+
+export type PartnerVehicleType =
+  | 'WALKING'
+  | 'BICYCLE'
+  | 'TWO_WHEELER'
+  | 'THREE_WHEELER'
+  | 'FOUR_WHEELER';
+
+export type PartnerIdentityCheckMethod = 'IN_PERSON' | 'VIDEO_CHECK';
+export type PartnerContactMethod = 'PHONE_CALL' | 'IN_PERSON_VISIT';
+
+export interface PartnerVerificationHistoryEntry {
+  status: string;
+  actorId: string;
+  actorEmail: string;
+  actorRole: string;
+  reason?: string;
+  createdAt: Date | string;
+}
+
+export interface PartnerRiskIndicator {
+  code: string;
+  label: string;
+  detail: string;
+  severity: 'INFO' | 'REVIEW';
+}
+
+export interface PartnerProfileDTO {
+  _id: string;
+  partnerId: string;
+  verificationStatus: PartnerVerificationStatus;
+  fullName: string;
+  email: string;
+  phone: string;
+  profilePhotoUrl: string;
+  residentialAddress: string;
+  vehicleType: PartnerVehicleType;
+  requiresLicence: boolean;
+  hasValidDrivingLicenceDeclared: boolean;
+  hasVehicleEligibilityDeclared: boolean;
+  maxPackageCapacity: number;
+  maxWeightKg: number;
+  preferredTravelAreas: string[];
+  supportingEvidenceUrls: string[];
+  age18PlusDeclared: boolean;
+  age18PlusConfirmed: boolean;
+  ageConfirmedBy?: string;
+  ageConfirmedAt?: Date | string | null;
+  identityChecked: boolean;
+  identityCheckedBy?: string;
+  identityCheckedAt?: Date | string | null;
+  identityCheckMethod: string;
+  identityCheckNote: string;
+  contactVerified: boolean;
+  contactVerifiedBy?: string;
+  contactVerifiedAt?: Date | string | null;
+  contactVerificationMethod: string;
+  contactVerificationNote: string;
+  drivingLicenceChecked: boolean;
+  vehicleDocsChecked: boolean;
+  vehicleCheckNote: string;
+  isDevelopmentMockVerification?: boolean;
+  requiresManualLegacyReview?: boolean;
+  reviewVersion: number;
+  submissionAttempts: number;
+  submittedAt?: Date | string | null;
+  lastReviewedBy?: string;
+  lastReviewedAt?: Date | string | null;
+  decisionReason: string;
+  additionalInfoRequest: string;
+  consentVersion: string;
+  consentAcceptedAt?: Date | string | null;
+  verificationHistory: PartnerVerificationHistoryEntry[];
+  createdAt?: Date | string;
+  updatedAt?: Date | string;
+}
 
 export interface LocalityCentroid {
   latitude: number;
