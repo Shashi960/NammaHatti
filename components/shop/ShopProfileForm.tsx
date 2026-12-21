@@ -168,7 +168,7 @@ export function ShopProfileForm({
       }
 
       await refreshUser();
-      router.push('/shop/dashboard');
+      router.push('/business/dashboard');
     } catch {
       setError(
         mode === 'edit'
