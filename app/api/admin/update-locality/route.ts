@@ -3,7 +3,9 @@ import { connectDB } from '@/lib/mongodb';
 import { AdminActionModel } from '@/models/AdminAction';
 import { PartnerLocalityModel } from '@/models/PartnerLocality';
 import { requireAuthenticatedRequest } from '@/lib/auth';
+import { getClientIp } from '@/lib/security';
 import { kycService } from '@/services/KYCService';
+import { toPartnerLocalityDTO } from '@/lib/dto';
 import { notificationService } from '@/services/NotificationService';
 
 export async function POST(req: NextRequest) {
@@ -12,7 +14,11 @@ export async function POST(req: NextRequest) {
     if (auth.errorResponse) return auth.errorResponse;
     const session = auth.session;
 
-    const body = await req.json();
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid JSON request payload' }, { status: 400 });
+    }
+
     const {
       partnerId,
       decision,
@@ -25,6 +31,7 @@ export async function POST(req: NextRequest) {
       longitude,
       radiusKm,
       reason,
+      expectedReviewVersion,
     } = body;
 
     if (!partnerId) {
@@ -33,29 +40,71 @@ export async function POST(req: NextRequest) {
 
     await connectDB();
 
+    const existing = await PartnerLocalityModel.findOne({ partnerId });
+    if (
+      typeof expectedReviewVersion === 'number' &&
+      existing &&
+      (existing.reviewVersion ?? 0) !== expectedReviewVersion
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            'Optimistic concurrency conflict: Partner locality was modified by another administrator.',
+        },
+        { status: 409 }
+      );
+    }
+
     if (decision === 'REJECT') {
-      const existing = await PartnerLocalityModel.findOne({ partnerId });
       if (!existing) {
         return NextResponse.json({ error: 'Partner locality record not found' }, { status: 404 });
       }
+      const cleanReason = String(reason || '').trim().slice(0, 500);
+      if (!cleanReason) {
+        return NextResponse.json(
+          { error: 'A written reason is required to reject a residential locality change.' },
+          { status: 400 }
+        );
+      }
+
+      const prevStatus = existing.pendingChange?.status || existing.verificationStatus;
       if (existing.pendingChange) {
         existing.pendingChange.status = 'REJECTED';
-        existing.pendingChange.rejectionReason = reason || 'Rejected by administration';
+        existing.pendingChange.rejectionReason = cleanReason;
       } else {
         existing.verificationStatus = 'REJECTED';
       }
+      existing.reviewVersion = (existing.reviewVersion ?? 0) + 1;
       await existing.save();
 
       await AdminActionModel.create({
         adminId: session.userId,
         adminEmail: session.email,
+        actorRole: 'ADMIN',
         action: 'ADMIN_REJECT_PARTNER_LOCALITY',
         targetType: 'TRAVELLER',
         targetId: partnerId,
-        details: { reason },
+        previousStatus: prevStatus,
+        newStatus: 'REJECTED',
+        reason: cleanReason,
+        changedFields: ['pendingChange'],
+        ipAddress: getClientIp(req),
+        details: { reason: cleanReason },
       });
 
-      return NextResponse.json({ success: true, locality: existing.toObject() });
+      await notificationService.notify({
+        userId: partnerId,
+        title: 'Locality Change Request Declined',
+        message: `Your locality update was declined (${cleanReason}). Your previously approved residential locality remains active.`,
+        type: 'LOCALITY_REJECTED',
+        entityType: 'KYC',
+        entityId: partnerId,
+      });
+
+      return NextResponse.json({
+        success: true,
+        locality: toPartnerLocalityDTO(existing.toObject()),
+      });
     }
 
     // Approve pending change OR directly set admin-approved locality
@@ -71,9 +120,11 @@ export async function POST(req: NextRequest) {
     };
 
     if (decision === 'APPROVE_PENDING') {
-      const existing: any = await PartnerLocalityModel.findOne({ partnerId }).lean();
-      if (!existing?.pendingChange) {
-        return NextResponse.json({ error: 'No pending locality change found' }, { status: 404 });
+      if (!existing?.pendingChange || existing.pendingChange.status !== 'PENDING_VERIFICATION') {
+        return NextResponse.json(
+          { error: 'No pending locality change request found' },
+          { status: 404 }
+        );
       }
       const p = existing.pendingChange;
       targetData = {
@@ -110,35 +161,47 @@ export async function POST(req: NextRequest) {
       longitude: targetData.longitude,
       radiusKm: targetData.radiusKm || 5,
       verifiedBy: session.email,
-      reason: reason || 'Admin verified and updated residential locality',
+      reason: String(reason || 'Admin approved residential locality change').trim(),
     });
+
+    await PartnerLocalityModel.updateOne(
+      { partnerId },
+      { $inc: { reviewVersion: 1 } }
+    );
+    const updatedLoc: any = await PartnerLocalityModel.findOne({ partnerId }).lean();
 
     await AdminActionModel.create({
       adminId: session.userId,
       adminEmail: session.email,
-      action: 'ADMIN_UPDATE_PARTNER_LOCALITY',
+      actorRole: 'ADMIN',
+      action: 'ADMIN_APPROVE_PARTNER_LOCALITY',
       targetType: 'TRAVELLER',
       targetId: partnerId,
+      previousStatus: existing?.verificationStatus || 'PENDING_VERIFICATION',
+      newStatus: 'ADMIN_APPROVED',
+      reason: String(reason || 'Locality verified and approved').trim(),
+      changedFields: ['localityName', 'city', 'centroid', 'radiusKm'],
+      ipAddress: getClientIp(req),
       details: {
         localityName: locality.localityName,
         city: locality.city,
-        latitude: locality.centroid.latitude,
-        longitude: locality.centroid.longitude,
         radiusKm: locality.radiusKm,
-        reason,
       },
     });
 
     await notificationService.notify({
       userId: partnerId,
-      title: 'Locality Updated and Approved ✓',
-      message: `Your residential locality has been updated to "${locality.localityName}" (${locality.radiusKm} km radius) by administration.`,
-      type: 'KYC_STATUS_UPDATED',
+      title: 'Locality Approved ✓',
+      message: `Your residential locality is now approved as "${locality.localityName}" (${locality.radiusKm} km radius).`,
+      type: 'LOCALITY_APPROVED',
       entityType: 'KYC',
       entityId: partnerId,
     });
 
-    return NextResponse.json({ success: true, locality });
+    return NextResponse.json({
+      success: true,
+      locality: toPartnerLocalityDTO(updatedLoc || locality),
+    });
   } catch (err: any) {
     console.error('Admin update locality error:', err);
     return NextResponse.json({ error: 'Failed to update partner locality' }, { status: 500 });

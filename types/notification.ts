@@ -10,6 +10,8 @@ export type NotificationType =
   | 'ORDER_CANCELLED'
   | 'EARNINGS_CREDITED'
   | 'KYC_STATUS_UPDATED'
+  | 'LOCALITY_APPROVED'
+  | 'LOCALITY_REJECTED'
   | 'SYSTEM_ALERT';
 
 export interface Notification {

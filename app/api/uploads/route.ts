@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
-import { UploadAssetModel } from '@/models/UploadAsset';
+import { UploadAssetModel, UploadPurpose } from '@/models/UploadAsset';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
 import { checkRateLimit, getClientIp } from '@/lib/security';
@@ -13,9 +13,14 @@ import {
   UploadVisibility,
 } from '@/lib/uploads';
 
+const BANNED_ID_DOCUMENT_PATTERN =
+  /(aadhaar|aadhar|pan_?card|passport|voter_?id|driving_?licen[cs]e|dl_?(front|back|scan)|rc_?book|id_?card|gov_?id|identity_?doc)/i;
+
 export async function POST(req: NextRequest) {
   try {
-    const auth = await requireAuthenticatedRequest(req, ['SHOP', 'ADMIN'], { allowMultipart: true });
+    const auth = await requireAuthenticatedRequest(req, ['SHOP', 'TRAVELLER', 'ADMIN'], {
+      allowMultipart: true,
+    });
     if (auth.errorResponse) return auth.errorResponse;
     const session = auth.session;
 
@@ -30,34 +35,82 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const ip = getClientIp(req);
-    const rate = checkRateLimit(`uploads:store:${session.userId}:${ip}`, 40, 10 * 60 * 1000);
-    if (!rate.allowed) {
-      return NextResponse.json(
-        { error: 'Upload rate limit exceeded. Please wait and try again.' },
-        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
-      );
-    }
-
     const formData = await req.formData().catch(() => null);
     if (!formData) {
       return NextResponse.json({ error: 'Multipart form data required' }, { status: 400 });
     }
 
+    const purposeRaw = String(formData.get('purpose') || 'store_asset');
+    const purpose: UploadPurpose =
+      purposeRaw === 'partner_profile' || purposeRaw === 'partner_evidence'
+        ? purposeRaw
+        : 'store_asset';
+
+    const ip = getClientIp(req);
+    if (purpose === 'partner_profile' || purpose === 'partner_evidence') {
+      if (session.activeRole !== 'TRAVELLER' && session.activeRole !== 'ADMIN') {
+        return NextResponse.json(
+          { error: 'Forbidden: Partner role required for partner uploads' },
+          { status: 403 }
+        );
+      }
+      const limit = purpose === 'partner_profile' ? 10 : 12;
+      const partnerRate = checkRateLimit(
+        `uploads:${purpose}:${session.userId}:${ip}`,
+        limit,
+        15 * 60 * 1000
+      );
+      if (!partnerRate.allowed) {
+        return NextResponse.json(
+          { error: 'Partner upload rate limit exceeded. Please wait and try again.' },
+          { status: 429, headers: { 'Retry-After': String(partnerRate.retryAfterSeconds) } }
+        );
+      }
+    } else {
+      if (session.activeRole !== 'SHOP' && session.activeRole !== 'ADMIN') {
+        return NextResponse.json(
+          { error: 'Forbidden: Business role required for store uploads' },
+          { status: 403 }
+        );
+      }
+      const rate = checkRateLimit(`uploads:store:${session.userId}:${ip}`, 40, 10 * 60 * 1000);
+      if (!rate.allowed) {
+        return NextResponse.json(
+          { error: 'Upload rate limit exceeded. Please wait and try again.' },
+          { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
+        );
+      }
+    }
+
     const formStoreId = formData.get('storeId');
     const visibilityRaw = formData.get('visibility');
-    const visibility: UploadVisibility = visibilityRaw === 'private' ? 'private' : 'public';
+    const visibility: UploadVisibility =
+      purpose === 'partner_evidence'
+        ? 'private'
+        : visibilityRaw === 'private'
+        ? 'private'
+        : 'public';
     const fileEntry = formData.get('file');
+    const documentKind = String(formData.get('documentKind') || '');
 
     await connectDB();
-    const storeCheck = await authorizeBusinessStoreAccess(req, session, {
-      body: { storeId: typeof formStoreId === 'string' ? formStoreId : undefined },
-      requireExplicitStore: true,
-      allowAdmin: true,
-    });
-    if (storeCheck.errorResponse) return storeCheck.errorResponse;
+
+    let resolvedStoreId = '';
+    let resolvedOwnerId = session.userId;
+
+    if (purpose === 'store_asset') {
+      const storeCheck = await authorizeBusinessStoreAccess(req, session, {
+        body: { storeId: typeof formStoreId === 'string' ? formStoreId : undefined },
+        requireExplicitStore: true,
+        allowAdmin: true,
+      });
+      if (storeCheck.errorResponse) return storeCheck.errorResponse;
+      resolvedStoreId = storeCheck.shop._id.toString();
+      resolvedOwnerId = storeCheck.shop.ownerId;
+    }
 
     const fileObj = fileEntry as unknown as {
+      name?: string;
       size?: number;
       arrayBuffer?: () => Promise<ArrayBuffer>;
     } | null;
@@ -69,6 +122,20 @@ export async function POST(req: NextRequest) {
       typeof fileObj.size !== 'number'
     ) {
       return NextResponse.json({ error: 'Image file is required' }, { status: 400 });
+    }
+
+    if (
+      (purpose === 'partner_evidence' || purpose === 'partner_profile') &&
+      (BANNED_ID_DOCUMENT_PATTERN.test(fileObj.name || '') ||
+        BANNED_ID_DOCUMENT_PATTERN.test(documentKind))
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            'Identity document scans (Aadhaar, PAN, driving licence, vehicle RC, or passport images) cannot be uploaded under pilot privacy rules. Identity is verified manually in person or via live check.',
+        },
+        { status: 400 }
+      );
     }
 
     if (fileObj.size <= 0) {
@@ -109,11 +176,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const storeId = storeCheck.shop._id.toString();
     await UploadAssetModel.create({
       filename: saved.filename,
-      ownerId: storeCheck.shop.ownerId,
-      storeId,
+      ownerId: resolvedOwnerId,
+      storeId: resolvedStoreId,
+      partnerId: purpose === 'store_asset' ? '' : session.userId,
+      purpose,
       visibility: saved.visibility,
       storageDriver: saved.storageDriver,
       storageKey: saved.storageKey,
@@ -123,7 +191,8 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      storeId,
+      ...(resolvedStoreId ? { storeId: resolvedStoreId } : {}),
+      purpose,
       filename: saved.filename,
       url: saved.url,
       visibility: saved.visibility,

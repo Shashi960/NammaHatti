@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
-import { KYCVerificationModel } from '@/models/KYCVerification';
+import { PartnerProfileModel } from '@/models/PartnerProfile';
 import { PartnerLocalityModel } from '@/models/PartnerLocality';
+import { KYCVerificationModel } from '@/models/KYCVerification';
 import { requireAuthenticatedRequest } from '@/lib/auth';
-import { kycService } from '@/services/KYCService';
 import { localityChangeRequestSchema } from '@/schemas/index';
+import { kycService } from '@/services/KYCService';
+import { toPartnerLocalityDTO, toPartnerProfileDTO } from '@/lib/dto';
 
 export async function GET(req: NextRequest) {
   try {
@@ -14,42 +16,36 @@ export async function GET(req: NextRequest) {
 
     await connectDB();
     const partnerId = session.userId;
-    const kyc: any = await KYCVerificationModel.findOne({ partnerId }).lean();
-    const locality: any = await PartnerLocalityModel.findOne({ partnerId }).lean();
+    const [profile, kyc, locality]: [any, any, any] = await Promise.all([
+      PartnerProfileModel.findOne({ partnerId }).lean(),
+      KYCVerificationModel.findOne({ partnerId }).lean(),
+      PartnerLocalityModel.findOne({ partnerId }).lean(),
+    ]);
 
     return NextResponse.json({
       success: true,
-      kyc: kyc
-        ? {
-            status: kyc.status,
-            providerName: kyc.providerName,
-            providerReferenceId: kyc.providerReferenceId,
-            verifiedAt: kyc.verifiedAt,
-            documentType: kyc.documentType,
-            rejectionReason: kyc.rejectionReason,
-          }
-        : { status: 'PENDING', isMissing: true },
-      locality: locality
-        ? {
-            localityName: locality.localityName,
-            city: locality.city,
-            district: locality.district,
-            state: locality.state,
-            postalCode: locality.postalCode,
-            centroid: locality.centroid,
-            radiusKm: locality.radiusKm,
-            verificationStatus: locality.verificationStatus,
-            pendingChange: locality.pendingChange || null,
-            verifiedAt: locality.verifiedAt,
-          }
-        : null,
+      profile: profile ? toPartnerProfileDTO(profile) : null,
+      kyc: {
+        status: profile?.verificationStatus || kyc?.status || 'DRAFT',
+        providerName: kyc?.providerName || 'ManualPilotReview',
+        verifiedAt: profile?.lastReviewedAt || kyc?.verifiedAt || null,
+        rejectionReason: profile?.decisionReason || kyc?.rejectionReason || '',
+        identityChecked: Boolean(profile?.identityChecked),
+        contactVerified: Boolean(profile?.contactVerified),
+        age18PlusConfirmed: Boolean(profile?.age18PlusConfirmed),
+      },
+      locality: locality ? toPartnerLocalityDTO(locality) : null,
     });
   } catch (err: any) {
-    console.error('Get KYC error:', err);
-    return NextResponse.json({ error: 'Failed to retrieve KYC status' }, { status: 500 });
+    console.error('Get partner verification error:', err);
+    return NextResponse.json({ error: 'Failed to retrieve partner status' }, { status: 500 });
   }
 }
 
+/**
+ * Legacy /api/traveller/kyc compatibility route:
+ * Never simulates verified identity in production and never approves an applicant directly.
+ */
 export async function POST(req: NextRequest) {
   try {
     const auth = await requireAuthenticatedRequest(req, ['TRAVELLER', 'ADMIN']);
@@ -62,22 +58,46 @@ export async function POST(req: NextRequest) {
       !process.env.KYC_PROVIDER_API_KEY
     ) {
       return NextResponse.json(
-        { error: 'KYC provider is not configured for production use.' },
+        {
+          error:
+            'Legacy mock KYC is disabled in production. Use /api/partner/application with pilot manual verification.',
+        },
         { status: 503 }
       );
     }
 
     await connectDB();
-    const body = await req.json();
-    const documentType =
-      typeof body.documentType === 'string' && body.documentType.trim()
-        ? body.documentType.trim().slice(0, 60)
-        : 'GOVERNMENT_ID';
+    const body = await req.json().catch(() => ({}));
 
-    const kyc = await kycService.initiateKYC(session.userId, documentType);
+    const existingProfile: any = await PartnerProfileModel.findOne({ partnerId: session.userId }).lean();
+    if (!existingProfile) {
+      await PartnerProfileModel.create({
+        partnerId: session.userId,
+        verificationStatus: 'PENDING_VERIFICATION',
+        fullName: session.name,
+        email: session.email,
+        phone: session.phone || '',
+        isDevelopmentMockVerification: true,
+        requiresManualLegacyReview: true,
+        submissionAttempts: 1,
+        submittedAt: new Date(),
+      });
+    }
 
-    // Queue locality as PENDING_VERIFICATION (never auto-approve or overwrite an approved locality)
-    if (body.locality) {
+    await KYCVerificationModel.findOneAndUpdate(
+      { partnerId: session.userId },
+      {
+        $set: {
+          status: 'PENDING_VERIFICATION',
+          providerName: 'MockKYCProvider',
+          documentType: 'MANUAL_PILOT_REVIEW',
+          verifiedAt: null,
+        },
+      },
+      { upsert: true }
+    );
+
+    if (body?.locality) {
       const parsedLoc = localityChangeRequestSchema.safeParse({
         localityName: body.locality.localityName,
         city: body.locality.city || 'Local Area',
@@ -89,27 +109,28 @@ export async function POST(req: NextRequest) {
         radiusKm: body.locality.radiusKm || 5,
         reason: 'Initial partner locality submission',
       });
-
       if (!parsedLoc.success) {
         return NextResponse.json(
           { error: parsedLoc.error.issues[0]?.message || 'Invalid locality fields' },
           { status: 400 }
         );
       }
-
       await kycService.requestLocalityChange({
         partnerId: session.userId,
         ...parsedLoc.data,
       });
     }
 
+    const updatedLoc: any = await PartnerLocalityModel.findOne({ partnerId: session.userId }).lean();
     return NextResponse.json({
       success: true,
-      message: 'KYC verification submitted successfully. Awaiting admin verification.',
-      kyc,
+      verificationStatus: existingProfile?.verificationStatus || 'PENDING_VERIFICATION',
+      locality: updatedLoc ? toPartnerLocalityDTO(updatedLoc) : null,
+      message:
+        'Application recorded in PENDING_VERIFICATION. Manual admin identity, contact, age, and locality checks are required before approval.',
     });
   } catch (err: any) {
-    console.error('Initiate KYC error:', err);
-    return NextResponse.json({ error: 'Failed to initiate KYC' }, { status: 500 });
+    console.error('Submit legacy KYC route error:', err);
+    return NextResponse.json({ error: 'Failed to record partner submission' }, { status: 500 });
   }
 }

@@ -4,6 +4,7 @@ import { UserModel } from '@/models/User';
 import { ShopModel } from '@/models/Shop';
 import { ConsentRecordModel, CURRENT_LEGAL_CONSENT_VERSION } from '@/models/ConsentRecord';
 import { KYCVerificationModel } from '@/models/KYCVerification';
+import { PartnerProfileModel } from '@/models/PartnerProfile';
 import { PartnerLocalityModel } from '@/models/PartnerLocality';
 import { requireAuthenticatedRequest, resolveAuthoritativeRoles } from '@/lib/auth';
 import { createSessionToken, getSessionCookieName } from '@/lib/session';
@@ -189,10 +190,41 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Only initiate PENDING KYC if not already verified/existing
-    const existingKyc: any = await KYCVerificationModel.findOne({ partnerId: session.userId }).lean();
-    if (!existingKyc) {
-      await kycService.initiateKYC(session.userId, 'GOVERNMENT_ID');
+    const applicantUser: any = await UserModel.findById(session.userId)
+      .select('name email phone status')
+      .lean();
+    if (!applicantUser || applicantUser.status === 'SUSPENDED') {
+      return NextResponse.json({ error: 'Account unavailable' }, { status: 401 });
+    }
+
+    // Initialize PartnerProfile strictly in DRAFT status (never grants VERIFIED or operational permissions)
+    const existingProfile: any = await PartnerProfileModel.findOne({ partnerId: session.userId }).lean();
+    if (!existingProfile) {
+      await PartnerProfileModel.create({
+        partnerId: session.userId,
+        verificationStatus: 'DRAFT',
+        fullName: applicantUser.name || session.name,
+        email: (applicantUser.email || session.email || '').toLowerCase(),
+        phone: applicantUser.phone || session.phone || '',
+        vehicleType: 'BICYCLE',
+        requiresLicence: false,
+        maxPackageCapacity: 5,
+        maxWeightKg: 15,
+        preferredTravelAreas: locParsed.data.city ? [locParsed.data.city] : [],
+        age18PlusDeclared: body.age18PlusDeclared === true,
+        consentVersion: body.consentAccepted === true ? CURRENT_LEGAL_CONSENT_VERSION : '',
+        consentAcceptedAt: body.consentAccepted === true ? new Date() : undefined,
+        verificationHistory: [
+          {
+            status: 'DRAFT',
+            actorId: session.userId,
+            actorEmail: session.email,
+            actorRole: session.activeRole,
+            reason: 'Initial delivery partner application started via role application',
+            createdAt: new Date(),
+          },
+        ],
+      });
     }
 
     const existingLoc: any = await PartnerLocalityModel.findOne({ partnerId: session.userId }).lean();
@@ -211,6 +243,28 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    const existingKyc: any = await KYCVerificationModel.findOne({ partnerId: session.userId }).lean();
+    if (!existingKyc) {
+      await KYCVerificationModel.create({
+        partnerId: session.userId,
+        status: 'PENDING_VERIFICATION',
+        providerName: 'ManualPilotReview',
+        providerReferenceId: `PILOT-APP-${Date.now()}`,
+        documentType: 'MANUAL_IN_PERSON_OR_VIDEO',
+      });
+    }
+
+    if (body.consentAccepted === true) {
+      await ConsentRecordModel.create({
+        userId: session.userId,
+        consentType: 'PARTNER_APPLICATION',
+        consentVersion: CURRENT_LEGAL_CONSENT_VERSION,
+        targetId: session.userId,
+        ipAddress: ip,
+        acceptedAt: new Date(),
+      });
+    }
+
     const updatedUser: any = await UserModel.findOneAndUpdate(
       { _id: session.userId, status: 'ACTIVE' },
       {
@@ -226,10 +280,15 @@ export async function POST(req: NextRequest) {
     }
 
     const { roles } = resolveAuthoritativeRoles(updatedUser);
-    const freshKyc: any = await KYCVerificationModel.findOne({ partnerId: session.userId })
-      .select('status')
+    const currentProfile: any = await PartnerProfileModel.findOne({ partnerId: session.userId })
+      .select('verificationStatus identityChecked contactVerified age18PlusConfirmed')
       .lean();
-    const isKycVerified = freshKyc?.status === 'VERIFIED';
+    const isKycVerified = Boolean(
+      currentProfile?.verificationStatus === 'VERIFIED' &&
+        currentProfile?.identityChecked &&
+        currentProfile?.contactVerified &&
+        currentProfile?.age18PlusConfirmed
+    );
 
     const sessionPayload = {
       userId: updatedUser._id.toString(),
@@ -248,7 +307,7 @@ export async function POST(req: NextRequest) {
     const res = NextResponse.json({
       success: true,
       applicationType: 'DELIVERY_PARTNER',
-      verificationStatus: freshKyc?.status || 'PENDING',
+      verificationStatus: currentProfile?.verificationStatus || 'DRAFT',
       user: sessionPayload,
       redirectTo: '/partner/verification',
     });
