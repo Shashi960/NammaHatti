@@ -68,6 +68,14 @@ export function ShopProfileForm({
   const [success, setSuccess] = useState('');
 
   useEffect(() => {
+    if (mode === 'create' && user) {
+      setContactName((prev) => prev || user.name || '');
+      setPhone((prev) => prev || user.phone || '');
+      setEmail((prev) => prev || user.email || '');
+    }
+  }, [mode, user]);
+
+  useEffect(() => {
     if (initialShop) {
       setBusinessName(initialShop.businessName || '');
       setContactName(initialShop.contactName || '');
