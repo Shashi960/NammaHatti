@@ -20,7 +20,7 @@
     "jose": "^5.9.6",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.469.0",
-    "mongoose": "^8.24.12",
+    "mongoose": "^9.13.6",
     "next": "^16.5.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
