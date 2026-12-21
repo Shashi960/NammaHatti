@@ -20,6 +20,7 @@ export default function BusinessProductsPage() {
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
 
   const [name, setName] = useState('');
+  const [brand, setBrand] = useState('');
   const [description, setDescription] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [categoryName, setCategoryName] = useState('');
@@ -71,6 +72,7 @@ export default function BusinessProductsPage() {
   const openAddModal = () => {
     setEditingProductId(null);
     setName('');
+    setBrand('');
     setDescription('');
     setPrice(100);
     setDiscountPrice(undefined);
@@ -89,6 +91,7 @@ export default function BusinessProductsPage() {
   const openEditModal = (p: Product) => {
     setEditingProductId(p._id);
     setName(p.name);
+    setBrand(p.brand || '');
     setDescription(p.description || '');
     setCategoryId(p.categoryId);
     setCategoryName(p.categoryName);
@@ -140,6 +143,7 @@ export default function BusinessProductsPage() {
       const payload = {
         storeId: selectedStoreId,
         name,
+        brand: brand.trim() || undefined,
         description,
         categoryId,
         categoryName,
@@ -380,6 +384,16 @@ export default function BusinessProductsPage() {
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
+                  className="w-full rounded border border-slate-300 p-2"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Brand (optional)</label>
+                <input
+                  type="text"
+                  value={brand}
+                  onChange={(e) => setBrand(e.target.value)}
+                  placeholder="e.g. Organic Farm, Local Roastery"
                   className="w-full rounded border border-slate-300 p-2"
                 />
               </div>
