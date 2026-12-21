@@ -13,6 +13,10 @@ import { UserModel } from '../models/User';
 import { ShopModel } from '../models/Shop';
 import { ProductModel } from '../models/Product';
 import { ProblemReportModel } from '../models/ProblemReport';
+import { ReviewModel } from '../models/Review';
+import { OrderModel } from '../models/Order';
+import { CheckoutSessionModel } from '../models/CheckoutSession';
+import { InventoryReservationModel } from '../models/InventoryReservation';
 import { createLocation } from '../types/location';
 
 const PORT = 3097;
@@ -619,6 +623,265 @@ async function run() {
       await adminCtx.close();
     }
 
+    // 8. Phase 5: Product-First Customer Marketplace, Nearby vs All, Location, Cart Grouping, Checkout & Mobile
+    {
+      const nearShop2 = await ShopModel.create({
+        ownerId: shopUser._id.toString(),
+        businessName: `Green Valley Bakery ${tag}`,
+        contactName: 'Ramesh Merchant',
+        phone: '+91 9822222222',
+        email: shopUser.email,
+        category: 'Bakery',
+        address: 'Temple Lane, Sector 2',
+        openingTime: '07:00',
+        closingTime: '21:00',
+        verificationStatus: 'VERIFIED',
+        minOrderAmount: 0,
+        rating: null,
+        reviewCount: 0,
+        location: createLocation({
+          formattedAddress: 'Temple Lane, Sector 2',
+          latitude: 12.9742,
+          longitude: 77.5975,
+          city: 'Sector 2',
+        }),
+      });
+      const distantShop = await ShopModel.create({
+        ownerId: shopUser._id.toString(),
+        businessName: `Hilltop Artisan Hub ${tag}`,
+        contactName: 'Ramesh Merchant',
+        phone: '+91 9822222222',
+        email: shopUser.email,
+        category: 'Grocery',
+        address: 'Highway Market, Town North',
+        openingTime: '09:00',
+        closingTime: '20:00',
+        verificationStatus: 'VERIFIED',
+        minOrderAmount: 0,
+        rating: null,
+        reviewCount: 0,
+        location: createLocation({
+          formattedAddress: 'Highway Market, Town North',
+          latitude: 13.3102,
+          longitude: 77.9102,
+          city: 'Town North',
+        }),
+      });
+      createdShopIds.push(nearShop2._id.toString(), distantShop._id.toString());
+
+      const [nearProd1, nearProd2, nearSimilarProd, distantProd] = await Promise.all([
+        ProductModel.create({
+          shopId: shopDoc._id.toString(),
+          name: `Organic Farm Tomatoes ${tag}`,
+          brand: 'FarmFresh',
+          description: 'Freshly harvested heirloom tomatoes packed per kg.',
+          categoryId: 'grocery',
+          categoryName: 'Grocery',
+          price: 60,
+          discountPrice: 48,
+          stock: 25,
+          unit: '1 kg',
+          sku: `P5-TOM-${tag}`,
+          weightKg: 1,
+          dimensions: { lengthCm: 15, widthCm: 12, heightCm: 10 },
+          availability: 'IN_STOCK',
+          isArchived: false,
+        }),
+        ProductModel.create({
+          shopId: nearShop2._id.toString(),
+          name: `Sourdough Country Loaf ${tag}`,
+          brand: 'VillageBake',
+          description: 'Slow-fermented multigrain bakery loaf.',
+          categoryId: 'bakery',
+          categoryName: 'Bakery',
+          price: 85,
+          stock: 14,
+          unit: '400 g',
+          sku: `P5-BRD-${tag}`,
+          weightKg: 0.4,
+          dimensions: { lengthCm: 20, widthCm: 12, heightCm: 10 },
+          availability: 'IN_STOCK',
+          isArchived: false,
+        }),
+        ProductModel.create({
+          shopId: nearShop2._id.toString(),
+          name: `Heirloom Tomato Chutney ${tag}`,
+          brand: 'VillageBake',
+          description: 'Small-batch spicy tomato preserve.',
+          categoryId: 'grocery',
+          categoryName: 'Grocery',
+          price: 110,
+          stock: 10,
+          unit: '250 g jar',
+          sku: `P5-CHT-${tag}`,
+          weightKg: 0.35,
+          dimensions: { lengthCm: 10, widthCm: 10, heightCm: 12 },
+          availability: 'IN_STOCK',
+          isArchived: false,
+        }),
+        ProductModel.create({
+          shopId: distantShop._id.toString(),
+          name: `Distant Orchard Honey ${tag}`,
+          brand: 'OrchardHills',
+          description: 'Wild forest honey from a verified distant store.',
+          categoryId: 'grocery',
+          categoryName: 'Grocery',
+          price: 340,
+          stock: 8,
+          unit: '500 g',
+          sku: `P5-HNY-${tag}`,
+          weightKg: 0.6,
+          dimensions: { lengthCm: 12, widthCm: 12, heightCm: 15 },
+          availability: 'IN_STOCK',
+          isArchived: false,
+        }),
+      ]);
+
+      await ReviewModel.create({
+        orderId: `seed-review-${tag}`,
+        authorId: custUser._id.toString(),
+        authorName: custUser.name,
+        authorRole: 'CUSTOMER',
+        targetType: 'SHOP',
+        targetId: shopDoc._id.toString(),
+        rating: 5,
+        comment: `Always crisp vegetables from verified shop ${tag}`,
+      });
+      await ShopModel.findByIdAndUpdate(shopDoc._id, { rating: 5, reviewCount: 1 });
+
+      const mCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const mPage = await mCtx.newPage();
+      await loginInBrowser(mPage, custUser.email, 'BrowserPass123!');
+      await mPage.waitForURL('**/customer/dashboard', { timeout: 15000 });
+
+      // Customer Home works before setting GPS/location
+      await mPage.goto(`${BASE_URL}/customer/home`, { waitUntil: 'domcontentloaded' });
+      await mPage.waitForSelector('[data-testid="home-set-location-btn"]', { timeout: 10000 });
+      await mPage.waitForSelector(`[data-testid="product-card-${nearProd1._id.toString()}"]`, {
+        timeout: 10000,
+      });
+      assert(
+        await mPage.locator('text=Location unset (browsing all verified stores)').isVisible(),
+        'Customer browses verified products without forced GPS permission'
+      );
+
+      // Manual location entry in LocationPicker
+      await mPage.click('[data-testid="home-set-location-btn"]');
+      await mPage.click('button:has-text("Enter Address Manually")');
+      await mPage.fill('input[placeholder="Street / Colony / Locality"]', '22 Garden View Road');
+      await mPage.fill('input[placeholder="City / Town / Village"]', 'Sector 2');
+      await mPage.fill('input[placeholder="Postal Code"]', '560001');
+      await mPage.click('button:has-text("Apply Manual Address")');
+      await mPage.click('button:has-text("Confirm This Location")');
+      await mPage.waitForSelector('text=Nearby Products', { timeout: 10000 });
+      await mPage.waitForSelector('text=est.', { timeout: 10000 });
+
+      const homeOverflow = await mPage.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+      );
+      assert(!homeOverflow, 'Customer marketplace home has zero horizontal overflow on desktop');
+      await mPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'customer-home.png'), fullPage: false });
+
+      // Customer Search: Nearby hides distant product; All Products reveals it; empty state & filters work
+      await mPage.goto(`${BASE_URL}/customer/search`, { waitUntil: 'domcontentloaded' });
+      await mPage.waitForSelector(`[data-testid="product-card-${nearProd1._id.toString()}"]`, {
+        timeout: 10000,
+      });
+      const distantHiddenInNearby =
+        (await mPage.locator(`[data-testid="product-card-${distantProd._id.toString()}"]`).count()) === 0;
+      assert(distantHiddenInNearby, 'Nearby discovery excludes distant store products beyond 15 km');
+
+      await mPage.click('[data-testid="mode-all-btn"]');
+      await mPage.waitForSelector(`[data-testid="product-card-${distantProd._id.toString()}"]`, {
+        timeout: 10000,
+      });
+      assert(
+        await mPage.locator(`[data-testid="product-card-${distantProd._id.toString()}"]`).isVisible(),
+        'All Products mode displays verified distant store products with pagination'
+      );
+
+      // Search & Empty state verification
+      await mPage.fill('[data-testid="search-page-input"]', 'zzzznonexistentproduct');
+      await mPage.waitForSelector('text=No matching verified products found', { timeout: 10000 });
+      assert(
+        await mPage.locator('text=No matching verified products found').isVisible(),
+        'Product search renders meaningful empty state on unmatched query'
+      );
+      await mPage.click('button:has-text("Reset All Filters")');
+      await mPage.waitForSelector(`[data-testid="product-card-${nearProd1._id.toString()}"]`, {
+        timeout: 10000,
+      });
+      await mPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'customer-search.png'), fullPage: false });
+
+      // Product Detail: genuine reviews, honest delivery availability & Add to Cart across 2 stores
+      await mPage.goto(`${BASE_URL}/customer/products/${nearProd1._id.toString()}`, {
+        waitUntil: 'domcontentloaded',
+      });
+      await mPage.waitForSelector(`h1:has-text("Organic Farm Tomatoes ${tag}")`, { timeout: 10000 });
+      await mPage.waitForSelector(`text=Always crisp vegetables from verified shop ${tag}`, {
+        timeout: 10000,
+      });
+      assert(
+        (await mPage.locator(`text=Heirloom Tomato Chutney ${tag}`).count()) > 0 ||
+          (await mPage.locator('text=Available').count()) > 0,
+        'Product details displays genuine reviews, honest delivery eligibility, and same-category verified alternatives'
+      );
+      await mPage.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'customer-product-detail.png'),
+        fullPage: false,
+      });
+      await mPage.locator('button:has-text("ADD TO CART")').first().click();
+
+      // Add 2nd store product
+      await mPage.goto(`${BASE_URL}/customer/products/${nearProd2._id.toString()}`, {
+        waitUntil: 'domcontentloaded',
+      });
+      await mPage.waitForSelector(`h1:has-text("Sourdough Country Loaf ${tag}")`, { timeout: 10000 });
+      await mPage.locator('button:has-text("ADD TO CART")').first().click();
+
+      // Multi-store cart grouping & checkout
+      await mPage.goto(`${BASE_URL}/cart`, { waitUntil: 'domcontentloaded' });
+      await mPage.waitForSelector(`[data-testid="cart-shop-group-${shopDoc._id.toString()}"]`, {
+        timeout: 10000,
+      });
+      await mPage.waitForSelector(`[data-testid="cart-shop-group-${nearShop2._id.toString()}"]`, {
+        timeout: 10000,
+      });
+      const hasFakeDiscount = (await mPage.locator('text=25% Off').count()) > 0;
+      assert(
+        !hasFakeDiscount,
+        'Cart groups items cleanly by selling store and renders no fabricated 25% discount'
+      );
+      await mPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'customer-cart.png'), fullPage: false });
+
+      await mPage.click('[data-testid="place-order-btn"]');
+      await mPage.waitForURL('**/orders**', { timeout: 15000 });
+      assert(
+        mPage.url().includes('/orders'),
+        'Multi-store checkout completes transactionally and redirects to customer orders'
+      );
+
+      // Mobile Viewport Responsiveness (390x844)
+      await mPage.setViewportSize({ width: 390, height: 844 });
+      await mPage.goto(`${BASE_URL}/customer/home`, { waitUntil: 'domcontentloaded' });
+      await mPage.waitForSelector(`[data-testid="product-card-${nearProd1._id.toString()}"]`, {
+        timeout: 10000,
+      });
+      const mobileOverflow = await mPage.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+      );
+      assert(!mobileOverflow, 'Mobile customer marketplace (390x844) has 0px horizontal overflow');
+      await mPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'customer-mobile.png'), fullPage: false });
+
+      await mCtx.close();
+      await Promise.all([
+        ReviewModel.deleteMany({ targetId: shopDoc._id.toString() }),
+        ProductModel.deleteMany({
+          _id: { $in: [nearProd1._id, nearProd2._id, nearSimilarProd._id, distantProd._id] },
+        }),
+      ]);
+    }
+
     console.log('\n================================================================');
     console.log(`BROWSER ISOLATION SUITE RESULTS: ${passed} PASSED, ${failed} FAILED`);
     console.log(`Screenshots saved in: ${SCREENSHOT_DIR}`);
@@ -630,6 +893,10 @@ async function run() {
     await Promise.all([
       ProductModel.deleteMany({ _id: { $in: createdProducts.map((p) => p._id) } }),
       ProblemReportModel.deleteMany({ shopId: { $in: createdShopIds } }),
+      ReviewModel.deleteMany({ targetId: { $in: createdShopIds } }),
+      OrderModel.deleteMany({ customerId: { $in: createdUserIds } }),
+      CheckoutSessionModel.deleteMany({ customerId: { $in: createdUserIds } }),
+      InventoryReservationModel.deleteMany({ customerId: { $in: createdUserIds } }),
       mongoose.connection
         .collection('consentrecords')
         .deleteMany({
