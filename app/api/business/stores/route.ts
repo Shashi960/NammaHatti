@@ -135,7 +135,20 @@ export async function POST(req: NextRequest) {
       businessRegistrationNumber: parsed.data.businessRegistrationNumber || '',
       images: parsed.data.images || [],
       location: locationObj,
-      verificationStatus: 'PENDING', // Always start in pending verification
+      verificationStatus: 'DRAFT', // New stores always start in DRAFT
+      reviewVersion: 0,
+      contactVerified: false,
+      pendingChanges: null,
+      verificationHistory: [
+        {
+          status: 'DRAFT',
+          actorId: session.userId,
+          actorEmail: session.email,
+          actorRole: session.activeRole,
+          reason: 'Initial store draft created',
+          createdAt: new Date(),
+        },
+      ],
       rating: null,
       reviewCount: 0,
     });

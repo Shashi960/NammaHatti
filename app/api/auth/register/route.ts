@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { UserModel } from '@/models/User';
+import { ConsentRecordModel, CURRENT_LEGAL_CONSENT_VERSION } from '@/models/ConsentRecord';
 import { registerSchema, PUBLIC_REGISTER_ROLES } from '@/schemas/auth';
 import { hashPassword } from '@/lib/auth';
 import { createSessionToken, getSessionCookieName } from '@/lib/session';
@@ -63,6 +64,14 @@ export async function POST(req: NextRequest) {
       roles: [parsed.data.role],
       status: 'ACTIVE',
       tokenVersion: 0,
+    });
+
+    await ConsentRecordModel.create({
+      userId: user._id.toString(),
+      consentType: 'USER_REGISTER',
+      consentVersion: CURRENT_LEGAL_CONSENT_VERSION,
+      ipAddress: ip,
+      acceptedAt: new Date(),
     });
 
     const sessionPayload = {

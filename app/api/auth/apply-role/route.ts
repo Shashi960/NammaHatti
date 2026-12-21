@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { UserModel } from '@/models/User';
 import { ShopModel } from '@/models/Shop';
+import { ConsentRecordModel, CURRENT_LEGAL_CONSENT_VERSION } from '@/models/ConsentRecord';
 import { KYCVerificationModel } from '@/models/KYCVerification';
 import { PartnerLocalityModel } from '@/models/PartnerLocality';
 import { requireAuthenticatedRequest, resolveAuthoritativeRoles } from '@/lib/auth';
@@ -101,10 +102,34 @@ export async function POST(req: NextRequest) {
         businessRegistrationNumber: parsed.data.businessRegistrationNumber || '',
         images: parsed.data.images || [],
         location: locationObj,
-        verificationStatus: 'PENDING', // Always forced to PENDING
+        verificationStatus: 'DRAFT', // New stores always start in DRAFT
+        reviewVersion: 0,
+        contactVerified: false,
+        pendingChanges: null,
+        verificationHistory: [
+          {
+            status: 'DRAFT',
+            actorId: session.userId,
+            actorEmail: session.email,
+            actorRole: session.activeRole,
+            reason: 'Initial store draft created via role application',
+            createdAt: new Date(),
+          },
+        ],
         rating: null,
         reviewCount: 0,
       });
+
+      if (body.consentAccepted === true) {
+        await ConsentRecordModel.create({
+          userId: session.userId,
+          consentType: 'SHOP_SUBMISSION',
+          consentVersion: CURRENT_LEGAL_CONSENT_VERSION,
+          targetId: shop._id.toString(),
+          ipAddress: ip,
+          acceptedAt: new Date(),
+        });
+      }
 
       const updatedUser: any = await UserModel.findOneAndUpdate(
         { _id: session.userId, status: 'ACTIVE' },

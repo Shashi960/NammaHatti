@@ -16,6 +16,7 @@ import { checkRateLimit, getClientIp } from '@/lib/security';
 import { toPaise, fromPaise } from '@/lib/money';
 import { encryptOtp, generatePackageId, generateSecureOtp, hashOtp } from '@/lib/crypto';
 import { toCustomerOrderDTO } from '@/lib/dto';
+import { isStorePubliclyOrderable } from '@/lib/shopVerification';
 import crypto from 'crypto';
 
 class CheckoutClientError extends Error {
@@ -224,7 +225,7 @@ export async function POST(req: NextRequest) {
           if (!shop) {
             throw new CheckoutClientError('Referenced shop does not exist', 404);
           }
-          if (shop.verificationStatus !== 'VERIFIED') {
+          if (!isStorePubliclyOrderable(shop)) {
             throw new CheckoutClientError(
               `Shop "${shop.businessName}" is not verified to accept orders`,
               400

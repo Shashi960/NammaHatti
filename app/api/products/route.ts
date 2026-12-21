@@ -5,6 +5,7 @@ import { ShopModel } from '@/models/Shop';
 import { productSchema } from '@/schemas/index';
 import { getAuthenticatedSession, requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
+import { isStorePubliclyOrderable, PUBLIC_VERIFIED_SHOP_FILTER } from '@/lib/shopVerification';
 import { haversineDistanceKm } from '@/services/MapService';
 import { toProductDTO, toPublicShopDTO } from '@/lib/dto';
 
@@ -32,14 +33,14 @@ export async function GET(req: NextRequest) {
         .select('verificationStatus ownerId')
         .lean();
       const session =
-        (requestedShop && requestedShop.verificationStatus !== 'VERIFIED') || includeArchived
+        (requestedShop && !isStorePubliclyOrderable(requestedShop)) || includeArchived
           ? await getAuthenticatedSession(req)
           : null;
       const isAdminOrOwner =
         session?.activeRole === 'ADMIN' ||
         (session && requestedShop && requestedShop.ownerId === session.userId);
 
-      if (!requestedShop || (requestedShop.verificationStatus !== 'VERIFIED' && !isAdminOrOwner)) {
+      if (!requestedShop || (!isStorePubliclyOrderable(requestedShop) && !isAdminOrOwner)) {
         return NextResponse.json({
           success: true,
           total: 0,
@@ -54,7 +55,7 @@ export async function GET(req: NextRequest) {
       }
     } else {
       // Public product browsing should only expose active products belonging to VERIFIED shops
-      const verifiedShops: any[] = await ShopModel.find({ verificationStatus: 'VERIFIED' })
+      const verifiedShops: any[] = await ShopModel.find(PUBLIC_VERIFIED_SHOP_FILTER)
         .select('_id')
         .lean();
       query.shopId = { $in: verifiedShops.map((s) => s._id.toString()) };

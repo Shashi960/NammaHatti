@@ -5,6 +5,7 @@ import { ProductModel } from '@/models/Product';
 import { getAuthenticatedSession, requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
 import { applySafeShopUpdate } from '@/lib/shopMutation';
+import { isStorePubliclyOrderable } from '@/lib/shopVerification';
 import { toOwnerOrAdminShopDTO, toProductDTO, toPublicShopDTO } from '@/lib/dto';
 
 export async function GET(
@@ -22,9 +23,9 @@ export async function GET(
 
     const session = await getAuthenticatedSession(req);
     const isAdminOrOwner =
-      session?.role === 'ADMIN' || (session && shop.ownerId === session.userId);
+      session?.activeRole === 'ADMIN' || (session && shop.ownerId === session.userId);
 
-    if (shop.verificationStatus !== 'VERIFIED' && !isAdminOrOwner) {
+    if (!isStorePubliclyOrderable(shop) && !isAdminOrOwner) {
       return NextResponse.json({ error: 'Shop not found' }, { status: 404 });
     }
 

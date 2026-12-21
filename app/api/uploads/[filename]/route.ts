@@ -1,8 +1,10 @@
-import fs from 'fs/promises';
-import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
+import { connectDB } from '@/lib/mongodb';
+import { UploadAssetModel } from '@/models/UploadAsset';
+import { getAuthenticatedSession } from '@/lib/auth';
 import {
-  getLocalUploadDirectory,
+  fetchStoredImage,
+  getActiveStorageDriver,
   isLocalDiskUploadPermitted,
   UPLOAD_FILENAME_PATTERN,
 } from '@/lib/uploads';
@@ -14,11 +16,11 @@ const MIME_BY_EXT: Record<string, string> = {
 };
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ filename: string }> }
 ) {
   try {
-    if (!isLocalDiskUploadPermitted()) {
+    if (getActiveStorageDriver() !== 's3' && !isLocalDiskUploadPermitted()) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
 
@@ -33,13 +35,26 @@ export async function GET(
       return NextResponse.json({ error: 'Unsupported media type' }, { status: 400 });
     }
 
-    const uploadDir = path.resolve(getLocalUploadDirectory());
-    const targetPath = path.resolve(uploadDir, filename);
-    if (!targetPath.startsWith(uploadDir + path.sep)) {
-      return NextResponse.json({ error: 'Invalid file path' }, { status: 400 });
+    await connectDB();
+    const asset: any = await UploadAssetModel.findOne({ filename }).lean();
+
+    const visibility = asset?.visibility === 'private' ? 'private' : 'public';
+    if (visibility === 'private') {
+      const session = await getAuthenticatedSession(req);
+      if (!session) {
+        return NextResponse.json({ error: 'Unauthorized: Private evidence requires sign in' }, { status: 401 });
+      }
+      const isAuthorized =
+        session.activeRole === 'ADMIN' || (asset?.ownerId && asset.ownerId === session.userId);
+      if (!isAuthorized) {
+        return NextResponse.json(
+          { error: 'Forbidden: Only store owner or platform admin may view private evidence' },
+          { status: 403 }
+        );
+      }
     }
 
-    const fileBuf = await fs.readFile(targetPath).catch(() => null);
+    const fileBuf = await fetchStoredImage(filename, visibility, asset?.storageKey);
     if (!fileBuf) {
       return NextResponse.json({ error: 'Image not found' }, { status: 404 });
     }
@@ -52,7 +67,10 @@ export async function GET(
         'X-Content-Type-Options': 'nosniff',
         'Content-Disposition': 'inline',
         'Content-Security-Policy': "default-src 'none'; sandbox",
-        'Cache-Control': 'public, max-age=86400, immutable',
+        'Cache-Control':
+          visibility === 'private'
+            ? 'private, no-store, max-age=0'
+            : 'public, max-age=86400, immutable',
       },
     });
   } catch (err: any) {

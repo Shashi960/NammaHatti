@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
+import { UploadAssetModel } from '@/models/UploadAsset';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
 import { checkRateLimit, getClientIp } from '@/lib/security';
 import {
   detectSafeImageType,
+  getActiveStorageDriver,
   isLocalDiskUploadPermitted,
   MAX_IMAGE_UPLOAD_BYTES,
-  saveSafeLocalImage,
+  storeUploadedImage,
+  UploadVisibility,
 } from '@/lib/uploads';
 
 export async function POST(req: NextRequest) {
@@ -16,11 +19,11 @@ export async function POST(req: NextRequest) {
     if (auth.errorResponse) return auth.errorResponse;
     const session = auth.session;
 
-    if (!isLocalDiskUploadPermitted()) {
+    if (getActiveStorageDriver() !== 's3' && !isLocalDiskUploadPermitted()) {
       return NextResponse.json(
         {
           error:
-            'Production cloud object storage (S3/R2) is not configured yet. Local disk uploads are disabled in production mode.',
+            'Production storage is not configured. Configure STORAGE_DRIVER=s3 with S3/R2 credentials; local disk uploads are disabled in production.',
           storageMode: 'UNCONFIGURED_PROD',
         },
         { status: 501 }
@@ -42,6 +45,8 @@ export async function POST(req: NextRequest) {
     }
 
     const formStoreId = formData.get('storeId');
+    const visibilityRaw = formData.get('visibility');
+    const visibility: UploadVisibility = visibilityRaw === 'private' ? 'private' : 'public';
     const fileEntry = formData.get('file');
 
     await connectDB();
@@ -94,13 +99,34 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const saved = await saveSafeLocalImage(buf, detected.ext);
+    let saved;
+    try {
+      saved = await storeUploadedImage(buf, detected.ext, visibility, detected.mime);
+    } catch (storageErr: any) {
+      return NextResponse.json(
+        { error: storageErr?.message || 'Storage adapter failed', storageMode: 'UNCONFIGURED_PROD' },
+        { status: 501 }
+      );
+    }
+
+    const storeId = storeCheck.shop._id.toString();
+    await UploadAssetModel.create({
+      filename: saved.filename,
+      ownerId: storeCheck.shop.ownerId,
+      storeId,
+      visibility: saved.visibility,
+      storageDriver: saved.storageDriver,
+      storageKey: saved.storageKey,
+      mimeType: detected.mime,
+      sizeBytes: buf.byteLength,
+    });
 
     return NextResponse.json({
       success: true,
-      storeId: storeCheck.shop._id.toString(),
+      storeId,
       filename: saved.filename,
       url: saved.url,
+      visibility: saved.visibility,
       mimeType: detected.mime,
       sizeBytes: buf.byteLength,
       storageMode: saved.storageMode,

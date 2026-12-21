@@ -5,6 +5,7 @@ import { ProductModel } from '@/models/Product';
 import { shopRegisterSchema } from '@/schemas/index';
 import { getAuthenticatedSession, requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
+import { PUBLIC_VERIFIED_SHOP_FILTER } from '@/lib/shopVerification';
 import { createLocation } from '@/types/location';
 import { haversineDistanceKm } from '@/services/MapService';
 import { toOwnerOrAdminShopDTO, toPublicShopDTO } from '@/lib/dto';
@@ -37,7 +38,7 @@ export async function GET(req: NextRequest) {
     if (mineOnly && session) {
       query.ownerId = session.userId;
     } else {
-      query.verificationStatus = 'VERIFIED';
+      Object.assign(query, PUBLIC_VERIFIED_SHOP_FILTER);
     }
 
     if (category && category !== 'all') {
@@ -150,7 +151,20 @@ export async function POST(req: NextRequest) {
       businessRegistrationNumber: parsed.data.businessRegistrationNumber || '',
       images: parsed.data.images || [],
       location: locationObj,
-      verificationStatus: 'PENDING',
+      verificationStatus: 'DRAFT',
+      reviewVersion: 0,
+      contactVerified: false,
+      pendingChanges: null,
+      verificationHistory: [
+        {
+          status: 'DRAFT',
+          actorId: session.userId,
+          actorEmail: session.email,
+          actorRole: session.activeRole,
+          reason: 'Initial store draft created',
+          createdAt: new Date(),
+        },
+      ],
       rating: null,
       reviewCount: 0,
     });
