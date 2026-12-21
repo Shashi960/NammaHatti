@@ -21,7 +21,7 @@ function RegisterForm() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'LocalMesh';
+  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'WayBasket';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,7 +62,7 @@ function RegisterForm() {
       <div className="w-full max-w-lg space-y-8 rounded-2xl border border-slate-200 bg-white p-8 shadow-xl">
         <div className="text-center space-y-2">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-600 text-white font-bold text-xl shadow-md">
-            LM
+            WB
           </div>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900">Join {brandName}</h2>
           <p className="text-xs text-slate-500">Choose your account type to get started</p>

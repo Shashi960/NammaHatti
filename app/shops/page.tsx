@@ -5,16 +5,25 @@ import Link from 'next/link';
 import { useLocation } from '@/context/LocationContext';
 import { Shop } from '@/types/shop';
 import { ShopMap } from '@/components/maps/ShopMap';
+import { LocationPicker } from '@/components/maps/LocationPicker';
+import { LocationPromptBanner } from '@/components/maps/LocationPromptBanner';
 import { Badge } from '@/components/ui/Badge';
-import { Search, MapPin, Grid, Map, Filter, Store, Star } from 'lucide-react';
+import { Search, MapPin, Grid, Map, Store, Star, Navigation, Loader2 } from 'lucide-react';
 
 export default function ShopsDiscoveryPage() {
-  const { currentLocation } = useLocation();
+  const {
+    currentLocation,
+    hasCustomLocation,
+    setCurrentLocation,
+    isLocating,
+    detectCurrentLocation,
+  } = useLocation();
   const [shops, setShops] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'split' | 'list' | 'map'>('split');
+  const [showLocationModal, setShowLocationModal] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -59,12 +68,42 @@ export default function ShopsDiscoveryPage() {
             Local Shop Discovery
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Discover verified brick-and-mortar merchants near <span className="font-semibold text-slate-800">{currentLocation.city}</span>
+            {hasCustomLocation ? (
+              <>
+                Showing verified local shops near{' '}
+                <span className="font-semibold text-slate-800">{currentLocation.formattedAddress || currentLocation.city}</span>
+              </>
+            ) : (
+              'Turn on GPS Location Service or choose your area to discover nearby verified shops'
+            )}
           </p>
         </div>
 
-        {/* View Toggle */}
-        <div className="flex items-center space-x-2">
+        {/* GPS & View Toggle */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void detectCurrentLocation()}
+            disabled={isLocating}
+            className="inline-flex items-center space-x-1.5 rounded-full border border-teal-200 bg-teal-50 px-3.5 py-2 text-xs font-bold text-[#0f766e] hover:bg-teal-100 transition-colors disabled:opacity-60"
+          >
+            {isLocating ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Navigation className="h-3.5 w-3.5" />
+            )}
+            <span>{isLocating ? 'Detecting GPS...' : 'Use Current GPS'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowLocationModal(true)}
+            className="inline-flex items-center space-x-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-sm transition-colors"
+          >
+            <MapPin className="h-3.5 w-3.5 text-[#0f766e]" />
+            <span>{hasCustomLocation ? 'Change Area' : 'Pick on Map'}</span>
+          </button>
+
           <div className="flex rounded-lg border border-slate-200 bg-white p-1 text-xs shadow-sm">
             <button
               onClick={() => setViewMode('split')}
@@ -96,6 +135,9 @@ export default function ShopsDiscoveryPage() {
           </div>
         </div>
       </div>
+
+      {/* Location Service Prompt / Status Banner */}
+      <LocationPromptBanner />
 
       {/* Filter Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
@@ -229,6 +271,17 @@ export default function ShopsDiscoveryPage() {
             </div>
           )}
         </div>
+      )}
+      {showLocationModal && (
+        <LocationPicker
+          initialLocation={currentLocation}
+          title="Set Your Discovery Location"
+          onConfirm={(loc) => {
+            setCurrentLocation(loc);
+            setShowLocationModal(false);
+          }}
+          onClose={() => setShowLocationModal(false)}
+        />
       )}
     </div>
   );

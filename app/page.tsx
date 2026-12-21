@@ -41,7 +41,8 @@ export default function HomePage() {
   const [showPwaBanner, setShowPwaBanner] = useState(true);
   const [addedItem, setAddedItem] = useState<string | null>(null);
 
-  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'LocalMesh';
+  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'WayBasket';
+  const brandTagline = process.env.NEXT_PUBLIC_BRAND_TAGLINE || 'Local Shops. Smarter Routes.';
 
   useEffect(() => {
     async function loadData() {
@@ -143,11 +144,11 @@ export default function HomePage() {
         <div className="md:hidden bg-gradient-to-r from-[#042f2e] to-[#0f766e] text-white px-3 py-2 flex items-center justify-between text-xs shadow-sm">
           <div className="flex items-center space-x-2">
             <div className="flex h-7 w-7 items-center justify-center rounded-full bg-teal-400 text-slate-900 font-black text-xs shadow">
-              LM
+              WB
             </div>
             <div>
-              <p className="font-bold leading-tight">LocalMesh Mobile App</p>
-              <p className="text-[10px] text-teal-200">Faster orders & live route tracking</p>
+              <p className="font-bold leading-tight">{brandName} App</p>
+              <p className="text-[10px] text-teal-200">{brandTagline}</p>
             </div>
           </div>
           <div className="flex items-center space-x-2">
@@ -242,7 +243,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* 4. Flipkart-Style "Deal of the Day" Horizontal Product Scroller */}
+      {/* 4. Local Products Horizontal Scroller */}
       <section className="max-w-7xl mx-auto px-2 sm:px-4 mb-4">
         <div className="bg-white rounded-md shadow-sm border border-slate-200/80 p-3 sm:p-4">
           
@@ -253,10 +254,9 @@ export default function HomePage() {
                 <Flame className="h-5 w-5 fill-[#ea580c]" />
               </div>
               <div>
-                <h2 className="text-base sm:text-lg font-bold text-slate-900">Deal of the Day</h2>
+                <h2 className="text-base sm:text-lg font-bold text-slate-900">Nearby Local Products</h2>
                 <div className="flex items-center space-x-1.5 text-xs text-slate-500">
-                  <Clock className="h-3 w-3 text-slate-400" />
-                  <span>Ends in <strong className="text-[#059669]">04h : 32m : 18s</strong></span>
+                  <span>Live store inventory around {currentLocation.city || 'your area'}</span>
                 </div>
               </div>
             </div>
@@ -269,77 +269,100 @@ export default function HomePage() {
           </div>
 
           {/* Horizontal Product Cards Row */}
-          <div className="flex space-x-3 overflow-x-auto no-scrollbar pb-2 pt-1">
-            {deals.map((prod) => {
-              const originalPrice = Math.round(prod.price * 1.35);
-              const discountPercent = Math.round(((originalPrice - prod.price) / originalPrice) * 100);
+          {deals.length > 0 ? (
+            <div className="flex space-x-3 overflow-x-auto no-scrollbar pb-2 pt-1">
+              {deals.map((prod) => {
+                const effectivePrice =
+                  prod.discountPrice && prod.discountPrice < prod.price ? prod.discountPrice : prod.price;
+                const hasDiscount = Boolean(prod.discountPrice && prod.discountPrice < prod.price);
+                const discountPercent = hasDiscount
+                  ? Math.round(((prod.price - effectivePrice) / prod.price) * 100)
+                  : 0;
 
-              return (
-                <div
-                  key={prod._id}
-                  className="min-w-[160px] max-w-[160px] sm:min-w-[210px] sm:max-w-[210px] rounded-2xl border border-slate-200/80 p-2.5 sm:p-3 flex flex-col justify-between hover:shadow-md transition-shadow bg-white shrink-0 group"
-                >
-                  <Link href={`/products/${prod._id}`} className="block">
-                    {/* Product Image */}
-                    <div className="h-32 sm:h-40 w-full rounded-xl bg-slate-50 flex items-center justify-center p-2 mb-2 relative overflow-hidden">
-                      <img
-                        src={prod.images?.[0] || '/placeholder-product.svg'}
-                        alt={prod.name}
-                        className="h-full w-full object-contain group-hover:scale-105 transition-transform"
-                      />
-                      <span className="absolute top-1.5 left-1.5 bg-[#059669] text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full">
-                        {discountPercent}% off
-                      </span>
-                    </div>
-
-                    {/* Shop Brand Title */}
-                    <p className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold truncate">
-                      {prod.shopName}
-                    </p>
-
-                    {/* Product Name */}
-                    <h3 className="text-xs sm:text-sm font-semibold text-slate-900 line-clamp-1 mt-0.5 group-hover:text-[#0f766e]">
-                      {prod.name}
-                    </h3>
-
-                    {/* Star Rating Badge */}
-                    <div className="flex items-center space-x-1.5 mt-1">
-                      <span className="inline-flex items-center space-x-0.5 bg-[#059669] text-white text-[10px] font-bold px-1.5 py-0.5 rounded">
-                        <span>4.3</span>
-                        <Star className="h-2.5 w-2.5 fill-white" />
-                      </span>
-                      <span className="text-[10px] text-slate-400">(42)</span>
-                    </div>
-
-                    {/* Pricing */}
-                    <div className="mt-1.5 flex items-baseline space-x-1.5">
-                      <span className="text-sm sm:text-base font-bold text-slate-900">
-                        ₹{prod.price}
-                      </span>
-                      <span className="text-[11px] text-slate-400 line-through">
-                        ₹{originalPrice}
-                      </span>
-                    </div>
-
-                    {/* Route Pool Tag */}
-                    <div className="mt-1 text-[10px] text-[#0f766e] font-medium flex items-center space-x-1">
-                      <Zap className="h-2.5 w-2.5 fill-[#0f766e]" />
-                      <span>Route Delivery</span>
-                    </div>
-                  </Link>
-
-                  {/* Add to Cart Button (Rounded Pill) */}
-                  <button
-                    onClick={(e) => handleQuickAdd(prod, e)}
-                    className="mt-2.5 w-full bg-[#0f766e] hover:bg-teal-800 text-white font-bold text-xs py-2 rounded-full transition-all shadow-sm active:scale-95 flex items-center justify-center space-x-1"
+                return (
+                  <div
+                    key={prod._id}
+                    className="min-w-[160px] max-w-[160px] sm:min-w-[210px] sm:max-w-[210px] rounded-2xl border border-slate-200/80 p-2.5 sm:p-3 flex flex-col justify-between hover:shadow-md transition-shadow bg-white shrink-0 group"
                   >
-                    <ShoppingBag className="h-3.5 w-3.5" />
-                    <span>{addedItem === prod._id ? '✓ In Cart' : 'Add to Cart'}</span>
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+                    <Link href={`/products/${prod._id}`} className="block">
+                      {/* Product Image */}
+                      <div className="h-32 sm:h-40 w-full rounded-xl bg-slate-50 flex items-center justify-center p-2 mb-2 relative overflow-hidden">
+                        <img
+                          src={prod.images?.[0] || '/placeholder-product.svg'}
+                          alt={prod.name}
+                          className="h-full w-full object-contain group-hover:scale-105 transition-transform"
+                        />
+                        {hasDiscount && (
+                          <span className="absolute top-1.5 left-1.5 bg-[#059669] text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full">
+                            {discountPercent}% off
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Shop Brand Title */}
+                      <p className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold truncate">
+                        {prod.shopName}
+                      </p>
+
+                      {/* Product Name */}
+                      <h3 className="text-xs sm:text-sm font-semibold text-slate-900 line-clamp-1 mt-0.5 group-hover:text-[#0f766e]">
+                        {prod.name}
+                      </h3>
+
+                      {/* Stock & Availability Badge */}
+                      <div className="flex items-center space-x-1.5 mt-1">
+                        <span className="inline-flex items-center space-x-0.5 bg-teal-50 text-[#0f766e] text-[10px] font-bold px-1.5 py-0.5 rounded">
+                          <span>{prod.stock > 0 ? `${prod.stock} ${prod.unit} left` : 'Out of stock'}</span>
+                        </span>
+                      </div>
+
+                      {/* Pricing */}
+                      <div className="mt-1.5 flex items-baseline space-x-1.5">
+                        <span className="text-sm sm:text-base font-bold text-slate-900">
+                          ₹{effectivePrice}
+                        </span>
+                        {hasDiscount && (
+                          <span className="text-[11px] text-slate-400 line-through">
+                            ₹{prod.price}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Route Pool Tag */}
+                      <div className="mt-1 text-[10px] text-[#0f766e] font-medium flex items-center space-x-1">
+                        <Zap className="h-2.5 w-2.5 fill-[#0f766e]" />
+                        <span>Route Delivery</span>
+                      </div>
+                    </Link>
+
+                    {/* Add to Cart Button (Rounded Pill) */}
+                    <button
+                      onClick={(e) => handleQuickAdd(prod, e)}
+                      disabled={prod.availability === 'OUT_OF_STOCK' || prod.stock <= 0}
+                      className="mt-2.5 w-full bg-[#0f766e] hover:bg-teal-800 text-white font-bold text-xs py-2 rounded-full transition-all shadow-sm active:scale-95 flex items-center justify-center space-x-1 disabled:opacity-50"
+                    >
+                      <ShoppingBag className="h-3.5 w-3.5" />
+                      <span>{addedItem === prod._id ? '✓ In Cart' : 'Add to Cart'}</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center space-y-2">
+              <ShoppingBag className="mx-auto h-7 w-7 text-slate-400" />
+              <p className="text-xs font-bold text-slate-800">No products listed nearby yet</p>
+              <p className="text-[11px] text-slate-500 max-w-md mx-auto">
+                Register a local shop, get verified by Admin, and add your store inventory to start receiving real local orders.
+              </p>
+              <Link
+                href="/register?role=SHOP"
+                className="inline-block mt-1 rounded-full bg-[#0f766e] px-4 py-1.5 text-xs font-bold text-white hover:bg-teal-800"
+              >
+                Register Your Shop →
+              </Link>
+            </div>
+          )}
         </div>
       </section>
 
@@ -363,58 +386,66 @@ export default function HomePage() {
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {nearbyShops.map((shop) => (
-              <Link
-                key={shop._id}
-                href={`/shops/${shop._id}`}
-                className="rounded-2xl border border-slate-200/80 p-3.5 hover:border-[#0f766e] hover:shadow-md transition-all group flex flex-col justify-between bg-white"
-              >
-                <div>
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h3 className="font-bold text-sm text-slate-900 group-hover:text-[#0f766e] line-clamp-1">
-                        {shop.businessName}
-                      </h3>
-                      <p className="text-xs text-slate-500 mt-0.5">{shop.category}</p>
+          {nearbyShops.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {nearbyShops.map((shop) => (
+                <Link
+                  key={shop._id}
+                  href={`/shops/${shop._id}`}
+                  className="rounded-2xl border border-slate-200/80 p-3.5 hover:border-[#0f766e] hover:shadow-md transition-all group flex flex-col justify-between bg-white"
+                >
+                  <div>
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <h3 className="font-bold text-sm text-slate-900 group-hover:text-[#0f766e] line-clamp-1">
+                          {shop.businessName}
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-0.5">{shop.category}</p>
+                      </div>
+                      {shop.verificationStatus === 'VERIFIED' && (
+                        <span className="bg-teal-50 text-[#0f766e] border border-teal-200 text-[10px] font-bold px-1.5 py-0.5 rounded-full flex items-center space-x-0.5">
+                          <CheckCircle className="h-2.5 w-2.5 fill-[#0f766e] text-white" />
+                          <span>Verified</span>
+                        </span>
+                      )}
                     </div>
-                    {shop.verificationStatus === 'VERIFIED' && (
-                      <span className="bg-teal-50 text-[#0f766e] border border-teal-200 text-[10px] font-bold px-1.5 py-0.5 rounded-full flex items-center space-x-0.5">
-                        <CheckCircle className="h-2.5 w-2.5 fill-[#0f766e] text-white" />
-                        <span>Verified</span>
-                      </span>
-                    )}
+
+                    <p className="text-xs text-slate-500 line-clamp-1 mt-2 flex items-center space-x-1">
+                      <MapPin className="h-3 w-3 text-slate-400 shrink-0" />
+                      <span>{shop.address || shop.location?.formattedAddress}</span>
+                    </p>
                   </div>
 
-                  <p className="text-xs text-slate-500 line-clamp-1 mt-2 flex items-center space-x-1">
-                    <MapPin className="h-3 w-3 text-slate-400 shrink-0" />
-                    <span>{shop.address || shop.location?.formattedAddress}</span>
-                  </p>
-                </div>
-
-                <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-                  <span className="text-slate-600 font-medium">
-                    {shop.distanceKm !== undefined ? `📍 ${shop.distanceKm.toFixed(1)} km away` : 'Nearby'}
-                  </span>
-                  <span className="font-bold text-[#0f766e] group-hover:translate-x-0.5 transition-transform">
-                    Visit Shop →
-                  </span>
-                </div>
-              </Link>
-            ))}
-          </div>
+                  <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
+                    <span className="text-slate-600 font-medium">
+                      {shop.distanceKm !== undefined ? `📍 ${shop.distanceKm.toFixed(1)} km away` : 'Nearby'}
+                    </span>
+                    <span className="font-bold text-[#0f766e] group-hover:translate-x-0.5 transition-transform">
+                      Visit Shop →
+                    </span>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center text-xs text-slate-500">
+              <Store className="mx-auto h-7 w-7 text-slate-400 mb-2" />
+              <p className="font-bold text-slate-800">No verified shops found within 30 km of {currentLocation.city || 'this area'}</p>
+              <p className="mt-1">Adjust your location or onboard a merchant to test local commerce.</p>
+            </div>
+          )}
         </div>
       </section>
 
-      {/* 6. Why LocalMesh Route Pooling */}
+      {/* 6. Why WayBasket Route Pooling */}
       <section className="max-w-7xl mx-auto px-2 sm:px-4 mb-6">
         <div className="bg-gradient-to-r from-[#042f2e] via-[#0f766e] to-[#134e4a] rounded-2xl p-5 sm:p-7 text-white shadow-sm">
           <div className="max-w-3xl mb-4">
             <span className="text-teal-200 font-bold text-xs uppercase tracking-wider">
-              Smart Sustainable Logistics
+              {brandTagline}
             </span>
             <h2 className="text-lg sm:text-2xl font-black mt-1">
-              How LocalMesh Route Pooling Works
+              How {brandName} Route Pooling Works
             </h2>
             <p className="text-xs sm:text-sm text-teal-100 mt-1">
               We never hire dedicated riders to criss-cross the city for single packs. We pool compatible orders along regular commuter journeys.

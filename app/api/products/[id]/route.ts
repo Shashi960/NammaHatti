@@ -2,24 +2,38 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { ProductModel } from '@/models/Product';
 import { ShopModel } from '@/models/Shop';
-import { getCurrentSession } from '@/lib/session';
+import { getAuthenticatedSession, requireAuthenticatedRequest } from '@/lib/auth';
+import { productUpdateSchema } from '@/schemas/index';
+import { toOwnerOrAdminShopDTO, toPublicShopDTO } from '@/lib/dto';
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
   try {
+    const { id } = await context.params;
     await connectDB();
-    const product: any = await ProductModel.findById(params.id).lean();
+
+    const product: any = await ProductModel.findById(id).lean();
     if (!product) {
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
     const shop: any = await ShopModel.findById(product.shopId).lean();
+    const session = await getAuthenticatedSession(req);
+    const isAdminOrOwner =
+      session?.role === 'ADMIN' || (session && shop?.ownerId === session.userId);
 
     return NextResponse.json({
       success: true,
       product: {
         ...product,
         _id: product._id.toString(),
-        shop: shop ? { ...shop, _id: shop._id.toString() } : null,
+        shop: shop
+          ? isAdminOrOwner
+            ? toOwnerOrAdminShopDTO(shop)
+            : toPublicShopDTO(shop)
+          : null,
       },
     });
   } catch (err: any) {
@@ -28,44 +42,59 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
   }
 }
 
-export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PUT(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
   try {
-    const session = await getCurrentSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await requireAuthenticatedRequest(req, ['SHOP', 'ADMIN']);
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.session;
 
+    const { id } = await context.params;
     await connectDB();
-    const product = await ProductModel.findById(params.id);
+
+    const product = await ProductModel.findById(id);
     if (!product) {
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
 
-    // Verify ownership
     const shop = await ShopModel.findById(product.shopId);
     if (!shop || (shop.ownerId !== session.userId && session.role !== 'ADMIN')) {
       return NextResponse.json({ error: 'Forbidden: You do not own this product' }, { status: 403 });
     }
 
     const body = await req.json();
+    const parsed = productUpdateSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || 'Invalid product update payload' },
+        { status: 400 }
+      );
+    }
 
-    if (body.name) product.name = body.name;
-    if (body.description !== undefined) product.description = body.description;
-    if (body.categoryId) product.categoryId = body.categoryId;
-    if (body.categoryName) product.categoryName = body.categoryName;
-    if (body.price !== undefined) product.price = body.price;
-    if (body.discountPrice !== undefined) product.discountPrice = body.discountPrice;
-    if (body.stock !== undefined) {
-      product.stock = body.stock;
+    const data = parsed.data;
+    if (data.name !== undefined) product.name = data.name;
+    if (data.description !== undefined) product.description = data.description;
+    if (data.categoryId !== undefined) product.categoryId = data.categoryId;
+    if (data.categoryName !== undefined) product.categoryName = data.categoryName;
+    if (data.price !== undefined) product.price = data.price;
+    if (data.discountPrice !== undefined) product.discountPrice = data.discountPrice;
+    if (data.stock !== undefined) {
+      product.stock = data.stock;
       if (product.stock <= 0) product.availability = 'OUT_OF_STOCK';
       else if (product.stock <= 3) product.availability = 'LOW_STOCK';
       else product.availability = 'IN_STOCK';
     }
-    if (body.availability) product.availability = body.availability;
-    if (body.unit) product.unit = body.unit;
-    if (body.sku) product.sku = body.sku;
-    if (body.images) product.images = body.images;
-    if (body.weightKg !== undefined) product.weightKg = body.weightKg;
+    if (data.availability !== undefined) {
+      if (data.availability === 'UNAVAILABLE' || product.stock > 0 || data.availability === 'OUT_OF_STOCK') {
+        product.availability = data.availability;
+      }
+    }
+    if (data.unit !== undefined) product.unit = data.unit;
+    if (data.sku !== undefined) product.sku = data.sku;
+    if (data.images !== undefined) product.images = data.images;
+    if (data.weightKg !== undefined) product.weightKg = data.weightKg;
 
     await product.save();
 
@@ -82,15 +111,19 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
   }
 }
 
-export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
   try {
-    const session = await getCurrentSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await requireAuthenticatedRequest(req, ['SHOP', 'ADMIN']);
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.session;
 
+    const { id } = await context.params;
     await connectDB();
-    const product = await ProductModel.findById(params.id);
+
+    const product = await ProductModel.findById(id);
     if (!product) {
       return NextResponse.json({ error: 'Product not found' }, { status: 404 });
     }
@@ -100,7 +133,7 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
-    await ProductModel.findByIdAndDelete(params.id);
+    await ProductModel.findByIdAndDelete(id);
     return NextResponse.json({ success: true, message: 'Product removed' });
   } catch (err: any) {
     console.error('Delete product error:', err);

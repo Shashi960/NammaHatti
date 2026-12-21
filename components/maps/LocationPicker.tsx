@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { MapPin, Navigation, Check, Loader2, X } from 'lucide-react';
+import { MapPin, Navigation, Check, Loader2, X, AlertCircle } from 'lucide-react';
 import { Location, createLocation } from '@/types/location';
 import { GoogleMap, MapMarker } from './GoogleMap';
 import { PlaceAutocomplete } from './PlaceAutocomplete';
@@ -22,19 +22,19 @@ export function LocationPicker({
   confirmButtonText = 'Confirm This Location',
   onClose,
 }: LocationPickerProps) {
-  const { detectCurrentLocation, isLocating } = useLocation();
+  const { detectCurrentLocation, isLocating, locationError, clearLocationError } = useLocation();
 
   const [selectedLoc, setSelectedLoc] = useState<Location>(
     initialLocation ||
       createLocation({
-        formattedAddress: 'Central Area, Sector 2, Market Hub',
+        formattedAddress: 'Pin or search your location',
         latitude: 12.9716,
         longitude: 77.5946,
-        city: 'Metro Alpha',
-        district: 'Central District',
-        state: 'State Alpha',
-        country: 'DemoCountry',
-        postalCode: '560001',
+        city: 'Local Area',
+        district: '',
+        state: '',
+        country: '',
+        postalCode: '',
       })
   );
 
@@ -43,6 +43,7 @@ export function LocationPicker({
 
   // When user clicks anywhere on map
   const handleMapClick = async (coords: { lat: number; lng: number }) => {
+    clearLocationError();
     setIsReverseGeocoding(true);
     try {
       const res = await fetch('/api/locations/geocode', {
@@ -62,18 +63,18 @@ export function LocationPicker({
             formattedAddress: `Selected Spot (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)})`,
             latitude: coords.lat,
             longitude: coords.lng,
-            city: selectedLoc.city || 'Metro Alpha',
+            city: selectedLoc.city && selectedLoc.city !== 'Set Location' ? selectedLoc.city : 'Local Area',
             landmark,
           })
         );
       }
-    } catch (e) {
+    } catch {
       setSelectedLoc(
         createLocation({
           formattedAddress: `Selected Spot (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)})`,
           latitude: coords.lat,
           longitude: coords.lng,
-          city: selectedLoc.city || 'Metro Alpha',
+          city: selectedLoc.city && selectedLoc.city !== 'Set Location' ? selectedLoc.city : 'Local Area',
           landmark,
         })
       );
@@ -83,9 +84,11 @@ export function LocationPicker({
   };
 
   const handleUseCurrentLocation = async () => {
+    clearLocationError();
     const loc = await detectCurrentLocation();
     if (loc) {
       setSelectedLoc(loc);
+      setLandmark(loc.landmark || '');
     }
   };
 
@@ -134,10 +137,31 @@ export function LocationPicker({
       </div>
 
       {/* Autocomplete Search */}
+      {locationError && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          <AlertCircle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+          <div className="flex-1">
+            <p className="font-semibold">Location Service Issue</p>
+            <p className="text-[11px] text-amber-800 mt-0.5">{locationError}</p>
+          </div>
+          <button
+            type="button"
+            onClick={handleUseCurrentLocation}
+            disabled={isLocating}
+            className="shrink-0 rounded-full bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-700"
+          >
+            Retry GPS
+          </button>
+        </div>
+      )}
+
       <div>
         <label className="mb-1 block text-xs font-medium text-slate-700">Search Area or Address</label>
         <PlaceAutocomplete
-          onLocationSelect={(loc) => setSelectedLoc(loc)}
+          onLocationSelect={(loc) => {
+            clearLocationError();
+            setSelectedLoc(loc);
+          }}
           placeholder="Search by street, area, market or place..."
         />
       </div>

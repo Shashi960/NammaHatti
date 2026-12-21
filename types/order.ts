@@ -24,10 +24,14 @@ export interface OrderItem {
   productId: string;
   name: string;
   price: number;
+  unitPricePaise?: number;
+  originalPricePaise?: number;
+  discountAppliedPaise?: number;
   quantity: number;
   unit: string;
   weightKg: number;
   subtotal: number;
+  subtotalPaise?: number;
   imageUrl?: string;
 }
 
@@ -41,6 +45,7 @@ export interface StatusHistoryEntry {
 export interface Order {
   _id: string;
   orderNumber: string; // e.g. ORD-2026-9281
+  packageId?: string;
   checkoutSessionId: string;
   customerId: string;
   customerName: string;
@@ -50,10 +55,16 @@ export interface Order {
   shopLocation: Location;
   items: OrderItem[];
   subtotal: number;
+  subtotalPaise?: number;
   deliveryFee: number;
+  deliveryFeePaise?: number;
   platformFee: number;
+  platformFeePaise?: number;
+  shopCommissionPaise?: number;
   travellerEarnings: number;
+  travellerEarningsPaise?: number;
   total: number;
+  totalPaise?: number;
   deliveryLocation: Location;
   deliveryType: DeliveryType;
   routePoolId?: string;
@@ -63,8 +74,11 @@ export interface Order {
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethod;
   orderStatus: OrderStatus;
-  deliveryOtp: string; // 6-digit code shown to customer
+  deliveryOtp?: string; // 6-digit code shown to customer only
+  deliveryOtpExpiresAt?: Date;
+  otpVerifiedAt?: Date;
   otpAttempts: number;
+  stockRestored?: boolean;
   isPickedUp: boolean;
   pickedUpAt?: Date;
   deliveredAt?: Date;

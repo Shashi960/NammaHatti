@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 import { hashPassword, verifyPassword, requireRole } from '../lib/auth';
 import { createSessionToken, verifySessionToken } from '../lib/session';
 import { canTransitionOrder, validateOrderTransition } from '../lib/orderStateMachine';
+import { toPaise, fromPaise, computePercentagePaise } from '../lib/money';
+import { generateSecureOtp, hashOtp, verifyOtpHash, encryptOtp, decryptOtp } from '../lib/crypto';
 import { haversineDistanceKm, DefaultMapService } from '../services/MapService';
 import { PricingService } from '../services/PricingService';
 import { DeterministicRouteMatchingService } from '../services/RouteMatchingService';
@@ -9,13 +11,8 @@ import { MockKYCService, isOrderWithinPartnerLocality } from '../services/KYCSer
 import { createLocation } from '../types/location';
 import { OrderModel } from '../models/Order';
 import { RoutePoolModel } from '../models/RoutePool';
-import { UserModel } from '../models/User';
-import { ShopModel } from '../models/Shop';
-import { ProductModel } from '../models/Product';
 import { KYCVerificationModel } from '../models/KYCVerification';
 import { PartnerLocalityModel } from '../models/PartnerLocality';
-import { BusinessRulesModel } from '../models/BusinessRules';
-import { DEFAULT_BUSINESS_RULES } from '../types/businessRules';
 
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/localmesh';
 
@@ -81,16 +78,17 @@ async function runTestSuite() {
   });
   assert(genericLoc.geoJSON.type === 'Point' && genericLoc.geoJSON.coordinates[0] === 77.5946, 'Generic Location object GeoJSON 2dsphere Point conformity');
 
-  // 3. PRICING SERVICE & BUSINESS RULES
-  console.log('\n[3] Testing PricingService & Dynamic Business Rules:');
+  // 3. PRICING SERVICE, INTEGER PAISE & BUSINESS RULES
+  console.log('\n[3] Testing PricingService & Integer Paise Arithmetic:');
   const pricingService = new PricingService();
   const standardFee = await pricingService.calculateFees(500, 'STANDARD', 3.0);
   const expressFee = await pricingService.calculateFees(500, 'EXPRESS', 3.0);
-  assert(standardFee.deliveryFee === 35, 'Standard base delivery fee is ₹35');
-  assert(expressFee.deliveryFee === 70, 'Express delivery fee is ₹70');
-  assert(standardFee.platformFee === 25, 'Platform commission 5% on ₹500 is ₹25');
-  assert(standardFee.travellerEarnings === 28, 'Traveller payout 80% of ₹35 is ₹28');
-  assert(standardFee.total === 500 + 35 + 25, 'Total calculation conforms to item + delivery + platform fee');
+  assert(standardFee.deliveryFee === 35 && standardFee.deliveryFeePaise === 3500, 'Standard base delivery fee is ₹35 (3500 paise)');
+  assert(expressFee.deliveryFee === 70 && expressFee.deliveryFeePaise === 7000, 'Express delivery fee is ₹70 (7000 paise)');
+  assert(standardFee.platformFee === 25 && standardFee.platformFeePaise === 2500, 'Platform commission 5% on ₹500 is ₹25 (2500 paise)');
+  assert(standardFee.travellerEarnings === 28 && standardFee.travellerEarningsPaise === 2800, 'Traveller payout 80% of ₹35 is ₹28 (2800 paise)');
+  assert(standardFee.total === 500 + 35 + 25 && standardFee.totalPaise === 56000, 'Total calculation conforms to item + delivery + platform fee');
+  assert(toPaise(19.99) === 1999 && fromPaise(1999) === 19.99 && computePercentagePaise(10000, 5) === 500, 'Exact integer paise arithmetic avoids float drift');
 
   // 4. ORDER STATE MACHINE TRANSITIONS
   console.log('\n[4] Testing Order State Machine:');
@@ -161,6 +159,24 @@ async function runTestSuite() {
     reason: 'Partner relocated residence',
   });
   assert((updatedLoc.history?.length ?? 0) === 1 && updatedLoc.history?.[0]?.localityName === 'Sector 5 Hub', 'Admin locality update archives previous locality in audit history');
+
+  // Locality change request preserves approved locality until admin approves
+  const pendingLoc = await kycService.requestLocalityChange({
+    partnerId: testPartnerId,
+    localityName: 'Unverified Requested Block',
+    city: 'Far Town',
+    postalCode: '560099',
+    latitude: 13.4,
+    longitude: 78.1,
+    radiusKm: 5,
+    reason: 'Relocation request',
+  });
+  assert(
+    pendingLoc.localityName === 'Sector 9 West Block' &&
+      pendingLoc.pendingChange?.status === 'PENDING_VERIFICATION' &&
+      pendingLoc.pendingChange?.localityName === 'Unverified Requested Block',
+    'Partner locality change request preserves existing approved locality until admin approval'
+  );
 
   // 6. ROUTE MATCHING DETERMINISM (A->B vs A->B = MATCH; A->C vs A->B = NO MATCH)
   console.log('\n[6] Testing Deterministic Route Matching Logic:');
@@ -263,8 +279,19 @@ async function runTestSuite() {
   const reloadedOrder = await OrderModel.findById(orderAtoB._id);
   assert(reloadedOrder?.orderStatus === 'TRAVELLER_ASSIGNED', 'Pooled order automatically transitions to TRAVELLER_ASSIGNED');
 
-  // 8. DELIVERY OTP VERIFICATION & RATE LIMITING
+  // 8. DELIVERY OTP VERIFICATION, CRYPTO HASHING & RATE LIMITING
   console.log('\n[8] Testing Delivery OTP Verification:');
+  const secureOtp = generateSecureOtp();
+  const otpHash = hashOtp(orderAtoB._id.toString(), secureOtp);
+  const otpEnc = encryptOtp(secureOtp);
+  assert(
+    /^\d{6}$/.test(secureOtp) &&
+      verifyOtpHash(orderAtoB._id.toString(), secureOtp, otpHash) &&
+      !verifyOtpHash(orderAtoB._id.toString(), '000001', otpHash) &&
+      decryptOtp(otpEnc) === secureOtp,
+    'Cryptographic OTP generation, HMAC verification, and AES-GCM encryption round-trip cleanly'
+  );
+
   const correctOtp = orderAtoB.deliveryOtp;
   const wrongOtp = '999999';
 
@@ -291,9 +318,13 @@ async function runTestSuite() {
   const completedOrder = await OrderModel.findById(orderAtoB._id);
   assert(completedOrder?.orderStatus === 'COMPLETED' && completedOrder?.deliveredAt !== null, 'Correct OTP verifies and transitions order to COMPLETED');
 
-  // Cleanup test order
-  await OrderModel.findByIdAndDelete(orderAtoB._id);
-  await RoutePoolModel.findByIdAndDelete(pool._id);
+  // Cleanup all synthetic test documents
+  await Promise.all([
+    OrderModel.findByIdAndDelete(orderAtoB._id),
+    RoutePoolModel.findByIdAndDelete(pool._id),
+    KYCVerificationModel.deleteOne({ partnerId: testPartnerId }),
+    PartnerLocalityModel.deleteOne({ partnerId: testPartnerId }),
+  ]);
 
   console.log('\n================================================================');
   console.log(`TEST SUITE RESULTS: ${passedTests} PASSED, ${failedTests} FAILED`);

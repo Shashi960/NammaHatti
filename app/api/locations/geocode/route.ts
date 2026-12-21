@@ -1,8 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { mapService } from '@/services/MapService';
+import { checkRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
 
 export async function POST(req: NextRequest) {
   try {
+    const csrf = verifyCsrfOrigin(req);
+    if (!csrf.ok && csrf.response) return csrf.response;
+
+    const ip = getClientIp(req);
+    const rate = checkRateLimit(`locations:geocode:${ip}`, 40, 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: 'Too many location requests. Please slow down.' },
+        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
+      );
+    }
+
     const body = await req.json();
 
     if (body.type === 'reverse' && typeof body.lat === 'number' && typeof body.lng === 'number') {
@@ -10,8 +23,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, location });
     }
 
-    if (body.address && typeof body.address === 'string') {
-      const locations = await mapService.geocode(body.address);
+    if (body.address && typeof body.address === 'string' && body.address.trim().length <= 300) {
+      const locations = await mapService.geocode(body.address.trim());
       return NextResponse.json({ success: true, locations });
     }
 

@@ -3,7 +3,8 @@ import Link from 'next/link';
 import { Store, Car, Shield, Heart, MapPin } from 'lucide-react';
 
 export function Footer() {
-  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'LocalMesh';
+  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'WayBasket';
+  const brandTagline = process.env.NEXT_PUBLIC_BRAND_TAGLINE || 'Local Shops. Smarter Routes.';
 
   return (
     <footer className="border-t border-slate-200 bg-slate-900 text-slate-300">
@@ -13,12 +14,12 @@ export function Footer() {
           <div className="space-y-4">
             <div className="flex items-center space-x-2">
               <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-500 font-bold text-white text-sm">
-                LM
+                WB
               </div>
               <span className="text-xl font-bold tracking-tight text-white">{brandName}</span>
             </div>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Your local shops, connected. Route-pooled delivery linking local merchants, travellers, and customers without predatory margins.
+              {brandTagline} Route-pooled delivery linking local merchants, travellers, and customers with transparent pricing.
             </p>
             <div className="text-[11px] text-slate-500">
               Deterministic route-pooling · Dynamic geography

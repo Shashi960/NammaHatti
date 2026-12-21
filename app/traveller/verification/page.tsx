@@ -30,11 +30,11 @@ export default function TravellerVerificationPage() {
   const [radiusKm, setRadiusKm] = useState<number>(5);
   const [selectedLoc, setSelectedLoc] = useState<Location>(
     createLocation({
-      formattedAddress: 'Residential Sector 4, North Block',
+      formattedAddress: 'Pin or search your residential area centroid',
       latitude: 12.9716,
       longitude: 77.5946,
-      city: 'Metro Alpha',
-      postalCode: '560001',
+      city: '',
+      postalCode: '',
     })
   );
 
@@ -71,26 +71,48 @@ export default function TravellerVerificationPage() {
     setMessage('');
 
     try {
-      const res = await fetch('/api/traveller/kyc', {
+      const endpoint =
+        locality?.verificationStatus === 'ADMIN_APPROVED'
+          ? '/api/traveller/locality'
+          : '/api/traveller/kyc';
+
+      const payload =
+        endpoint === '/api/traveller/locality'
+          ? {
+              localityName: localityName || selectedLoc.city,
+              city: city || selectedLoc.city,
+              postalCode: postalCode || selectedLoc.postalCode || '000000',
+              latitude: selectedLoc.latitude,
+              longitude: selectedLoc.longitude,
+              radiusKm: Math.min(Math.max(radiusKm, 1), 7),
+              reason: 'Requested locality update from Traveller Verification portal',
+            }
+          : {
+              documentType: 'GOVERNMENT_ID',
+              locality: {
+                localityName: localityName || selectedLoc.city,
+                city: city || selectedLoc.city,
+                postalCode: postalCode || selectedLoc.postalCode || '000000',
+                latitude: selectedLoc.latitude,
+                longitude: selectedLoc.longitude,
+                radiusKm: Math.min(Math.max(radiusKm, 1), 7),
+              },
+            };
+
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          documentType: 'GOVERNMENT_ID',
-          locality: {
-            localityName: localityName || selectedLoc.city,
-            city: city || selectedLoc.city,
-            postalCode: postalCode || selectedLoc.postalCode,
-            latitude: selectedLoc.latitude,
-            longitude: selectedLoc.longitude,
-            radiusKm: Math.min(Math.max(radiusKm, 1), 7), // capped at 7km
-          },
-        }),
+        body: JSON.stringify(payload),
       });
 
       const data = await res.json();
       if (res.ok) {
-        setMessage('Locality and KYC details submitted. Verification in progress.');
+        setMessage(
+          data.message || 'Locality and KYC details submitted. Awaiting admin verification.'
+        );
         await loadKYC();
+      } else {
+        setMessage(data.error || 'Failed to submit verification');
       }
     } catch (err) {
       console.error('Error submitting verification:', err);
@@ -155,6 +177,18 @@ export default function TravellerVerificationPage() {
         </div>
       )}
 
+      {/* Pending Locality Change Banner */}
+      {locality?.pendingChange && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+          <p className="font-bold">
+            Locality Change Request ({locality.pendingChange.status.replace(/_/g, ' ')})
+          </p>
+          <p className="mt-0.5">
+            Requested: <strong>{locality.pendingChange.localityName}</strong> ({locality.pendingChange.city}, {locality.pendingChange.radiusKm} km radius). Your active verified locality ({locality.localityName}) stays in effect until approved by Admin.
+          </p>
+        </div>
+      )}
+
       {/* Privacy Guarantee Box */}
       <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600 space-y-2">
         <div className="flex items-center space-x-2 text-slate-900 font-semibold">
@@ -162,7 +196,7 @@ export default function TravellerVerificationPage() {
           <span>Strict Privacy & Data Minimization Protocol</span>
         </div>
         <p className="leading-relaxed">
-          {process.env.NEXT_PUBLIC_BRAND_NAME || 'LocalMesh'} adheres strictly to privacy-first standards. We never store raw Aadhaar numbers, ID cards, or detailed house addresses. Only coarse centroid coordinates and verification reference IDs are retained for route pooling calculations.
+          {process.env.NEXT_PUBLIC_BRAND_NAME || 'WayBasket'} adheres strictly to privacy-first standards. We never store raw Aadhaar numbers, ID cards, or detailed house addresses. Only coarse centroid coordinates and verification reference IDs are retained for route pooling calculations.
         </p>
       </div>
 
@@ -192,7 +226,7 @@ export default function TravellerVerificationPage() {
               required
               value={city}
               onChange={(e) => setCity(e.target.value)}
-              placeholder="e.g. Metro Alpha"
+              placeholder="e.g. Your City / Town"
               className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:border-brand-500 focus:outline-none"
             />
           </div>

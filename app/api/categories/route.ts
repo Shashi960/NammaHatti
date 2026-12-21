@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { CategoryModel } from '@/models/Category';
-import { getCurrentSession } from '@/lib/session';
+import { requireAuthenticatedRequest } from '@/lib/auth';
 import { INITIAL_CATEGORIES } from '@/lib/categories';
 
 export async function GET() {
@@ -23,10 +23,8 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await getCurrentSession();
-    if (!session || session.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
-    }
+    const auth = await requireAuthenticatedRequest(req, ['ADMIN']);
+    if (auth.errorResponse) return auth.errorResponse;
 
     const body = await req.json();
     if (!body.name || !body.slug) {

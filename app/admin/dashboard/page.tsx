@@ -3,21 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
-import {
-  Shield,
-  TrendingUp,
-  Store,
-  Car,
-  Package,
-  CheckCircle,
-  XCircle,
-  AlertTriangle,
-  Settings,
-  Users,
-  FileText,
-  DollarSign,
-  Loader2,
-} from 'lucide-react';
+import { Shield } from 'lucide-react';
 import {
   ResponsiveContainer,
   BarChart,
@@ -26,51 +12,56 @@ import {
   YAxis,
   Tooltip,
   CartesianGrid,
-  PieChart,
-  Pie,
-  Cell,
 } from 'recharts';
 
 export default function AdminDashboardPage() {
   const { user } = useAuth();
   const [stats, setStats] = useState<any>(null);
-  const [pendingShops, setPendingShops] = useState<any[]>([]);
-  const [pendingKYCs, setPendingKYCs] = useState<any[]>([]);
+  const [shops, setShops] = useState<any[]>([]);
+  const [travellers, setTravellers] = useState<any[]>([]);
+  const [users, setUsers] = useState<any[]>([]);
+  const [reports, setReports] = useState<any[]>([]);
   const [rules, setRules] = useState<any>(null);
   const [logs, setLogs] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'overview' | 'shops' | 'travellers' | 'rules' | 'logs'>('overview');
+  const [activeTab, setActiveTab] = useState<
+    'overview' | 'shops' | 'travellers' | 'users' | 'reports' | 'rules' | 'logs'
+  >('overview');
   const [savingRules, setSavingRules] = useState(false);
   const [actionSuccess, setActionSuccess] = useState('');
+  const [actionError, setActionError] = useState('');
 
   const loadData = async () => {
     try {
-      setLoading(true);
-      // Stats
-      const statRes = await fetch('/api/admin/stats');
-      const statData = await statRes.json();
+      const [statRes, shopRes, travRes, usersRes, repRes, rulesRes, logRes] = await Promise.all([
+        fetch('/api/admin/stats'),
+        fetch('/api/shops?all=true'),
+        fetch('/api/admin/travellers'),
+        fetch('/api/admin/users'),
+        fetch('/api/admin/reports'),
+        fetch('/api/admin/business-rules'),
+        fetch('/api/admin/logs'),
+      ]);
+
+      const [statData, shopData, travData, usersData, repData, rulesData, logData] =
+        await Promise.all([
+          statRes.json(),
+          shopRes.json(),
+          travRes.json(),
+          usersRes.json(),
+          repRes.json(),
+          rulesRes.json(),
+          logRes.json(),
+        ]);
+
       if (statData.stats) setStats(statData.stats);
-
-      // Pending shops
-      const shopRes = await fetch('/api/shops?all=true');
-      const shopData = await shopRes.json();
-      if (shopData.shops) {
-        setPendingShops(shopData.shops.filter((s: any) => s.verificationStatus === 'PENDING'));
-      }
-
-      // Business Rules
-      const rulesRes = await fetch('/api/admin/business-rules');
-      const rulesData = await rulesRes.json();
+      if (shopData.shops) setShops(shopData.shops);
+      if (travData.travellers) setTravellers(travData.travellers);
+      if (usersData.users) setUsers(usersData.users);
+      if (repData.reports) setReports(repData.reports);
       if (rulesData.rules) setRules(rulesData.rules);
-
-      // Audit Logs
-      const logRes = await fetch('/api/admin/logs');
-      const logData = await logRes.json();
       if (logData.logs) setLogs(logData.logs);
     } catch (err) {
       console.error('Failed to load admin data:', err);
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -80,41 +71,133 @@ export default function AdminDashboardPage() {
     }
   }, [user]);
 
-  const handleVerifyShop = async (shopId: string, status: 'VERIFIED' | 'REJECTED') => {
+  const handleVerifyShop = async (shopId: string, status: 'VERIFIED' | 'REJECTED' | 'SUSPENDED') => {
+    setActionError('');
+    setActionSuccess('');
     try {
       const res = await fetch('/api/admin/verify-shop', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ shopId, status, note: `Admin approved on ${new Date().toISOString()}` }),
+        body: JSON.stringify({ shopId, status, note: `Admin updated on ${new Date().toISOString()}` }),
       });
+      const data = await res.json();
       if (res.ok) {
-        setActionSuccess(`Shop successfully marked as ${status}`);
+        setActionSuccess(`Shop status updated to ${status}`);
         await loadData();
+      } else {
+        setActionError(data.error || 'Failed to update shop');
       }
-    } catch (err) {
-      console.error('Verify shop error:', err);
+    } catch {
+      setActionError('Network error updating shop');
     }
   };
 
-  const handleVerifyTraveller = async (partnerId: string, status: 'VERIFIED' | 'REJECTED') => {
+  const handleVerifyTraveller = async (
+    partnerId: string,
+    status: 'VERIFIED' | 'REJECTED' | 'SUSPENDED'
+  ) => {
+    setActionError('');
+    setActionSuccess('');
     try {
       const res = await fetch('/api/admin/verify-traveller', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ partnerId, status }),
       });
+      const data = await res.json();
       if (res.ok) {
-        setActionSuccess(`Traveller successfully marked as ${status}`);
+        setActionSuccess(`Traveller KYC updated to ${status}`);
         await loadData();
+      } else {
+        setActionError(data.error || 'Failed to update traveller KYC');
       }
-    } catch (err) {
-      console.error('Verify traveller error:', err);
+    } catch {
+      setActionError('Network error updating traveller KYC');
+    }
+  };
+
+  const handleLocalityDecision = async (
+    partnerId: string,
+    decision: 'APPROVE_PENDING' | 'REJECT'
+  ) => {
+    setActionError('');
+    setActionSuccess('');
+    try {
+      const res = await fetch('/api/admin/update-locality', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ partnerId, decision }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setActionSuccess(
+          decision === 'APPROVE_PENDING'
+            ? 'Traveller locality change approved'
+            : 'Traveller locality request rejected'
+        );
+        await loadData();
+      } else {
+        setActionError(data.error || 'Failed to process locality decision');
+      }
+    } catch {
+      setActionError('Network error updating locality');
+    }
+  };
+
+  const handleToggleUserStatus = async (userId: string, status: 'ACTIVE' | 'SUSPENDED') => {
+    setActionError('');
+    setActionSuccess('');
+    try {
+      const res = await fetch('/api/admin/users', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, status }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setActionSuccess(`User account marked ${status}`);
+        await loadData();
+      } else {
+        setActionError(data.error || 'Failed to update user status');
+      }
+    } catch {
+      setActionError('Network error updating user status');
+    }
+  };
+
+  const handleResolveReport = async (
+    reportId: string,
+    status: 'INVESTIGATING' | 'RESOLVED' | 'DISMISSED'
+  ) => {
+    setActionError('');
+    setActionSuccess('');
+    try {
+      const res = await fetch('/api/admin/reports', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          reportId,
+          status,
+          resolutionNote: `Reviewed by admin (${status})`,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setActionSuccess(`Report marked as ${status}`);
+        await loadData();
+      } else {
+        setActionError(data.error || 'Failed to update report');
+      }
+    } catch {
+      setActionError('Network error updating report');
     }
   };
 
   const handleSaveRules = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingRules(true);
+    setActionError('');
+    setActionSuccess('');
     try {
       const res = await fetch('/api/admin/business-rules', {
         method: 'PUT',
@@ -125,8 +208,8 @@ export default function AdminDashboardPage() {
         setActionSuccess('Business rules and platform limits updated successfully');
         await loadData();
       }
-    } catch (err) {
-      console.error('Save rules error:', err);
+    } catch {
+      setActionError('Failed to save rules');
     } finally {
       setSavingRules(false);
     }
@@ -138,11 +221,19 @@ export default function AdminDashboardPage() {
         <Shield className="h-10 w-10 text-rose-500" />
         <p className="font-semibold text-slate-800 text-sm">Administrator privileges required</p>
         <Link href="/login" className="text-xs font-semibold text-brand-600 underline">
-          Sign In with Admin Account (admin@demo.local)
+          Sign In with an Administrator Account
         </Link>
       </div>
     );
   }
+
+  const pendingShops = shops.filter((s) => s.verificationStatus === 'PENDING');
+  const pendingTravellerCount = travellers.filter(
+    (t) =>
+      t.kyc?.status === 'PENDING' ||
+      t.locality?.pendingChange?.status === 'PENDING_VERIFICATION'
+  ).length;
+  const pendingReportsCount = reports.filter((r) => r.status === 'PENDING').length;
 
   const chartData = [
     { name: 'Total GMV', amount: stats?.totalGMV || 0 },
@@ -156,13 +247,13 @@ export default function AdminDashboardPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <div className="flex items-center space-x-2">
-            <Shield className="h-6 w-6 text-purple-600" />
+            <Shield className="h-6 w-6 text-brand-600" />
             <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">
               Admin Platform Console
             </h1>
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            System health, merchant verification, route pool oversight, and business rules
+            Merchant approvals, traveller KYC & locality governance, disputes, and rules
           </p>
         </div>
 
@@ -174,7 +265,7 @@ export default function AdminDashboardPage() {
               activeTab === 'overview' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Overview & Metrics
+            Overview
           </button>
           <button
             onClick={() => setActiveTab('shops')}
@@ -182,7 +273,31 @@ export default function AdminDashboardPage() {
               activeTab === 'shops' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Shop Verifications ({pendingShops.length})
+            Shops ({pendingShops.length} pending)
+          </button>
+          <button
+            onClick={() => setActiveTab('travellers')}
+            className={`px-3 py-1.5 rounded-lg transition-all ${
+              activeTab === 'travellers' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Travellers ({pendingTravellerCount} pending)
+          </button>
+          <button
+            onClick={() => setActiveTab('users')}
+            className={`px-3 py-1.5 rounded-lg transition-all ${
+              activeTab === 'users' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Users ({users.length})
+          </button>
+          <button
+            onClick={() => setActiveTab('reports')}
+            className={`px-3 py-1.5 rounded-lg transition-all ${
+              activeTab === 'reports' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Reports ({pendingReportsCount})
           </button>
           <button
             onClick={() => setActiveTab('rules')}
@@ -190,7 +305,7 @@ export default function AdminDashboardPage() {
               activeTab === 'rules' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Business Rules & Pricing
+            Business Rules
           </button>
           <button
             onClick={() => setActiveTab('logs')}
@@ -209,10 +324,15 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
+      {actionError && (
+        <div className="rounded-xl bg-rose-50 p-3 text-xs font-semibold text-rose-800 border border-rose-200">
+          {actionError}
+        </div>
+      )}
+
       {/* TAB 1: OVERVIEW & CHARTS */}
       {activeTab === 'overview' && (
         <div className="space-y-8">
-          {/* Key Metrics Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <span className="text-[11px] font-medium text-slate-400">Total GMV</span>
@@ -231,7 +351,7 @@ export default function AdminDashboardPage() {
 
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <span className="text-[11px] font-medium text-slate-400">Completion Rate</span>
-              <p className="text-xl font-black text-emerald-600 mt-1">{stats?.completionRate || 100}%</p>
+              <p className="text-xl font-black text-emerald-600 mt-1">{stats?.completionRate ?? 100}%</p>
             </div>
 
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -245,7 +365,6 @@ export default function AdminDashboardPage() {
             </div>
           </div>
 
-          {/* Recharts Analytics Chart */}
           <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
             <h3 className="font-bold text-sm text-slate-900">
               Financial Breakdown (GMV, Traveller Payouts, Platform Commission)
@@ -257,7 +376,7 @@ export default function AdminDashboardPage() {
                   <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#64748b' }} />
                   <YAxis tick={{ fontSize: 12, fill: '#64748b' }} />
                   <Tooltip />
-                  <Bar dataKey="amount" fill="#1e6f5e" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="amount" fill="#0f766e" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -270,20 +389,31 @@ export default function AdminDashboardPage() {
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div>
-              <h3 className="font-bold text-sm text-slate-900">Pending Merchant Business Approvals</h3>
-              <p className="text-xs text-slate-500">Review business authenticity and physical location before granting Verified badge</p>
+              <h3 className="font-bold text-sm text-slate-900">Merchant Business Verifications</h3>
+              <p className="text-xs text-slate-500">Review shop authenticity and physical location before enabling orders</p>
             </div>
-            <span className="text-xs font-semibold text-slate-700">{pendingShops.length} Pending</span>
+            <span className="text-xs font-semibold text-slate-700">{shops.length} Total</span>
           </div>
 
           <div className="divide-y divide-slate-100">
-            {pendingShops.map((s) => (
+            {shops.map((s) => (
               <div key={s._id} className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="space-y-1">
                   <div className="flex items-center space-x-2">
                     <span className="font-bold text-sm text-slate-900">{s.businessName}</span>
                     <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
                       {s.category}
+                    </span>
+                    <span
+                      className={`rounded px-2 py-0.5 text-[10px] font-bold ${
+                        s.verificationStatus === 'VERIFIED'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : s.verificationStatus === 'PENDING'
+                          ? 'bg-amber-100 text-amber-800'
+                          : 'bg-rose-100 text-rose-800'
+                      }`}
+                    >
+                      {s.verificationStatus}
                     </span>
                   </div>
                   <p className="text-xs text-slate-600">{s.address}, {s.location?.city}</p>
@@ -292,35 +422,252 @@ export default function AdminDashboardPage() {
                   </p>
                 </div>
 
-                <div className="flex items-center space-x-2">
-                  <button
-                    type="button"
-                    onClick={() => handleVerifyShop(s._id, 'VERIFIED')}
-                    className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 transition-colors"
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    href={`/shop/settings?shopId=${encodeURIComponent(s._id)}`}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors"
                   >
-                    ✓ Approve Shop
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleVerifyShop(s._id, 'REJECTED')}
-                    className="rounded-lg border border-rose-300 bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition-colors"
-                  >
-                    Reject
-                  </button>
+                    Edit Details
+                  </Link>
+                  {s.verificationStatus !== 'VERIFIED' && (
+                    <button
+                      type="button"
+                      onClick={() => handleVerifyShop(s._id, 'VERIFIED')}
+                      className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700 transition-colors"
+                    >
+                      ✓ Approve Shop
+                    </button>
+                  )}
+                  {s.verificationStatus !== 'REJECTED' && (
+                    <button
+                      type="button"
+                      onClick={() => handleVerifyShop(s._id, 'REJECTED')}
+                      className="rounded-lg border border-rose-300 bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition-colors"
+                    >
+                      Reject
+                    </button>
+                  )}
                 </div>
               </div>
             ))}
 
-            {pendingShops.length === 0 && (
+            {shops.length === 0 && (
               <div className="py-8 text-center text-xs text-slate-400">
-                No pending shop verifications. All merchant businesses are approved!
+                No shops registered yet.
               </div>
             )}
           </div>
         </div>
       )}
 
-      {/* TAB 3: BUSINESS RULES & CONFIG */}
+      {/* TAB 3: TRAVELLER KYC & LOCALITY APPROVALS */}
+      {activeTab === 'travellers' && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="font-bold text-sm text-slate-900">Traveller KYC & Residential Locality Approvals</h3>
+              <p className="text-xs text-slate-500">Verify partner identity and approve residential locality centroids (5-7 km cap)</p>
+            </div>
+            <span className="text-xs font-semibold text-slate-700">{travellers.length} Travellers</span>
+          </div>
+
+          <div className="divide-y divide-slate-100">
+            {travellers.map((t) => (
+              <div key={t.user._id} className="py-4 space-y-3">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center space-x-2">
+                      <span className="font-bold text-sm text-slate-900">{t.user.name}</span>
+                      <span
+                        className={`rounded px-2 py-0.5 text-[10px] font-bold ${
+                          t.kyc?.status === 'VERIFIED'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : t.kyc?.status === 'REJECTED'
+                            ? 'bg-rose-100 text-rose-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        KYC: {t.kyc?.status || 'PENDING'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500">
+                      {t.user.email} · {t.user.phone}
+                    </p>
+                    {t.locality ? (
+                      <p className="text-xs text-slate-700">
+                        Locality: <strong>{t.locality.localityName}</strong> ({t.locality.city}) · Radius: {t.locality.radiusKm} km · Status: {t.locality.verificationStatus}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-amber-700">No residential locality submitted yet</p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {!t.kyc?.isMissing && t.kyc?.status !== 'VERIFIED' && (
+                      <button
+                        type="button"
+                        onClick={() => handleVerifyTraveller(t.user._id, 'VERIFIED')}
+                        className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-emerald-700"
+                      >
+                        ✓ Approve KYC
+                      </button>
+                    )}
+                    {!t.kyc?.isMissing && t.kyc?.status !== 'REJECTED' && (
+                      <button
+                        type="button"
+                        onClick={() => handleVerifyTraveller(t.user._id, 'REJECTED')}
+                        className="rounded-lg border border-rose-300 bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                      >
+                        Reject KYC
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {t.locality?.pendingChange?.status === 'PENDING_VERIFICATION' && (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                    <div>
+                      <p className="font-bold text-amber-900">Pending Locality Change Request</p>
+                      <p className="text-amber-800">
+                        Requested: <strong>{t.locality.pendingChange.localityName}</strong> ({t.locality.pendingChange.city}, {t.locality.pendingChange.radiusKm} km) · Reason: {t.locality.pendingChange.reason || 'Partner requested change'}
+                      </p>
+                    </div>
+                    <div className="flex items-center space-x-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleLocalityDecision(t.user._id, 'APPROVE_PENDING')}
+                        className="rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700"
+                      >
+                        Approve Locality
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleLocalityDecision(t.user._id, 'REJECT')}
+                        className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 font-semibold text-rose-700 hover:bg-rose-50"
+                      >
+                        Reject Request
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+
+            {travellers.length === 0 && (
+              <div className="py-8 text-center text-xs text-slate-400">
+                No delivery partners registered yet.
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: USERS */}
+      {activeTab === 'users' && (
+        <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
+          <table className="w-full text-left text-xs text-slate-600">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-800 font-semibold uppercase tracking-wider text-[10px]">
+              <tr>
+                <th className="py-3 px-4">Name</th>
+                <th className="py-3 px-4">Email</th>
+                <th className="py-3 px-4">Role</th>
+                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {users.map((u) => (
+                <tr key={u._id} className="hover:bg-slate-50/60">
+                  <td className="py-3 px-4 font-bold text-slate-900">{u.name}</td>
+                  <td className="py-3 px-4">{u.email}</td>
+                  <td className="py-3 px-4 font-semibold">{u.role}</td>
+                  <td className="py-3 px-4">
+                    <span
+                      className={`rounded px-2 py-0.5 text-[10px] font-bold ${
+                        u.status === 'ACTIVE'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-rose-100 text-rose-800'
+                      }`}
+                    >
+                      {u.status}
+                    </span>
+                  </td>
+                  <td className="py-3 px-4 text-right">
+                    {u._id !== user.userId && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleToggleUserStatus(u._id, u.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE')
+                        }
+                        className={`rounded px-3 py-1 font-semibold ${
+                          u.status === 'ACTIVE'
+                            ? 'bg-rose-50 text-rose-700 hover:bg-rose-100'
+                            : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                        }`}
+                      >
+                        {u.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* TAB 5: PROBLEM REPORTS */}
+      {activeTab === 'reports' && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
+          <h3 className="font-bold text-sm text-slate-900 border-b border-slate-100 pb-2">
+            Disputes & Problem Reports ({reports.length})
+          </h3>
+          <div className="divide-y divide-slate-100">
+            {reports.map((r) => (
+              <div key={r._id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
+                <div className="space-y-1">
+                  <div className="flex items-center space-x-2">
+                    <span className="font-bold text-slate-900">{r.reportNumber}</span>
+                    <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-semibold">
+                      {r.category}
+                    </span>
+                    <span className="rounded bg-amber-100 text-amber-800 px-2 py-0.5 text-[10px] font-bold">
+                      {r.status}
+                    </span>
+                  </div>
+                  <p className="text-slate-700">{r.description}</p>
+                  <p className="text-[11px] text-slate-400">
+                    Reporter: {r.reporterName} ({r.reporterRole}) {r.orderId ? `· Order ${r.orderId}` : ''}
+                  </p>
+                </div>
+                {r.status === 'PENDING' && (
+                  <div className="flex items-center space-x-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleResolveReport(r._id, 'RESOLVED')}
+                      className="rounded-lg bg-emerald-600 px-3 py-1.5 font-semibold text-white hover:bg-emerald-700"
+                    >
+                      Mark Resolved
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleResolveReport(r._id, 'DISMISSED')}
+                      className="rounded-lg border border-slate-300 px-3 py-1.5 font-semibold text-slate-600 hover:bg-slate-50"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+            {reports.length === 0 && (
+              <div className="py-8 text-center text-xs text-slate-400">No problem reports filed.</div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 6: BUSINESS RULES & CONFIG */}
       {activeTab === 'rules' && rules && (
         <form onSubmit={handleSaveRules} className="rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm space-y-6">
           <div className="border-b border-slate-100 pb-3">
@@ -383,8 +730,9 @@ export default function AdminDashboardPage() {
               <label className="block font-medium text-slate-700 mb-1">Partner Max Radius Cap (km)</label>
               <input
                 type="number"
+                max={7}
                 value={rules.partnerMaxRadiusKm}
-                onChange={(e) => setRules({ ...rules, partnerMaxRadiusKm: Math.min(Number(e.target.value), 10) })}
+                onChange={(e) => setRules({ ...rules, partnerMaxRadiusKm: Math.min(Number(e.target.value), 7) })}
                 className="w-full rounded border border-slate-300 p-2 text-xs focus:border-brand-500 focus:outline-none"
               />
             </div>
@@ -422,7 +770,7 @@ export default function AdminDashboardPage() {
         </form>
       )}
 
-      {/* TAB 4: AUDIT LOGS */}
+      {/* TAB 7: AUDIT LOGS */}
       {activeTab === 'logs' && (
         <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
           <table className="w-full text-left text-xs text-slate-600">

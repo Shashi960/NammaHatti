@@ -1,5 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
-import { LocalityCentroid, LocalityHistory } from '@/types/traveller';
+import { LocalityCentroid, LocalityHistory, PendingLocalityChange } from '@/types/traveller';
 
 export interface IPartnerLocality extends Document {
   partnerId: string;
@@ -10,29 +10,54 @@ export interface IPartnerLocality extends Document {
   postalCode: string;
   centroid: LocalityCentroid;
   radiusKm: number;
-  verifiedAt: Date;
-  verifiedBy: string;
+  verifiedAt?: Date;
+  verifiedBy?: string;
+  verificationStatus: 'PENDING_VERIFICATION' | 'ADMIN_APPROVED' | 'REJECTED';
+  pendingChange?: PendingLocalityChange | null;
   history: LocalityHistory[];
   createdAt: Date;
   updatedAt: Date;
 }
 
+const CentroidSchema = {
+  latitude: { type: Number, required: true },
+  longitude: { type: Number, required: true },
+  geoJSON: {
+    type: { type: String, enum: ['Point'], default: 'Point' },
+    coordinates: { type: [Number], required: true },
+  },
+};
+
 const LocalityHistorySchema = new Schema(
   {
     localityName: { type: String, required: true },
     city: { type: String, required: true },
-    centroid: {
-      latitude: { type: Number, required: true },
-      longitude: { type: Number, required: true },
-      geoJSON: {
-        type: { type: String, default: 'Point' },
-        coordinates: { type: [Number], required: true },
-      },
-    },
+    centroid: CentroidSchema,
     radiusKm: { type: Number, required: true },
     changedAt: { type: Date, default: Date.now },
     changedBy: { type: String, required: true },
     reason: { type: String },
+  },
+  { _id: false }
+);
+
+const PendingLocalityChangeSchema = new Schema(
+  {
+    localityName: { type: String, required: true },
+    city: { type: String, required: true },
+    district: { type: String, default: '' },
+    state: { type: String, default: '' },
+    postalCode: { type: String, default: '000000' },
+    centroid: CentroidSchema,
+    radiusKm: { type: Number, default: 5, min: 1, max: 7 },
+    status: {
+      type: String,
+      enum: ['PENDING_VERIFICATION', 'REJECTED'],
+      default: 'PENDING_VERIFICATION',
+    },
+    requestedAt: { type: Date, default: Date.now },
+    reason: { type: String, default: '' },
+    rejectionReason: { type: String },
   },
   { _id: false }
 );
@@ -45,17 +70,17 @@ const PartnerLocalitySchema = new Schema<IPartnerLocality>(
     district: { type: String, default: '' },
     state: { type: String, default: '' },
     postalCode: { type: String, default: '000000' },
-    centroid: {
-      latitude: { type: Number, required: true },
-      longitude: { type: Number, required: true },
-      geoJSON: {
-        type: { type: String, enum: ['Point'], default: 'Point' },
-        coordinates: { type: [Number], required: true }, // [longitude, latitude]
-      },
-    },
-    radiusKm: { type: Number, default: 5, min: 1, max: 7 }, // capped at 7 km
+    centroid: CentroidSchema,
+    radiusKm: { type: Number, default: 5, min: 1, max: 7 },
     verifiedAt: { type: Date, default: Date.now },
     verifiedBy: { type: String, default: 'system' },
+    verificationStatus: {
+      type: String,
+      enum: ['PENDING_VERIFICATION', 'ADMIN_APPROVED', 'REJECTED'],
+      default: 'ADMIN_APPROVED',
+      index: true,
+    },
+    pendingChange: { type: PendingLocalityChangeSchema, default: null },
     history: { type: [LocalityHistorySchema], default: [] },
   },
   { timestamps: true }
@@ -64,4 +89,5 @@ const PartnerLocalitySchema = new Schema<IPartnerLocality>(
 PartnerLocalitySchema.index({ 'centroid.geoJSON': '2dsphere' });
 
 export const PartnerLocalityModel =
-  mongoose.models.PartnerLocality || mongoose.model<IPartnerLocality>('PartnerLocality', PartnerLocalitySchema);
+  mongoose.models.PartnerLocality ||
+  mongoose.model<IPartnerLocality>('PartnerLocality', PartnerLocalitySchema);

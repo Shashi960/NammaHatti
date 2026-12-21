@@ -17,6 +17,7 @@ import {
   ArrowRight,
   Plus,
   Loader2,
+  Pencil,
 } from 'lucide-react';
 
 export default function ShopDashboardPage() {
@@ -30,9 +31,9 @@ export default function ShopDashboardPage() {
     try {
       setLoading(true);
       // Fetch current user's shop
-      const shopRes = await fetch('/api/shops?all=true');
+      const shopRes = await fetch('/api/shops?mine=true');
       const shopData = await shopRes.json();
-      const myShop = shopData.shops?.find((s: any) => s.ownerId === user?.userId);
+      const myShop = shopData.shops?.[0];
 
       if (myShop) {
         setShop(myShop);
@@ -129,14 +130,22 @@ export default function ShopDashboardPage() {
             )}
           </div>
           <p className="text-xs text-slate-500 mt-1">
-            Merchant Operations Portal · {shop?.address}, {shop?.location.city}
+            Merchant Operations Portal · {shop?.address}, {shop?.location.city} · Hours: {shop?.openingTime} - {shop?.closingTime}
+            {shop?.minOrderAmount ? ` · Min Order: ₹${shop.minOrderAmount}` : ''}
           </p>
         </div>
 
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/shop/settings"
+            className="flex items-center space-x-1.5 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-sm hover:bg-slate-50 transition-colors"
+          >
+            <Pencil className="h-3.5 w-3.5 text-[#0f766e]" />
+            <span>Edit Shop Details</span>
+          </Link>
           <Link
             href="/shop/products"
-            className="flex items-center space-x-1.5 rounded-lg bg-brand-600 px-4 py-2 text-xs font-semibold text-white shadow hover:bg-brand-700 transition-colors"
+            className="flex items-center space-x-1.5 rounded-full bg-[#0f766e] px-4 py-2 text-xs font-semibold text-white shadow hover:bg-teal-800 transition-colors"
           >
             <Package className="h-4 w-4" />
             <span>Manage Products</span>

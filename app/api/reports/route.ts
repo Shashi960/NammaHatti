@@ -1,23 +1,45 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { ProblemReportModel } from '@/models/ProblemReport';
+import { OrderModel } from '@/models/Order';
 import { reportProblemSchema } from '@/schemas/index';
-import { getCurrentSession } from '@/lib/session';
+import { requireAuthenticatedRequest } from '@/lib/auth';
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await getCurrentSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized: please sign in' }, { status: 401 });
-    }
+    const auth = await requireAuthenticatedRequest(req);
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.session;
 
     const body = await req.json();
     const parsed = reportProblemSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: parsed.error.errors[0].message }, { status: 400 });
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || 'Invalid report payload' },
+        { status: 400 }
+      );
     }
 
     await connectDB();
+
+    if (parsed.data.orderId) {
+      const order: any = await OrderModel.findById(parsed.data.orderId).lean();
+      if (!order) {
+        return NextResponse.json({ error: 'Referenced order not found' }, { status: 404 });
+      }
+      const isParticipant =
+        session.role === 'ADMIN' ||
+        order.customerId === session.userId ||
+        (session.shopId && order.shopId === session.shopId) ||
+        order.travellerId === session.userId;
+
+      if (!isParticipant) {
+        return NextResponse.json(
+          { error: 'Forbidden: You cannot submit a report for an unrelated order' },
+          { status: 403 }
+        );
+      }
+    }
 
     const reportNumber = `REP-${Date.now().toString().slice(-6)}`;
 

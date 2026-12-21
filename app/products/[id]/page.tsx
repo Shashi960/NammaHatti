@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useParams } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import { useLocation } from '@/context/LocationContext';
 import { Product } from '@/types/product';
@@ -26,7 +26,9 @@ import {
   Share2,
 } from 'lucide-react';
 
-export default function ProductDetailPage({ params }: { params: { id: string } }) {
+export default function ProductDetailPage() {
+  const params = useParams<{ id: string }>();
+  const productId = params?.id;
   const router = useRouter();
   const { addItem } = useCart();
   const { currentLocation } = useLocation();
@@ -40,7 +42,7 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
     async function loadProduct() {
       try {
         setLoading(true);
-        const res = await fetch(`/api/products/${params.id}`);
+        const res = await fetch(`/api/products/${productId}`);
         const data = await res.json();
         if (data.product) {
           setProduct(data.product);
@@ -52,8 +54,8 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
       }
     }
 
-    loadProduct();
-  }, [params.id]);
+    if (productId) loadProduct();
+  }, [productId]);
 
   const handleAddToCart = () => {
     if (!product || product.availability === 'OUT_OF_STOCK') return;
@@ -85,16 +87,18 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
     return (
       <div className="flex min-h-[60vh] items-center justify-center text-slate-500">
         <div className="flex flex-col items-center space-y-2">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#2874f0] border-t-transparent" />
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#0f766e] border-t-transparent" />
           <p className="text-xs">Loading product details...</p>
         </div>
       </div>
     );
   }
 
-  const originalPrice = Math.round(product.price * 1.35);
-  const effectivePrice = product.discountPrice || product.price;
-  const discountPercent = Math.round(((originalPrice - effectivePrice) / originalPrice) * 100);
+  const hasDiscount = Boolean(product.discountPrice && product.discountPrice < product.price);
+  const effectivePrice = hasDiscount ? product.discountPrice! : product.price;
+  const discountPercent = hasDiscount
+    ? Math.round(((product.price - effectivePrice) / product.price) * 100)
+    : 0;
   const images = product.images && product.images.length > 0 ? product.images : ['/placeholder-product.svg'];
 
   return (
@@ -123,7 +127,7 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
           >
             <Share2 className="h-4 w-4" />
           </button>
-          <Link href="/cart" className="p-1.5 text-slate-600 hover:text-[#2874f0]">
+          <Link href="/cart" className="p-1.5 text-slate-600 hover:text-[#0f766e]">
             <ShoppingBag className="h-4 w-4" />
           </Link>
         </div>
@@ -133,11 +137,11 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
         
         {/* Breadcrumbs (Desktop) */}
         <div className="hidden md:flex items-center space-x-2 text-xs text-slate-500 mb-4">
-          <Link href="/" className="hover:text-[#2874f0]">Home</Link>
+          <Link href="/" className="hover:text-[#0f766e]">Home</Link>
           <span>/</span>
-          <Link href="/search" className="hover:text-[#2874f0]">Products</Link>
+          <Link href="/search" className="hover:text-[#0f766e]">Products</Link>
           <span>/</span>
-          <Link href={`/shops/${product.shopId}`} className="hover:text-[#2874f0]">
+          <Link href={`/shops/${product.shopId}`} className="hover:text-[#0f766e]">
             {product.shop?.businessName || 'Shop'}
           </Link>
           <span>/</span>
@@ -156,9 +160,11 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
                 alt={product.name}
                 className="h-full w-full object-contain"
               />
-              <span className="absolute top-2 left-2 bg-[#388e3c] text-white text-xs font-bold px-2 py-0.5 rounded">
-                {discountPercent}% OFF
-              </span>
+              {hasDiscount && (
+                <span className="absolute top-2 left-2 bg-[#059669] text-white text-xs font-bold px-2 py-0.5 rounded-full">
+                  {discountPercent}% OFF
+                </span>
+              )}
             </div>
 
             {/* Thumbnail Row */}
@@ -169,7 +175,7 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
                     key={idx}
                     onClick={() => setSelectedImage(idx)}
                     className={`h-14 w-14 rounded border p-1 shrink-0 ${
-                      selectedImage === idx ? 'border-[#2874f0] ring-1 ring-[#2874f0]' : 'border-slate-200'
+                      selectedImage === idx ? 'border-[#0f766e] ring-1 ring-[#0f766e]' : 'border-slate-200'
                     }`}
                   >
                     <img src={img} alt="" className="h-full w-full object-contain" />
@@ -217,13 +223,17 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
               </h1>
             </div>
 
-            {/* Rating & Review Badge */}
+            {/* Shop Rating & Verified Badge */}
             <div className="flex items-center space-x-2">
-              <span className="inline-flex items-center space-x-1 bg-[#059669] text-white text-xs font-bold px-2 py-0.5 rounded">
-                <span>4.3</span>
-                <Star className="h-3 w-3 fill-white" />
+              {product.shop?.rating && (
+                <span className="inline-flex items-center space-x-1 bg-[#059669] text-white text-xs font-bold px-2 py-0.5 rounded">
+                  <span>{Number(product.shop.rating).toFixed(1)}</span>
+                  <Star className="h-3 w-3 fill-white" />
+                </span>
+              )}
+              <span className="text-xs font-semibold text-slate-500">
+                {product.shop?.reviewCount ? `${product.shop.reviewCount} Store Reviews` : 'New Local Listing'}
               </span>
-              <span className="text-xs font-semibold text-slate-500">128 Ratings & 24 Reviews</span>
               {product.shop?.verificationStatus === 'VERIFIED' && (
                 <span className="bg-teal-50 text-[#0f766e] border border-teal-200 text-[10px] font-bold px-1.5 py-0.5 rounded flex items-center space-x-1">
                   <CheckCircle className="h-3 w-3 fill-[#0f766e] text-white" />
@@ -237,12 +247,16 @@ export default function ProductDetailPage({ params }: { params: { id: string } }
               <span className="text-2xl sm:text-3xl font-black text-slate-900">
                 ₹{effectivePrice}
               </span>
-              <span className="text-sm sm:text-base text-slate-400 line-through">
-                ₹{originalPrice}
-              </span>
-              <span className="text-sm font-bold text-[#059669]">
-                {discountPercent}% off
-              </span>
+              {hasDiscount && (
+                <>
+                  <span className="text-sm sm:text-base text-slate-400 line-through">
+                    ₹{product.price}
+                  </span>
+                  <span className="text-sm font-bold text-[#059669]">
+                    {discountPercent}% off
+                  </span>
+                </>
+              )}
             </div>
 
             {/* Quantity Stepper */}

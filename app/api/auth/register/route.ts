@@ -1,16 +1,46 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { UserModel } from '@/models/User';
-import { registerSchema } from '@/schemas/auth';
+import { registerSchema, PUBLIC_REGISTER_ROLES } from '@/schemas/auth';
 import { hashPassword } from '@/lib/auth';
 import { createSessionToken, getSessionCookieName } from '@/lib/session';
+import { getSessionCookieOptions } from '@/lib/config';
+import { checkRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
 
 export async function POST(req: NextRequest) {
   try {
+    const csrf = verifyCsrfOrigin(req);
+    if (!csrf.ok && csrf.response) return csrf.response;
+
+    const ip = getClientIp(req);
+    const rate = checkRateLimit(`auth:register:${ip}`, 10, 15 * 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: 'Too many registration attempts. Please try again later.' },
+        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
+      );
+    }
+
     const body = await req.json();
+
+    // Explicit privilege-escalation defense before Zod parsing
+    if (
+      body &&
+      typeof body.role === 'string' &&
+      !PUBLIC_REGISTER_ROLES.includes(body.role as any)
+    ) {
+      return NextResponse.json(
+        { error: 'Forbidden: Only CUSTOMER, SHOP, or TRAVELLER accounts can self-register.' },
+        { status: 403 }
+      );
+    }
+
     const parsed = registerSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: parsed.error.errors[0].message }, { status: 400 });
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || 'Invalid registration data' },
+        { status: 400 }
+      );
     }
 
     await connectDB();
@@ -23,12 +53,13 @@ export async function POST(req: NextRequest) {
     const passwordHash = await hashPassword(parsed.data.password);
 
     const user = await UserModel.create({
-      name: parsed.data.name,
-      email: parsed.data.email.toLowerCase(),
+      name: parsed.data.name.trim(),
+      email: parsed.data.email.toLowerCase().trim(),
       passwordHash,
-      phone: parsed.data.phone,
+      phone: parsed.data.phone.trim(),
       role: parsed.data.role,
       status: 'ACTIVE',
+      tokenVersion: 0,
     });
 
     const sessionPayload = {
@@ -38,22 +69,20 @@ export async function POST(req: NextRequest) {
       phone: user.phone,
       role: user.role,
       status: user.status,
+      tokenVersion: user.tokenVersion ?? 0,
     };
 
     const token = await createSessionToken(sessionPayload);
-
     const response = NextResponse.json({
       success: true,
       user: sessionPayload,
     });
 
-    response.cookies.set(getSessionCookieName(), token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 7 * 24 * 60 * 60,
-    });
+    response.cookies.set(
+      getSessionCookieName(),
+      token,
+      getSessionCookieOptions(7 * 24 * 60 * 60)
+    );
 
     return response;
   } catch (err: any) {

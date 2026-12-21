@@ -40,8 +40,8 @@ export function createLocation(params: {
     city: params.city,
     district: params.district || "",
     state: params.state || "",
-    country: params.country || "DemoCountry",
-    postalCode: params.postalCode || "000000",
+    country: params.country || "",
+    postalCode: params.postalCode || "",
     landmark: params.landmark || "",
     geoJSON: {
       type: "Point",

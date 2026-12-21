@@ -13,7 +13,7 @@ export interface CreateNotificationInput {
 export interface INotificationService {
   notify(input: CreateNotificationInput): Promise<Notification>;
   getUserNotifications(userId: string, limit?: number): Promise<Notification[]>;
-  markAsRead(notificationId: string): Promise<boolean>;
+  markAsRead(notificationId: string, userId: string): Promise<boolean>;
   markAllAsRead(userId: string): Promise<boolean>;
 }
 
@@ -39,8 +39,11 @@ export class InAppNotificationService implements INotificationService {
     return docs as unknown as Notification[];
   }
 
-  async markAsRead(notificationId: string): Promise<boolean> {
-    const res = await NotificationModel.updateOne({ _id: notificationId }, { isRead: true });
+  async markAsRead(notificationId: string, userId: string): Promise<boolean> {
+    const res = await NotificationModel.updateOne(
+      { _id: notificationId, userId },
+      { $set: { isRead: true } }
+    );
     return res.modifiedCount > 0;
   }
 

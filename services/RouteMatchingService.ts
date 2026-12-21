@@ -3,11 +3,13 @@ import { RoutePoolModel } from '@/models/RoutePool';
 import { PartnerLocalityModel } from '@/models/PartnerLocality';
 import { KYCVerificationModel } from '@/models/KYCVerification';
 import { BusinessRulesModel } from '@/models/BusinessRules';
+import { TravellerTripModel } from '@/models/TravellerTrip';
 import { Order } from '@/types/order';
 import { TravellerTrip } from '@/types/traveller';
 import { RoutePool, PickupStop } from '@/types/routePool';
 import { haversineDistanceKm } from './MapService';
 import { DEFAULT_BUSINESS_RULES } from '@/types/businessRules';
+import { runWithTransaction } from '@/lib/mongodb';
 
 export interface RouteMatchExplanation {
   orderId: string;
@@ -29,9 +31,6 @@ export interface IRouteMatchingService {
 }
 
 export class DeterministicRouteMatchingService implements IRouteMatchingService {
-  /**
-   * Deterministically evaluates order compatibility with a traveller's trip.
-   */
   async findCompatibleOrdersForTrip(
     trip: TravellerTrip,
     travellerId: string
@@ -52,9 +51,9 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
       };
     }
 
-    // 2. Fetch Partner Locality
+    // 2. Fetch Partner Verified Locality
     const locality: any = await PartnerLocalityModel.findOne({ partnerId: travellerId }).lean();
-    if (!locality) {
+    if (!locality || locality.verificationStatus === 'PENDING_VERIFICATION' || locality.verificationStatus === 'REJECTED') {
       return {
         compatibleOrders: [],
         explanations: [
@@ -62,7 +61,7 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
             orderId: '',
             orderNumber: '',
             matched: false,
-            reasons: ['Verified residential locality is required before matching routes.'],
+            reasons: ['Admin-approved residential locality is required before matching routes.'],
           },
         ],
       };
@@ -73,7 +72,7 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
     const matchRadiusKm = rulesDoc?.orderMatchRadiusKm || DEFAULT_BUSINESS_RULES.orderMatchRadiusKm;
     const partnerRadiusKm = Math.min(locality.radiusKm || 5, rulesDoc?.partnerMaxRadiusKm || 7);
 
-    // 4. Query candidate orders: unassigned, ready or confirmed
+    // 4. Query candidate orders: unassigned & ready/matching
     const candidateOrders: any[] = await OrderModel.find({
       orderStatus: { $in: ['READY_FOR_PICKUP', 'SHOP_CONFIRMED', 'PREPARING', 'ROUTE_MATCHING'] },
       travellerId: { $in: [null, undefined, ''] },
@@ -89,7 +88,7 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
       const reasons: string[] = [];
       let isEligible = true;
 
-      // Distance from trip origin to shop location
+      // Pickup proximity to trip origin (shop does NOT need to be inside partner residential locality)
       const originDist = haversineDistanceKm(
         trip.origin.latitude,
         trip.origin.longitude,
@@ -97,7 +96,7 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
         order.shopLocation.longitude
       );
 
-      // Distance from trip destination to order delivery location
+      // Delivery proximity to trip destination
       const destDist = haversineDistanceKm(
         trip.destination.latitude,
         trip.destination.longitude,
@@ -105,7 +104,7 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
         order.deliveryLocation.longitude
       );
 
-      // Distance from partner's verified locality centroid to delivery location
+      // Customer delivery proximity to partner's verified residential locality centroid
       const localityDist = haversineDistanceKm(
         locality.centroid.latitude,
         locality.centroid.longitude,
@@ -113,7 +112,6 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
         order.deliveryLocation.longitude
       );
 
-      // Origin proximity check
       if (originDist > matchRadiusKm) {
         isEligible = false;
         reasons.push(
@@ -123,7 +121,6 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
         reasons.push(`Pickup shop is nearby origin (${originDist.toFixed(1)} km <= ${matchRadiusKm} km)`);
       }
 
-      // Destination proximity check
       if (destDist > matchRadiusKm) {
         isEligible = false;
         reasons.push(
@@ -135,7 +132,6 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
         );
       }
 
-      // Locality eligibility check
       if (localityDist > partnerRadiusKm) {
         isEligible = false;
         reasons.push(
@@ -147,21 +143,20 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
         );
       }
 
-      // Capacity check
       const orderPackageCount = order.items.reduce((sum: number, it: any) => sum + (it.quantity || 1), 0);
       const orderWeight = order.items.reduce((sum: number, it: any) => sum + (it.weightKg || 0.5) * (it.quantity || 1), 0);
 
       if (currentPackages + orderPackageCount > trip.maxPackageCapacity) {
         isEligible = false;
         reasons.push(
-          `Order requires ${orderPackageCount} package slots, exceeding remaining capacity of ${trip.maxPackageCapacity - currentPackages}`
+          `Order requires ${orderPackageCount} package slots, exceeding remaining capacity of ${Math.max(0, trip.maxPackageCapacity - currentPackages)}`
         );
       }
 
       if (currentWeight + orderWeight > trip.maxWeightKg) {
         isEligible = false;
         reasons.push(
-          `Order weight (${orderWeight.toFixed(1)} kg) exceeds remaining weight allowance of ${(trip.maxWeightKg - currentWeight).toFixed(1)} kg`
+          `Order weight (${orderWeight.toFixed(1)} kg) exceeds remaining weight allowance of ${Math.max(0, trip.maxWeightKg - currentWeight).toFixed(1)} kg`
         );
       }
 
@@ -185,18 +180,22 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
     return { compatibleOrders, explanations };
   }
 
-  /**
-   * Constructs a RoutePool grouping compatible orders into optimized pickup stops.
-   */
   async createRoutePoolForTrip(trip: TravellerTrip, orderIds: string[]): Promise<RoutePool> {
-    const orders: any[] = await OrderModel.find({ _id: { $in: orderIds } }).lean();
+    const uniqueOrderIds = Array.from(new Set(orderIds));
+    const orders: any[] = await OrderModel.find({
+      _id: { $in: uniqueOrderIds },
+      travellerId: { $in: [null, undefined, ''] },
+      orderStatus: { $in: ['READY_FOR_PICKUP', 'SHOP_CONFIRMED', 'PREPARING', 'ROUTE_MATCHING'] },
+    }).lean();
 
-    if (!orders.length) {
-      throw new Error('Cannot create route pool without compatible orders');
+    if (orders.length !== uniqueOrderIds.length || orders.length === 0) {
+      throw new Error('One or more selected orders are no longer available for route pooling');
     }
 
-    // Group pickup stops by shopId
-    const shopMap = new Map<string, { shopName: string; shopAddress: string; location: any; orderIds: string[]; packageCount: number }>();
+    const shopMap = new Map<
+      string,
+      { shopName: string; shopAddress: string; location: any; orderIds: string[]; packageCount: number }
+    >();
 
     let totalWeightKg = 0;
     let totalEarnings = 0;
@@ -226,6 +225,12 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
       }
     }
 
+    const remainingSlots = (trip.maxPackageCapacity || 0) - (trip.currentPackageCount || 0);
+    const remainingWeight = (trip.maxWeightKg || 0) - (trip.currentWeightKg || 0);
+    if (packageCount > remainingSlots || totalWeightKg > remainingWeight + 0.001) {
+      throw new Error('Selected orders exceed remaining trip package or weight capacity');
+    }
+
     const pickupStops: PickupStop[] = Array.from(shopMap.entries()).map(([shopId, data]) => ({
       shopId,
       shopName: data.shopName,
@@ -236,10 +241,8 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
       isPickedUp: false,
     }));
 
-    // Estimate extra time: 8 minutes per pickup stop + 5 minutes travel detours
     const estimatedExtraTimeMinutes = pickupStops.length * 8 + 5;
-
-    const poolCode = `POOL-${Date.now().toString().slice(-6)}`;
+    const poolCode = `POOL-${Date.now().toString().slice(-6)}-${Math.floor(10 + Math.random() * 90)}`;
 
     const pool = await RoutePoolModel.create({
       poolCode,
@@ -261,52 +264,162 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
   }
 
   /**
-   * Accepts a route pool: locks orders, updates order statuses to TRAVELLER_ASSIGNED.
+   * Atomically accepts a route pool, claims unassigned orders, updates trip capacity,
+   * and cancels competing OPEN pools containing those claimed orders.
    */
   async acceptRoutePool(poolId: string, travellerId: string, travellerName: string): Promise<RoutePool> {
-    const pool = await RoutePoolModel.findById(poolId);
-    if (!pool) {
-      throw new Error('Route pool not found');
-    }
+    // 1. Verify traveller KYC & approved locality before starting transaction
+    const [kyc, locality]: [any, any] = await Promise.all([
+      KYCVerificationModel.findOne({ partnerId: travellerId }).lean(),
+      PartnerLocalityModel.findOne({ partnerId: travellerId }).lean(),
+    ]);
 
-    if (pool.status !== 'OPEN') {
-      throw new Error(`Route pool is already ${pool.status}`);
-    }
-
-    // Verify traveller KYC
-    const kyc: any = await KYCVerificationModel.findOne({ partnerId: travellerId }).lean();
     if (!kyc || kyc.status !== 'VERIFIED') {
       throw new Error('KYC verification is required before accepting route pool');
     }
+    if (
+      !locality ||
+      locality.verificationStatus === 'PENDING_VERIFICATION' ||
+      locality.verificationStatus === 'REJECTED'
+    ) {
+      throw new Error('Admin-approved residential locality is required before accepting route pool');
+    }
 
-    pool.status = 'ACCEPTED';
-    pool.travellerId = travellerId;
-    pool.travellerName = travellerName;
-    pool.acceptedAt = new Date();
-    await pool.save();
+    const { result } = await runWithTransaction(async (session) => {
+      const opt = session ? { session } : {};
 
-    // Assign traveller and transition orders to TRAVELLER_ASSIGNED
-    await OrderModel.updateMany(
-      { _id: { $in: pool.orderIds } },
-      {
-        $set: {
-          travellerId,
-          travellerName,
-          routePoolId: pool._id.toString(),
-          orderStatus: 'TRAVELLER_ASSIGNED',
-        },
-        $push: {
-          statusHistory: {
-            status: 'TRAVELLER_ASSIGNED',
-            timestamp: new Date(),
-            updatedBy: travellerName,
-            note: `Assigned to traveller for pooled delivery (Route Pool ${pool.poolCode})`,
+      // 2. Atomically lock RoutePool from OPEN -> ACCEPTED
+      const lockedPool = await RoutePoolModel.findOneAndUpdate(
+        { _id: poolId, status: 'OPEN' },
+        {
+          $set: {
+            status: 'ACCEPTED',
+            travellerId,
+            travellerName,
+            acceptedAt: new Date(),
           },
         },
-      }
-    );
+        { new: true, ...opt }
+      );
 
-    return pool.toObject() as RoutePool;
+      if (!lockedPool) {
+        const existing: any = await RoutePoolModel.findById(poolId, null, opt).lean();
+        if (!existing) throw new Error('Route pool not found');
+        throw new Error(`Route pool is already ${existing.status}`);
+      }
+
+      const targetOrderIds = lockedPool.orderIds || [];
+      if (targetOrderIds.length === 0) {
+        if (!session) {
+          await RoutePoolModel.updateOne({ _id: poolId }, { $set: { status: 'OPEN', acceptedAt: null } });
+        }
+        throw new Error('Route pool contains no orders');
+      }
+
+      // 3. Verify trip capacity atomically if linked to a trip
+      let updatedTripId: string | null = null;
+      if (lockedPool.travellerTripId) {
+        const tripUpdate = await TravellerTripModel.findOneAndUpdate(
+          {
+            _id: lockedPool.travellerTripId,
+            travellerId,
+            status: { $in: ['PLANNED', 'ACTIVE'] },
+            $expr: {
+              $and: [
+                { $lte: [{ $add: ['$currentPackageCount', lockedPool.packageCount] }, '$maxPackageCapacity'] },
+                { $lte: [{ $add: ['$currentWeightKg', lockedPool.totalWeightKg] }, '$maxWeightKg'] },
+              ],
+            },
+          },
+          {
+            $inc: {
+              currentPackageCount: lockedPool.packageCount,
+              currentWeightKg: lockedPool.totalWeightKg,
+            },
+          },
+          { new: true, ...opt }
+        );
+
+        if (!tripUpdate) {
+          if (!session) {
+            await RoutePoolModel.updateOne({ _id: poolId }, { $set: { status: 'OPEN', acceptedAt: null } });
+          }
+          throw new Error('Insufficient remaining trip capacity or invalid trip status');
+        }
+        updatedTripId = tripUpdate._id.toString();
+      }
+
+      // 4. Atomically claim unassigned orders so two concurrent pools cannot claim the same order
+      const claimResult = await OrderModel.updateMany(
+        {
+          _id: { $in: targetOrderIds },
+          travellerId: { $in: [null, undefined, ''] },
+          orderStatus: { $in: ['READY_FOR_PICKUP', 'SHOP_CONFIRMED', 'PREPARING', 'ROUTE_MATCHING'] },
+        },
+        {
+          $set: {
+            travellerId,
+            travellerName,
+            routePoolId: lockedPool._id.toString(),
+            travellerTripId: lockedPool.travellerTripId || undefined,
+            orderStatus: 'TRAVELLER_ASSIGNED',
+          },
+          $push: {
+            statusHistory: {
+              status: 'TRAVELLER_ASSIGNED',
+              timestamp: new Date(),
+              updatedBy: travellerName,
+              note: `Assigned to traveller for pooled delivery (Route Pool ${lockedPool.poolCode})`,
+            },
+          },
+        },
+        opt
+      );
+
+      if (claimResult.modifiedCount !== targetOrderIds.length) {
+        // Compensating rollback when running without multi-document transactions
+        if (!session) {
+          await OrderModel.updateMany(
+            { _id: { $in: targetOrderIds }, routePoolId: lockedPool._id.toString() },
+            {
+              $unset: { travellerId: '', travellerName: '', routePoolId: '', travellerTripId: '' },
+              $set: { orderStatus: 'READY_FOR_PICKUP' },
+            }
+          );
+          if (updatedTripId) {
+            await TravellerTripModel.updateOne(
+              { _id: updatedTripId },
+              {
+                $inc: {
+                  currentPackageCount: -lockedPool.packageCount,
+                  currentWeightKg: -lockedPool.totalWeightKg,
+                },
+              }
+            );
+          }
+          await RoutePoolModel.updateOne(
+            { _id: poolId },
+            { $set: { status: 'OPEN', acceptedAt: null } }
+          );
+        }
+        throw new Error('One or more orders in this route pool were already claimed by another traveller');
+      }
+
+      // 5. Cancel any competing OPEN pools referencing any of the claimed orders
+      await RoutePoolModel.updateMany(
+        {
+          _id: { $ne: lockedPool._id },
+          status: 'OPEN',
+          orderIds: { $in: targetOrderIds },
+        },
+        { $set: { status: 'CANCELLED' } },
+        opt
+      );
+
+      return lockedPool.toObject() as RoutePool;
+    });
+
+    return result;
   }
 }
 

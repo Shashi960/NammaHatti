@@ -35,6 +35,7 @@ export default function ShopProductsManagerPage() {
   const [unit, setUnit] = useState('piece');
   const [weightKg, setWeightKg] = useState<number>(0.5);
   const [sku, setSku] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
@@ -91,7 +92,7 @@ export default function ShopProductsManagerPage() {
           unit,
           weightKg: Number(weightKg),
           sku: sku || `SKU-${Date.now().toString().slice(-6)}`,
-          images: [],
+          images: imageUrl.trim() ? [imageUrl.trim()] : [],
         }),
       });
 
@@ -105,6 +106,7 @@ export default function ShopProductsManagerPage() {
       setShowAddModal(false);
       setName('');
       setDescription('');
+      setImageUrl('');
       await loadData();
     } catch (err) {
       setError('Error adding product');
@@ -357,6 +359,17 @@ export default function ShopProductsManagerPage() {
                     className="w-full rounded border border-slate-300 p-2 text-xs focus:border-brand-500 focus:outline-none"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-medium text-slate-700 mb-1">Product Image URL (Optional)</label>
+                <input
+                  type="url"
+                  value={imageUrl}
+                  onChange={(e) => setImageUrl(e.target.value)}
+                  placeholder="https://... (leave blank for default product icon)"
+                  className="w-full rounded border border-slate-300 p-2 text-xs focus:border-brand-500 focus:outline-none"
+                />
               </div>
 
               <div className="pt-2 flex justify-end space-x-2">

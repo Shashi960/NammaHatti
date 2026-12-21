@@ -1,76 +1,116 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { connectDB } from '@/lib/mongodb';
+import { runWithTransaction } from '@/lib/mongodb';
 import { RoutePoolModel } from '@/models/RoutePool';
 import { OrderModel } from '@/models/Order';
-import { getCurrentSession } from '@/lib/session';
+import { requireAuthenticatedRequest } from '@/lib/auth';
 import { notificationService } from '@/services/NotificationService';
+import { kycService } from '@/services/KYCService';
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
   try {
-    const session = await getCurrentSession();
-    if (!session || (session.role !== 'TRAVELLER' && session.role !== 'ADMIN')) {
-      return NextResponse.json({ error: 'Only travellers can update pickup checklist' }, { status: 403 });
-    }
+    const auth = await requireAuthenticatedRequest(req, ['TRAVELLER', 'ADMIN']);
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.session;
 
+    const { id } = await context.params;
     const body = await req.json();
     const { shopId } = body;
-    if (!shopId) {
+    if (!shopId || typeof shopId !== 'string') {
       return NextResponse.json({ error: 'shopId is required' }, { status: 400 });
     }
 
-    await connectDB();
-    const pool = await RoutePoolModel.findById(params.id);
-    if (!pool) {
-      return NextResponse.json({ error: 'Route pool not found' }, { status: 404 });
+    if (session.role === 'TRAVELLER') {
+      const kyc = await kycService.getVerificationStatus(session.userId);
+      if (!kyc.isVerified) {
+        return NextResponse.json(
+          { error: 'KYC verification is required to perform pickups' },
+          { status: 403 }
+        );
+      }
     }
 
-    if (pool.travellerId !== session.userId && session.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Forbidden: You are not assigned to this pool' }, { status: 403 });
-    }
+    const { result } = await runWithTransaction(async (dbSession) => {
+      const opt = dbSession ? { session: dbSession } : {};
 
-    const stop = pool.pickupStops.find((s: any) => s.shopId === shopId);
-    if (!stop) {
-      return NextResponse.json({ error: 'Pickup stop not found in this pool' }, { status: 404 });
-    }
-
-    stop.isPickedUp = true;
-    stop.pickedUpAt = new Date();
-
-    // Check if all stops in the pool are now picked up
-    const allPickedUp = pool.pickupStops.every((s: any) => s.isPickedUp);
-    if (allPickedUp) {
-      pool.status = 'IN_PROGRESS';
-    }
-
-    await pool.save();
-
-    // Update the orders at this shop to PICKED_UP
-    await OrderModel.updateMany(
-      { _id: { $in: stop.orderIds } },
-      {
-        $set: {
-          isPickedUp: true,
-          pickedUpAt: new Date(),
-          orderStatus: 'PICKED_UP',
-        },
-        $push: {
-          statusHistory: {
-            status: 'PICKED_UP',
-            timestamp: new Date(),
-            updatedBy: session.name,
-            note: `Picked up package from ${stop.shopName}`,
+      // Atomically mark this stop picked up only if it has not already been picked up
+      const pool = await RoutePoolModel.findOneAndUpdate(
+        {
+          _id: id,
+          status: { $in: ['ACCEPTED', 'IN_PROGRESS'] },
+          ...(session.role === 'ADMIN' ? {} : { travellerId: session.userId }),
+          pickupStops: {
+            $elemMatch: { shopId, isPickedUp: false },
           },
         },
-      }
-    );
+        {
+          $set: {
+            'pickupStops.$.isPickedUp': true,
+            'pickupStops.$.pickedUpAt': new Date(),
+          },
+        },
+        { new: true, ...opt }
+      );
 
-    // Notify customers of these orders
-    const orders: any[] = await OrderModel.find({ _id: { $in: stop.orderIds } }).lean();
-    for (const ord of orders) {
+      if (!pool) {
+        const existing: any = await RoutePoolModel.findById(id, null, opt).lean();
+        if (!existing) return { errorStatus: 404, errorMsg: 'Route pool not found' };
+        if (existing.travellerId !== session.userId && session.role !== 'ADMIN') {
+          return { errorStatus: 403, errorMsg: 'Forbidden: You are not assigned to this pool' };
+        }
+        const stop = existing.pickupStops?.find((s: any) => s.shopId === shopId);
+        if (!stop) return { errorStatus: 404, errorMsg: 'Pickup stop not found in this pool' };
+        if (stop.isPickedUp) {
+          return { errorStatus: 409, errorMsg: 'Pickup stop has already been scanned/picked up' };
+        }
+        return { errorStatus: 400, errorMsg: `Route pool is in status ${existing.status}` };
+      }
+
+      const stop = pool.pickupStops.find((s: any) => s.shopId === shopId)!;
+      const allPickedUp = pool.pickupStops.every((s: any) => s.isPickedUp);
+      if (allPickedUp && pool.status !== 'IN_PROGRESS') {
+        pool.status = 'IN_PROGRESS';
+        await pool.save(opt);
+      }
+
+      await OrderModel.updateMany(
+        {
+          _id: { $in: stop.orderIds },
+          orderStatus: { $in: ['TRAVELLER_ASSIGNED', 'READY_FOR_PICKUP'] },
+        },
+        {
+          $set: {
+            isPickedUp: true,
+            pickedUpAt: new Date(),
+            orderStatus: 'PICKED_UP',
+          },
+          $push: {
+            statusHistory: {
+              status: 'PICKED_UP',
+              timestamp: new Date(),
+              updatedBy: session.name,
+              note: `Picked up package from ${stop.shopName}`,
+            },
+          },
+        },
+        opt
+      );
+
+      const orders: any[] = await OrderModel.find({ _id: { $in: stop.orderIds } }, null, opt).lean();
+      return { pool: pool.toObject(), stop, orders };
+    });
+
+    if ('errorStatus' in result && result.errorStatus) {
+      return NextResponse.json({ error: result.errorMsg }, { status: result.errorStatus });
+    }
+
+    for (const ord of result.orders!) {
       await notificationService.notify({
         userId: ord.customerId,
         title: 'Order Picked Up! 📦',
-        message: `Your package from ${stop.shopName} has been picked up by traveller ${session.name} and is in transit.`,
+        message: `Your package from ${result.stop!.shopName} has been picked up by traveller ${session.name} and is in transit.`,
         type: 'ORDER_PICKED_UP',
         entityType: 'ORDER',
         entityId: ord._id.toString(),
@@ -79,10 +119,10 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
 
     return NextResponse.json({
       success: true,
-      message: `Pickup confirmed from ${stop.shopName}`,
+      message: `Pickup confirmed from ${result.stop!.shopName}`,
       routePool: {
-        ...pool.toObject(),
-        _id: pool._id.toString(),
+        ...result.pool!,
+        _id: result.pool!._id.toString(),
       },
     });
   } catch (err: any) {

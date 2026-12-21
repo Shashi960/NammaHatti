@@ -23,21 +23,21 @@ export default function NewTripPage() {
   // Origin & Destination Locations
   const [origin, setOrigin] = useState<Location>(
     createLocation({
-      formattedAddress: 'Sector 1 Hub, Main Station Area',
+      formattedAddress: 'Select or pin trip origin',
       latitude: 12.9716,
       longitude: 77.5946,
-      city: 'Metro Alpha',
-      district: 'Central District',
+      city: 'Origin Area',
+      district: '',
     })
   );
 
   const [destination, setDestination] = useState<Location>(
     createLocation({
-      formattedAddress: 'Commercial Suburb, Outer Ring Road',
+      formattedAddress: 'Select or pin trip destination',
       latitude: 12.9352,
       longitude: 77.6245,
-      city: 'Town Beta',
-      district: 'Outer District',
+      city: 'Destination Area',
+      district: '',
     })
   );
 

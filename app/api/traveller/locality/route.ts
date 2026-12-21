@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { PartnerLocalityModel } from '@/models/PartnerLocality';
-import { getCurrentSession } from '@/lib/session';
+import { requireAuthenticatedRequest } from '@/lib/auth';
 import { kycService } from '@/services/KYCService';
+import { localityChangeRequestSchema } from '@/schemas/index';
 
 export async function GET(req: NextRequest) {
   try {
-    const session = await getCurrentSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await requireAuthenticatedRequest(req, ['TRAVELLER', 'ADMIN']);
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.session;
 
     await connectDB();
     const locality: any = await PartnerLocalityModel.findOne({ partnerId: session.userId }).lean();
@@ -20,42 +20,48 @@ export async function GET(req: NextRequest) {
   }
 }
 
+/**
+ * Travellers cannot directly overwrite an approved residential locality.
+ * Submitting a locality change enters PENDING_VERIFICATION while preserving any existing ADMIN_APPROVED locality.
+ */
 export async function POST(req: NextRequest) {
   try {
-    const session = await getCurrentSession();
-    if (!session || (session.role !== 'TRAVELLER' && session.role !== 'ADMIN')) {
-      return NextResponse.json({ error: 'Only travellers can update partner locality' }, { status: 403 });
-    }
+    const auth = await requireAuthenticatedRequest(req, ['TRAVELLER', 'ADMIN']);
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.session;
 
     const body = await req.json();
-    const { localityName, city, district, state, postalCode, latitude, longitude, radiusKm, reason } = body;
-
-    if (!localityName || typeof latitude !== 'number' || typeof longitude !== 'number') {
+    const parsed = localityChangeRequestSchema.safeParse(body);
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: 'Locality name and valid latitude/longitude coordinates are required' },
+        { error: parsed.error.issues[0]?.message || 'Invalid locality change request' },
         { status: 400 }
       );
     }
 
     await connectDB();
 
-    const locality = await kycService.setPartnerLocality({
+    const locality = await kycService.requestLocalityChange({
       partnerId: session.userId,
-      localityName,
-      city: city || 'Local Area',
-      district: district || '',
-      state: state || '',
-      postalCode: postalCode || '000000',
-      latitude,
-      longitude,
-      radiusKm: radiusKm || 5, // Capped at 7 km inside service
-      verifiedBy: session.name,
-      reason: reason || 'Partner updated locality',
+      localityName: parsed.data.localityName,
+      city: parsed.data.city,
+      district: parsed.data.district,
+      state: parsed.data.state,
+      postalCode: parsed.data.postalCode,
+      latitude: parsed.data.latitude,
+      longitude: parsed.data.longitude,
+      radiusKm: parsed.data.radiusKm,
+      reason: parsed.data.reason,
     });
 
-    return NextResponse.json({ success: true, locality });
+    return NextResponse.json({
+      success: true,
+      message:
+        'Locality change request submitted for admin verification. Existing verified locality remains active until approved.',
+      locality,
+    });
   } catch (err: any) {
-    console.error('Update locality error:', err);
-    return NextResponse.json({ error: 'Failed to update locality' }, { status: 500 });
+    console.error('Update locality request error:', err);
+    return NextResponse.json({ error: 'Failed to submit locality change request' }, { status: 500 });
   }
 }

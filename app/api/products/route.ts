@@ -3,8 +3,9 @@ import { connectDB } from '@/lib/mongodb';
 import { ProductModel } from '@/models/Product';
 import { ShopModel } from '@/models/Shop';
 import { productSchema } from '@/schemas/index';
-import { getCurrentSession } from '@/lib/session';
+import { requireAuthenticatedRequest } from '@/lib/auth';
 import { haversineDistanceKm } from '@/services/MapService';
+import { toPublicShopDTO } from '@/lib/dto';
 
 export async function GET(req: NextRequest) {
   try {
@@ -19,13 +20,19 @@ export async function GET(req: NextRequest) {
     const latStr = url.searchParams.get('lat');
     const lngStr = url.searchParams.get('lng');
     const radiusKm = parseFloat(url.searchParams.get('radius') || '30');
-    const page = parseInt(url.searchParams.get('page') || '1', 10);
-    const limit = parseInt(url.searchParams.get('limit') || '40', 10);
+    const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10) || 1);
+    const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '40', 10) || 40, 1), 100);
 
     const query: any = {};
 
     if (shopId) {
       query.shopId = shopId;
+    } else {
+      // Public product browsing should only expose products belonging to VERIFIED shops
+      const verifiedShops: any[] = await ShopModel.find({ verificationStatus: 'VERIFIED' })
+        .select('_id')
+        .lean();
+      query.shopId = { $in: verifiedShops.map((s) => s._id.toString()) };
     }
 
     if (categoryId && categoryId !== 'all') {
@@ -59,7 +66,6 @@ export async function GET(req: NextRequest) {
 
     const totalCount = await ProductModel.countDocuments(query);
 
-    // Fetch shop info for distance and shop details
     const shopIds = Array.from(new Set(rawProducts.map((p: any) => p.shopId)));
     const shops: any[] = await ShopModel.find({ _id: { $in: shopIds } }).lean();
     const shopMap = new Map<string, any>(shops.map((s: any) => [s._id.toString(), s]));
@@ -80,19 +86,14 @@ export async function GET(req: NextRequest) {
         );
       }
 
+      const publicShop = shop ? toPublicShopDTO({ ...shop, distanceKm }) : null;
+
       return {
         ...p,
         _id: p._id.toString(),
-        shop: shop
-          ? {
-              _id: shop._id.toString(),
-              businessName: shop.businessName,
-              verificationStatus: shop.verificationStatus,
-              rating: shop.rating,
-              location: shop.location,
-              distanceKm,
-            }
-          : null,
+        shopName: shop?.businessName || 'Local Shop',
+        shopRating: shop?.rating ?? null,
+        shop: publicShop,
         distanceKm,
       };
     });
@@ -119,14 +120,9 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await getCurrentSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized: please sign in' }, { status: 401 });
-    }
-
-    if (session.role !== 'SHOP' && session.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Only shop owners can add products' }, { status: 403 });
-    }
+    const auth = await requireAuthenticatedRequest(req, ['SHOP', 'ADMIN']);
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.session;
 
     await connectDB();
 
@@ -134,7 +130,10 @@ export async function POST(req: NextRequest) {
     if (!shopId) {
       const shop = await ShopModel.findOne({ ownerId: session.userId });
       if (!shop) {
-        return NextResponse.json({ error: 'Please register your shop first before adding products' }, { status: 400 });
+        return NextResponse.json(
+          { error: 'Please register your shop first before adding products' },
+          { status: 400 }
+        );
       }
       shopId = shop._id.toString();
     }
@@ -142,14 +141,16 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const parsed = productSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: parsed.error.errors[0].message }, { status: 400 });
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || 'Invalid product payload' },
+        { status: 400 }
+      );
     }
 
-    // Determine availability state based on stock
     let availability = parsed.data.availability;
     if (parsed.data.stock <= 0) {
       availability = 'OUT_OF_STOCK';
-    } else if (parsed.data.stock <= 3) {
+    } else if (parsed.data.stock <= 3 && availability !== 'UNAVAILABLE') {
       availability = 'LOW_STOCK';
     }
 

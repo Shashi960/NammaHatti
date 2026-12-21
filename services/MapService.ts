@@ -106,8 +106,55 @@ export class DefaultMapService implements IMapService {
       }
     }
 
-    // Generic geocode fallback for demo / test without API key
-    // Deterministic lat/long derived from address string hash so repeated queries stay stable
+    // OpenStreetMap Nominatim real geocoding fallback (no API key required)
+    try {
+      const osmUrl = `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=5&q=${encodeURIComponent(address)}`;
+      const res = await fetch(osmUrl, {
+        headers: {
+          'User-Agent': 'WayBasket/1.0 (local-commerce-app)',
+          'Accept-Language': 'en',
+        },
+        signal: AbortSignal.timeout(4500),
+      });
+      if (res.ok) {
+        const items = await res.json();
+        if (Array.isArray(items) && items.length > 0) {
+          return items
+            .map((item: any) => {
+              const lat = Number.parseFloat(item.lat);
+              const lng = Number.parseFloat(item.lon);
+              if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+              const addr = item.address || {};
+              const city =
+                addr.city ||
+                addr.town ||
+                addr.village ||
+                addr.suburb ||
+                addr.neighbourhood ||
+                addr.state_district ||
+                item.display_name?.split(',')[0]?.trim() ||
+                'Local Area';
+              return createLocation({
+                placeId: item.place_id ? `osm:${item.place_id}` : undefined,
+                formattedAddress: item.display_name || address,
+                latitude: lat,
+                longitude: lng,
+                city,
+                district: addr.state_district || addr.county || '',
+                state: addr.state || '',
+                country: addr.country || '',
+                postalCode: addr.postcode || '',
+              });
+            })
+            .filter((loc): loc is Location => Boolean(loc));
+        }
+        return [];
+      }
+    } catch {
+      console.warn('OpenStreetMap Nominatim geocoding failed, using offline coordinate fallback');
+    }
+
+    // Offline last-resort fallback so tests and offline dev never crash
     const hash = address.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
     const pseudoLat = 12.9 + (hash % 100) * 0.005;
     const pseudoLng = 77.5 + (hash % 80) * 0.005;
@@ -117,11 +164,11 @@ export class DefaultMapService implements IMapService {
         formattedAddress: address,
         latitude: Math.round(pseudoLat * 10000) / 10000,
         longitude: Math.round(pseudoLng * 10000) / 10000,
-        city: 'Locality Central',
-        district: 'District 1',
-        state: 'Province Alpha',
-        country: 'DemoCountry',
-        postalCode: '560001',
+        city: address.split(',')[0].trim() || 'Local Area',
+        district: '',
+        state: '',
+        country: '',
+        postalCode: '',
       }),
     ];
   }
@@ -139,27 +186,67 @@ export class DefaultMapService implements IMapService {
             formattedAddress: res0.formatted_address,
             latitude: lat,
             longitude: lng,
-            city: this.extractComponent(res0.address_components, 'locality') || 'Generic Locality',
+            city: this.extractComponent(res0.address_components, 'locality') || 'Local Area',
             district: this.extractComponent(res0.address_components, 'administrative_area_level_2') || '',
             state: this.extractComponent(res0.address_components, 'administrative_area_level_1') || '',
-            country: this.extractComponent(res0.address_components, 'country') || 'DemoCountry',
-            postalCode: this.extractComponent(res0.address_components, 'postal_code') || '000000',
+            country: this.extractComponent(res0.address_components, 'country') || '',
+            postalCode: this.extractComponent(res0.address_components, 'postal_code') || '',
           });
         }
-      } catch (err) {
-        console.warn('Google Maps Reverse Geocoding failed, using fallback location');
+      } catch {
+        console.warn('Google Maps Reverse Geocoding failed, falling back to OpenStreetMap Nominatim');
       }
     }
 
+    // OpenStreetMap Nominatim real reverse geocoding fallback (no API key required)
+    try {
+      const osmUrl = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&lat=${encodeURIComponent(String(lat))}&lon=${encodeURIComponent(String(lng))}`;
+      const res = await fetch(osmUrl, {
+        headers: {
+          'User-Agent': 'WayBasket/1.0 (local-commerce-app)',
+          'Accept-Language': 'en',
+        },
+        signal: AbortSignal.timeout(4500),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.display_name) {
+          const addr = data.address || {};
+          const city =
+            addr.city ||
+            addr.town ||
+            addr.village ||
+            addr.suburb ||
+            addr.neighbourhood ||
+            addr.state_district ||
+            data.display_name.split(',')[0]?.trim() ||
+            'Pinned Area';
+          return createLocation({
+            placeId: data.place_id ? `osm:${data.place_id}` : undefined,
+            formattedAddress: data.display_name,
+            latitude: lat,
+            longitude: lng,
+            city,
+            district: addr.state_district || addr.county || '',
+            state: addr.state || '',
+            country: addr.country || '',
+            postalCode: addr.postcode || '',
+          });
+        }
+      }
+    } catch {
+      console.warn('OpenStreetMap Nominatim reverse geocoding failed, using pinned coordinate fallback');
+    }
+
     return createLocation({
-      formattedAddress: `Location at (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+      formattedAddress: `Pinned Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
       latitude: lat,
       longitude: lng,
-      city: 'Locality Central',
-      district: 'District 1',
-      state: 'Province Alpha',
-      country: 'DemoCountry',
-      postalCode: '560001',
+      city: 'Pinned Area',
+      district: '',
+      state: '',
+      country: '',
+      postalCode: '',
     });
   }
 

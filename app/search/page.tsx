@@ -7,6 +7,7 @@ import { useLocation } from '@/context/LocationContext';
 import { useCart } from '@/context/CartContext';
 import { Product } from '@/types/product';
 import { Badge } from '@/components/ui/Badge';
+import { LocationPromptBanner } from '@/components/maps/LocationPromptBanner';
 import {
   Search,
   Filter,
@@ -59,7 +60,7 @@ function ProductSearchContent() {
         const prodRes = await fetch(url);
         const prodData = await prodRes.json();
         if (prodData.products) {
-          let prods = prodData.products;
+          const prods = [...prodData.products];
           if (sortBy === 'price_asc') {
             prods.sort((a: any, b: any) => a.price - b.price);
           } else if (sortBy === 'price_desc') {
@@ -129,7 +130,8 @@ function ProductSearchContent() {
       </div>
 
       <div className="max-w-7xl mx-auto px-2 sm:px-4 py-3 sm:py-4">
-        
+        <LocationPromptBanner className="mb-3" />
+
         {/* 2. Top Sort & View Toolbar */}
         <div className="bg-white rounded-xl p-2.5 sm:p-3 mb-3 border border-slate-200/80 shadow-sm flex items-center justify-between gap-2 text-xs">
           <div className="flex items-center space-x-2">
@@ -194,8 +196,12 @@ function ProductSearchContent() {
             }
           >
             {products.map((prod) => {
-              const originalPrice = Math.round(prod.price * 1.35);
-              const discountPercent = Math.round(((originalPrice - prod.price) / originalPrice) * 100);
+              const effectivePrice =
+                prod.discountPrice && prod.discountPrice < prod.price ? prod.discountPrice : prod.price;
+              const hasDiscount = Boolean(prod.discountPrice && prod.discountPrice < prod.price);
+              const discountPercent = hasDiscount
+                ? Math.round(((prod.price - effectivePrice) / prod.price) * 100)
+                : 0;
 
               if (viewMode === 'list') {
                 return (
@@ -210,9 +216,11 @@ function ProductSearchContent() {
                           alt={prod.name}
                           className="h-full w-full object-contain"
                         />
-                        <span className="absolute top-1 left-1 bg-[#388e3c] text-white text-[8px] font-bold px-1 rounded">
-                          {discountPercent}% off
-                        </span>
+                        {hasDiscount && (
+                          <span className="absolute top-1 left-1 bg-[#059669] text-white text-[8px] font-bold px-1 rounded">
+                            {discountPercent}% off
+                          </span>
+                        )}
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-[10px] text-slate-400 uppercase font-semibold truncate">
@@ -222,15 +230,15 @@ function ProductSearchContent() {
                           {prod.name}
                         </h3>
                         <div className="flex items-center space-x-1.5 mt-1">
-                          <span className="inline-flex items-center space-x-0.5 bg-[#388e3c] text-white text-[10px] font-bold px-1.5 py-0.2 rounded">
-                            <span>4.2</span>
-                            <Star className="h-2 w-2 fill-white" />
+                          <span className="inline-flex items-center space-x-0.5 bg-teal-50 text-[#0f766e] text-[10px] font-bold px-1.5 py-0.5 rounded">
+                            <span>{prod.stock > 0 ? `${prod.stock} ${prod.unit} in stock` : 'Out of stock'}</span>
                           </span>
-                          <span className="text-[10px] text-slate-400">(38)</span>
                         </div>
                         <div className="mt-1 flex items-baseline space-x-1.5">
-                          <span className="text-sm sm:text-base font-bold text-slate-900">₹{prod.price}</span>
-                          <span className="text-xs text-slate-400 line-through">₹{originalPrice}</span>
+                          <span className="text-sm sm:text-base font-bold text-slate-900">₹{effectivePrice}</span>
+                          {hasDiscount && (
+                            <span className="text-xs text-slate-400 line-through">₹{prod.price}</span>
+                          )}
                         </div>
                         <div className="text-[10px] text-[#0f766e] font-medium flex items-center space-x-1 mt-0.5">
                           <Zap className="h-2.5 w-2.5 fill-[#0f766e]" />
@@ -242,7 +250,8 @@ function ProductSearchContent() {
                     <div className="shrink-0 pl-2">
                       <button
                         onClick={(e) => handleAddToCart(prod, e)}
-                        className="bg-[#0f766e] hover:bg-teal-800 text-white font-bold text-xs px-4 py-2 rounded-full shadow-sm transition-all active:scale-95 flex items-center space-x-1"
+                        disabled={prod.availability === 'OUT_OF_STOCK' || prod.stock <= 0}
+                        className="bg-[#0f766e] hover:bg-teal-800 text-white font-bold text-xs px-4 py-2 rounded-full shadow-sm transition-all active:scale-95 flex items-center space-x-1 disabled:opacity-50"
                       >
                         <ShoppingBag className="h-3.5 w-3.5" />
                         <span>{addedItem === prod._id ? '✓ In Cart' : 'Add to Cart'}</span>
@@ -266,9 +275,11 @@ function ProductSearchContent() {
                         alt={prod.name}
                         className="h-full w-full object-contain group-hover:scale-105 transition-transform"
                       />
-                      <span className="absolute top-1.5 left-1.5 bg-[#059669] text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full">
-                        {discountPercent}% off
-                      </span>
+                      {hasDiscount && (
+                        <span className="absolute top-1.5 left-1.5 bg-[#059669] text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full">
+                          {discountPercent}% off
+                        </span>
+                      )}
                     </div>
 
                     {/* Shop Name */}
@@ -281,19 +292,19 @@ function ProductSearchContent() {
                       {prod.name}
                     </h3>
 
-                    {/* Star Rating Badge */}
+                    {/* Stock Pill */}
                     <div className="flex items-center space-x-1.5 mt-1">
-                      <span className="inline-flex items-center space-x-0.5 bg-[#059669] text-white text-[10px] font-bold px-1.5 py-0.2 rounded">
-                        <span>4.2</span>
-                        <Star className="h-2 w-2 fill-white" />
+                      <span className="inline-flex items-center space-x-0.5 bg-teal-50 text-[#0f766e] text-[10px] font-bold px-1.5 py-0.5 rounded">
+                        <span>{prod.stock > 0 ? `${prod.stock} ${prod.unit}` : 'Out of stock'}</span>
                       </span>
-                      <span className="text-[10px] text-slate-400">(38)</span>
                     </div>
 
                     {/* Price */}
                     <div className="mt-1 flex items-baseline space-x-1.5">
-                      <span className="text-sm sm:text-base font-bold text-slate-900">₹{prod.price}</span>
-                      <span className="text-[11px] text-slate-400 line-through">₹{originalPrice}</span>
+                      <span className="text-sm sm:text-base font-bold text-slate-900">₹{effectivePrice}</span>
+                      {hasDiscount && (
+                        <span className="text-[11px] text-slate-400 line-through">₹{prod.price}</span>
+                      )}
                     </div>
 
                     {/* Route Tag */}
@@ -306,7 +317,8 @@ function ProductSearchContent() {
                   {/* Add to Cart Button (Rounded Pill) */}
                   <button
                     onClick={(e) => handleAddToCart(prod, e)}
-                    className="mt-2.5 w-full bg-[#0f766e] hover:bg-teal-800 text-white font-bold text-xs py-2 rounded-full transition-all shadow-sm active:scale-95 flex items-center justify-center space-x-1"
+                    disabled={prod.availability === 'OUT_OF_STOCK' || prod.stock <= 0}
+                    className="mt-2.5 w-full bg-[#0f766e] hover:bg-teal-800 text-white font-bold text-xs py-2 rounded-full transition-all shadow-sm active:scale-95 flex items-center justify-center space-x-1 disabled:opacity-50"
                   >
                     <ShoppingBag className="h-3.5 w-3.5" />
                     <span>{addedItem === prod._id ? '✓ In Cart' : 'Add to Cart'}</span>

@@ -1,24 +1,33 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { OrderModel } from '@/models/Order';
-import { getCurrentSession } from '@/lib/session';
+import { requireAuthenticatedRequest } from '@/lib/auth';
+import {
+  toAdminOrderDTO,
+  toCustomerOrderDTO,
+  toShopOrderDTO,
+  toTravellerOrderDTO,
+} from '@/lib/dto';
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
   try {
-    const session = await getCurrentSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized: please sign in' }, { status: 401 });
-    }
+    const auth = await requireAuthenticatedRequest(req);
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.session;
 
+    const { id } = await context.params;
     await connectDB();
-    const order: any = await OrderModel.findById(params.id).lean();
+
+    const order: any = await OrderModel.findById(id).lean();
     if (!order) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
     }
 
-    // Role authorization
     const isOwner = order.customerId === session.userId;
-    const isShop = order.shopId === session.shopId;
+    const isShop = Boolean(session.shopId && order.shopId === session.shopId);
     const isTraveller = order.travellerId === session.userId;
     const isAdmin = session.role === 'ADMIN';
 
@@ -26,23 +35,17 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
       return NextResponse.json({ error: 'Forbidden: Access denied to this order' }, { status: 403 });
     }
 
-    // Sensitive data minimization: OTP only visible to customer or admin
-    const canSeeOtp = isOwner || isAdmin;
-
-    // Traveller sees customer first name and package info only (section 7 privacy)
-    let sanitizedCustomerName = order.customerName;
-    if (isTraveller && !isAdmin) {
-      sanitizedCustomerName = order.customerName.split(' ')[0] + ' (Customer)';
-    }
+    const dto = isAdmin
+      ? toAdminOrderDTO(order)
+      : isOwner
+      ? toCustomerOrderDTO(order)
+      : isShop
+      ? toShopOrderDTO(order)
+      : toTravellerOrderDTO(order);
 
     return NextResponse.json({
       success: true,
-      order: {
-        ...order,
-        _id: order._id.toString(),
-        customerName: sanitizedCustomerName,
-        deliveryOtp: canSeeOtp ? order.deliveryOtp : undefined,
-      },
+      order: dto,
     });
   } catch (err: any) {
     console.error('Get order detail error:', err);

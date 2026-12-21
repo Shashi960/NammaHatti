@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
 import { Shop } from '@/types/shop';
@@ -21,7 +22,9 @@ import {
   MessageSquare,
 } from 'lucide-react';
 
-export default function ShopDetailPage({ params }: { params: { id: string } }) {
+export default function ShopDetailPage() {
+  const params = useParams<{ id: string }>();
+  const shopId = params?.id;
   const { user } = useAuth();
   const { addItem } = useCart();
   const [shop, setShop] = useState<Shop | null>(null);
@@ -37,9 +40,10 @@ export default function ShopDetailPage({ params }: { params: { id: string } }) {
 
   useEffect(() => {
     async function loadShop() {
+      if (!shopId) return;
       try {
         setLoading(true);
-        const res = await fetch(`/api/shops/${params.id}`);
+        const res = await fetch(`/api/shops/${shopId}`);
         const data = await res.json();
         if (data.shop) {
           setShop(data.shop);
@@ -47,7 +51,7 @@ export default function ShopDetailPage({ params }: { params: { id: string } }) {
         }
 
         // Fetch reviews
-        const revRes = await fetch(`/api/reviews?targetId=${params.id}&targetType=SHOP`);
+        const revRes = await fetch(`/api/reviews?targetId=${shopId}&targetType=SHOP`);
         const revData = await revRes.json();
         if (revData.reviews) {
           setReviews(revData.reviews);
@@ -60,7 +64,7 @@ export default function ShopDetailPage({ params }: { params: { id: string } }) {
     }
 
     loadShop();
-  }, [params.id]);
+  }, [shopId]);
 
   const handleAddToCart = (product: Product) => {
     if (product.availability === 'OUT_OF_STOCK') return;
@@ -93,9 +97,9 @@ export default function ShopDetailPage({ params }: { params: { id: string } }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          orderId: `review-shop-${params.id}`,
+          orderId: `review-shop-${shopId}`,
           targetType: 'SHOP',
-          targetId: params.id,
+          targetId: shopId,
           rating,
           comment: reviewComment,
         }),

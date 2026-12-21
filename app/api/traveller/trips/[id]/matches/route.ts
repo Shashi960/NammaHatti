@@ -1,18 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { TravellerTripModel } from '@/models/TravellerTrip';
-import { getCurrentSession } from '@/lib/session';
+import { requireAuthenticatedRequest } from '@/lib/auth';
 import { routeMatchingService } from '@/services/RouteMatchingService';
+import { toAdminOrderDTO, toTravellerOrderDTO } from '@/lib/dto';
 
-export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
   try {
-    const session = await getCurrentSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized: please sign in' }, { status: 401 });
-    }
+    const auth = await requireAuthenticatedRequest(req, ['TRAVELLER', 'ADMIN']);
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.session;
 
+    const { id } = await context.params;
     await connectDB();
-    const trip: any = await TravellerTripModel.findById(params.id).lean();
+
+    const trip: any = await TravellerTripModel.findById(id).lean();
     if (!trip) {
       return NextResponse.json({ error: 'Trip not found' }, { status: 404 });
     }
@@ -23,13 +28,15 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 
     const { compatibleOrders, explanations } = await routeMatchingService.findCompatibleOrdersForTrip(
       trip as any,
-      session.userId
+      trip.travellerId
     );
 
     return NextResponse.json({
       success: true,
       trip: { ...trip, _id: trip._id.toString() },
-      compatibleOrders: compatibleOrders.map((o: any) => ({ ...o, _id: o._id.toString() })),
+      compatibleOrders: compatibleOrders.map((o: any) =>
+        session.role === 'ADMIN' ? toAdminOrderDTO(o) : toTravellerOrderDTO(o)
+      ),
       explanations,
       count: compatibleOrders.length,
     });

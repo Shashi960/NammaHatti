@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { BusinessRulesModel } from '@/models/BusinessRules';
 import { AdminActionModel } from '@/models/AdminAction';
-import { getCurrentSession } from '@/lib/session';
+import { requireAuthenticatedRequest } from '@/lib/auth';
 import { DEFAULT_BUSINESS_RULES } from '@/types/businessRules';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
@@ -21,10 +23,9 @@ export async function GET() {
 
 export async function PUT(req: NextRequest) {
   try {
-    const session = await getCurrentSession();
-    if (!session || session.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
-    }
+    const auth = await requireAuthenticatedRequest(req, ['ADMIN']);
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.session;
 
     const body = await req.json();
     await connectDB();
@@ -34,21 +35,20 @@ export async function PUT(req: NextRequest) {
       rules = new BusinessRulesModel(DEFAULT_BUSINESS_RULES);
     }
 
-    if (body.baseDeliveryFee !== undefined) rules.baseDeliveryFee = Number(body.baseDeliveryFee);
-    if (body.expressDeliveryFee !== undefined) rules.expressDeliveryFee = Number(body.expressDeliveryFee);
-    if (body.platformCommissionPercent !== undefined) rules.platformCommissionPercent = Number(body.platformCommissionPercent);
-    if (body.shopCommissionPercent !== undefined) rules.shopCommissionPercent = Number(body.shopCommissionPercent);
-    if (body.travellerPayoutSharePercent !== undefined) rules.travellerPayoutSharePercent = Number(body.travellerPayoutSharePercent);
-    if (body.partnerDefaultRadiusKm !== undefined) rules.partnerDefaultRadiusKm = Number(body.partnerDefaultRadiusKm);
-    if (body.partnerMaxRadiusKm !== undefined) rules.partnerMaxRadiusKm = Math.min(Number(body.partnerMaxRadiusKm), 10);
-    if (body.orderMatchRadiusKm !== undefined) rules.orderMatchRadiusKm = Number(body.orderMatchRadiusKm);
-    if (body.maxPackageCapacity !== undefined) rules.maxPackageCapacity = Number(body.maxPackageCapacity);
-    if (body.maxRouteDistanceKm !== undefined) rules.maxRouteDistanceKm = Number(body.maxRouteDistanceKm);
+    if (body.baseDeliveryFee !== undefined) rules.baseDeliveryFee = Math.max(0, Number(body.baseDeliveryFee));
+    if (body.expressDeliveryFee !== undefined) rules.expressDeliveryFee = Math.max(0, Number(body.expressDeliveryFee));
+    if (body.platformCommissionPercent !== undefined) rules.platformCommissionPercent = Math.min(Math.max(0, Number(body.platformCommissionPercent)), 50);
+    if (body.shopCommissionPercent !== undefined) rules.shopCommissionPercent = Math.min(Math.max(0, Number(body.shopCommissionPercent)), 50);
+    if (body.travellerPayoutSharePercent !== undefined) rules.travellerPayoutSharePercent = Math.min(Math.max(0, Number(body.travellerPayoutSharePercent)), 100);
+    if (body.partnerDefaultRadiusKm !== undefined) rules.partnerDefaultRadiusKm = Math.min(Math.max(1, Number(body.partnerDefaultRadiusKm)), 7);
+    if (body.partnerMaxRadiusKm !== undefined) rules.partnerMaxRadiusKm = Math.min(Math.max(1, Number(body.partnerMaxRadiusKm)), 7);
+    if (body.orderMatchRadiusKm !== undefined) rules.orderMatchRadiusKm = Math.max(1, Number(body.orderMatchRadiusKm));
+    if (body.maxPackageCapacity !== undefined) rules.maxPackageCapacity = Math.max(1, Number(body.maxPackageCapacity));
+    if (body.maxRouteDistanceKm !== undefined) rules.maxRouteDistanceKm = Math.max(1, Number(body.maxRouteDistanceKm));
     rules.updatedBy = session.email;
 
     await rules.save();
 
-    // Audit log
     await AdminActionModel.create({
       adminId: session.userId,
       adminEmail: session.email,

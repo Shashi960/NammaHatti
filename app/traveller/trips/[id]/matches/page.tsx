@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useParams } from 'next/navigation';
 import { RouteMap } from '@/components/maps/RouteMap';
 import { Order } from '@/types/order';
 import { RouteMatchExplanation } from '@/services/RouteMatchingService';
@@ -21,7 +21,9 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 
-export default function TripMatchesPage({ params }: { params: { id: string } }) {
+export default function TripMatchesPage() {
+  const params = useParams<{ id: string }>();
+  const tripId = params?.id;
   const router = useRouter();
   const [trip, setTrip] = useState<any>(null);
   const [compatibleOrders, setCompatibleOrders] = useState<Order[]>([]);
@@ -32,9 +34,10 @@ export default function TripMatchesPage({ params }: { params: { id: string } }) 
   const [error, setError] = useState('');
 
   const loadMatches = async () => {
+    if (!tripId) return;
     try {
       setLoading(true);
-      const res = await fetch(`/api/traveller/trips/${params.id}/matches`);
+      const res = await fetch(`/api/traveller/trips/${tripId}/matches`);
       const data = await res.json();
       if (data.trip) {
         setTrip(data.trip);
@@ -55,7 +58,7 @@ export default function TripMatchesPage({ params }: { params: { id: string } }) 
 
   useEffect(() => {
     loadMatches();
-  }, [params.id]);
+  }, [tripId]);
 
   const toggleSelectOrder = (orderId: string) => {
     if (selectedOrderIds.includes(orderId)) {
@@ -79,7 +82,7 @@ export default function TripMatchesPage({ params }: { params: { id: string } }) 
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          tripId: params.id,
+          tripId,
           orderIds: selectedOrderIds,
         }),
       });

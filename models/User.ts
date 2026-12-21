@@ -9,6 +9,7 @@ export interface IUser extends Document {
   role: UserRole;
   status: UserStatus;
   shopId?: string;
+  tokenVersion: number;
   savedAddresses?: any[];
   createdAt: Date;
   updatedAt: Date;
@@ -33,6 +34,7 @@ const UserSchema = new Schema<IUser>(
       index: true,
     },
     shopId: { type: String, index: true },
+    tokenVersion: { type: Number, default: 0 },
     savedAddresses: { type: Array, default: [] },
   },
   { timestamps: true }

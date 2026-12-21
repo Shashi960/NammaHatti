@@ -11,6 +11,7 @@ export interface UserSession {
   status: UserStatus;
   shopId?: string;
   isKycVerified?: boolean;
+  tokenVersion?: number;
 }
 
 export interface User {
@@ -22,6 +23,7 @@ export interface User {
   role: UserRole;
   status: UserStatus;
   shopId?: string;
+  tokenVersion: number;
   createdAt: Date;
   updatedAt: Date;
 }

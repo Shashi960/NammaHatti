@@ -8,18 +8,18 @@ import { Footer } from '@/components/Footer';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
 
 export const metadata: Metadata = {
-  title: 'LocalMesh · Online Shopping for Local Products & Route-Pooled Delivery',
+  title: 'WayBasket · Local Shops. Smarter Routes.',
   description:
-    'Discover local shops, explore deals, and get orders delivered seamlessly through verified daily commuter route pooling.',
+    'Discover local shops, browse real store inventory, and get orders delivered seamlessly through verified commuter route pooling.',
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',
-    title: 'LocalMesh',
+    title: 'WayBasket',
   },
   icons: {
-    icon: '/placeholder-product.svg',
-    apple: '/placeholder-product.svg',
+    icon: '/icon-192.png',
+    apple: '/icon-192.png',
   },
 };
 

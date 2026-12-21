@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { RouteMap } from '@/components/maps/RouteMap';
 import { RoutePool } from '@/types/routePool';
@@ -20,7 +21,9 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 
-export default function RoutePoolDetailPage({ params }: { params: { id: string } }) {
+export default function RoutePoolDetailPage() {
+  const params = useParams<{ id: string }>();
+  const poolId = params?.id;
   const { user } = useAuth();
   const [pool, setPool] = useState<RoutePool | null>(null);
   const [orders, setOrders] = useState<any[]>([]);
@@ -35,11 +38,12 @@ export default function RoutePoolDetailPage({ params }: { params: { id: string }
   const [error, setError] = useState('');
 
   const loadPool = async () => {
+    if (!poolId) return;
     try {
       setLoading(true);
       const res = await fetch(`/api/traveller/route-pools`);
       const data = await res.json();
-      const current = data.routePools?.find((p: any) => p._id === params.id);
+      const current = data.routePools?.find((p: any) => p._id === poolId);
       if (current) {
         setPool(current);
         setOrders(current.orders || []);
@@ -53,14 +57,14 @@ export default function RoutePoolDetailPage({ params }: { params: { id: string }
 
   useEffect(() => {
     loadPool();
-  }, [params.id]);
+  }, [poolId]);
 
   const handleAcceptPool = async () => {
     setAccepting(true);
     setError('');
 
     try {
-      const res = await fetch(`/api/traveller/route-pools/${params.id}/accept`, {
+      const res = await fetch(`/api/traveller/route-pools/${poolId}/accept`, {
         method: 'POST',
       });
       const data = await res.json();
@@ -80,7 +84,7 @@ export default function RoutePoolDetailPage({ params }: { params: { id: string }
   const handleMarkStopPickedUp = async (shopId: string) => {
     setUpdatingStop(shopId);
     try {
-      const res = await fetch(`/api/traveller/route-pools/${params.id}/pickup-stop`, {
+      const res = await fetch(`/api/traveller/route-pools/${poolId}/pickup-stop`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ shopId }),
@@ -92,6 +96,31 @@ export default function RoutePoolDetailPage({ params }: { params: { id: string }
       console.error('Failed to mark pickup stop:', err);
     } finally {
       setUpdatingStop(null);
+    }
+  };
+
+  const handleMarkOutForDelivery = async (orderId: string) => {
+    setVerifyingOrder(orderId);
+    setOtpErrors({ ...otpErrors, [orderId]: '' });
+    try {
+      const res = await fetch(`/api/orders/${orderId}/status`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: 'OUT_FOR_DELIVERY',
+          note: 'Traveller started final delivery drop-off',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setOtpErrors({ ...otpErrors, [orderId]: data.error || 'Failed to update status' });
+      } else {
+        await loadPool();
+      }
+    } catch {
+      setOtpErrors({ ...otpErrors, [orderId]: 'Status update failed' });
+    } finally {
+      setVerifyingOrder(null);
     }
   };
 
@@ -318,7 +347,23 @@ export default function RoutePoolDetailPage({ params }: { params: { id: string }
 
                   {/* OTP Input Form for Traveller */}
                   {!isDelivered ? (
-                    <div className="rounded-lg bg-white p-3 border border-slate-200 space-y-2">
+                    <div className="rounded-lg bg-white p-3 border border-slate-200 space-y-2.5">
+                      {ord.orderStatus === 'PICKED_UP' && (
+                        <div className="flex items-center justify-between bg-teal-50 border border-teal-200 rounded-lg px-3 py-2 text-xs">
+                          <span className="text-teal-900 font-medium">
+                            Package collected! Notify customer when heading to drop-off:
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleMarkOutForDelivery(ord._id)}
+                            disabled={verifyingOrder === ord._id}
+                            className="rounded-full bg-[#0f766e] px-3 py-1 text-[11px] font-bold text-white hover:bg-teal-800 shrink-0 ml-2"
+                          >
+                            Mark Out for Delivery
+                          </button>
+                        </div>
+                      )}
+
                       <div className="flex items-center space-x-1.5 text-xs text-slate-700 font-semibold">
                         <KeyRound className="h-4 w-4 text-brand-600" />
                         <span>Enter Customer&apos;s 6-Digit Delivery OTP:</span>

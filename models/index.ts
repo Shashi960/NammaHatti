@@ -6,6 +6,7 @@ export * from './TravellerTrip';
 export * from './RoutePool';
 export * from './Order';
 export * from './CheckoutSession';
+export * from './InventoryReservation';
 export * from './KYCVerification';
 export * from './PartnerLocality';
 export * from './Review';

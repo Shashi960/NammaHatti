@@ -1,130 +1,234 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { connectDB } from '@/lib/mongodb';
+import { runWithTransaction } from '@/lib/mongodb';
 import { OrderModel } from '@/models/Order';
-import { getCurrentSession } from '@/lib/session';
+import { ProductModel } from '@/models/Product';
+import { InventoryReservationModel } from '@/models/InventoryReservation';
+import { requireAuthenticatedRequest } from '@/lib/auth';
 import { validateOrderTransition } from '@/lib/orderStateMachine';
 import { notificationService } from '@/services/NotificationService';
 import { OrderStatus } from '@/types/order';
+import {
+  toAdminOrderDTO,
+  toCustomerOrderDTO,
+  toShopOrderDTO,
+  toTravellerOrderDTO,
+} from '@/lib/dto';
 
-export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
+export async function PUT(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
   try {
-    const session = await getCurrentSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized: please sign in' }, { status: 401 });
-    }
+    const auth = await requireAuthenticatedRequest(req);
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.session;
 
+    const { id } = await context.params;
     const body = await req.json();
     const nextStatus = body.status as OrderStatus;
-    const note = body.note || '';
+    const note = typeof body.note === 'string' ? body.note.slice(0, 300) : '';
 
     if (!nextStatus) {
       return NextResponse.json({ error: 'Status is required' }, { status: 400 });
     }
 
-    await connectDB();
-    const order = await OrderModel.findById(params.id);
-    if (!order) {
-      return NextResponse.json({ error: 'Order not found' }, { status: 404 });
-    }
+    const { result } = await runWithTransaction(async (dbSession) => {
+      const opt = dbSession ? { session: dbSession } : {};
 
-    // Role-based status transition permissions
-    const isShopOwner = order.shopId === session.shopId;
-    const isAssignedTraveller = order.travellerId === session.userId;
-    const isCustomer = order.customerId === session.userId;
-    const isAdmin = session.role === 'ADMIN';
-
-    if (isShopOwner) {
-      if (!['SHOP_CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'CANCELLED'].includes(nextStatus)) {
-        return NextResponse.json(
-          { error: `Shops can only update status to Confirmed, Preparing, Ready, or Cancelled` },
-          { status: 403 }
-        );
+      const order = await OrderModel.findById(id, null, opt);
+      if (!order) {
+        return { errorStatus: 404, errorMsg: 'Order not found' };
       }
-    } else if (isAssignedTraveller) {
-      if (!['PICKED_UP', 'OUT_FOR_DELIVERY'].includes(nextStatus)) {
-        return NextResponse.json(
-          { error: `Travellers can only mark Picked Up or Out for Delivery directly. Delivery requires OTP verification.` },
-          { status: 403 }
-        );
+
+      const isShopOwner = Boolean(session.shopId && order.shopId === session.shopId);
+      const isAssignedTraveller = order.travellerId === session.userId;
+      const isCustomer = order.customerId === session.userId;
+      const isAdmin = session.role === 'ADMIN';
+
+      if (isAdmin) {
+        // Admin may perform administrative transitions subject to state machine
+      } else if (isShopOwner) {
+        if (!['SHOP_CONFIRMED', 'PREPARING', 'READY_FOR_PICKUP', 'CANCELLED'].includes(nextStatus)) {
+          return {
+            errorStatus: 403,
+            errorMsg: 'Shops can only update status to Confirmed, Preparing, Ready, or Cancelled',
+          };
+        }
+      } else if (isAssignedTraveller) {
+        if (!['PICKED_UP', 'OUT_FOR_DELIVERY'].includes(nextStatus)) {
+          return {
+            errorStatus: 403,
+            errorMsg:
+              'Travellers can only mark Picked Up or Out for Delivery directly. Delivery requires OTP verification.',
+          };
+        }
+      } else if (isCustomer) {
+        if (nextStatus !== 'CANCELLED' && nextStatus !== 'DISPUTED') {
+          return { errorStatus: 403, errorMsg: 'Customers can only Cancel or Dispute orders' };
+        }
+        if (
+          nextStatus === 'CANCELLED' &&
+          ['PICKED_UP', 'OUT_FOR_DELIVERY', 'DELIVERED', 'COMPLETED', 'REFUNDED'].includes(
+            order.orderStatus
+          )
+        ) {
+          return {
+            errorStatus: 400,
+            errorMsg: 'Order has already been picked up or delivered and cannot be cancelled',
+          };
+        }
+      } else {
+        return { errorStatus: 403, errorMsg: 'Forbidden' };
       }
-    } else if (isCustomer) {
-      if (nextStatus !== 'CANCELLED' && nextStatus !== 'DISPUTED') {
-        return NextResponse.json(
-          { error: `Customers can only Cancel or Dispute orders` },
-          { status: 403 }
-        );
+
+      try {
+        validateOrderTransition(order.orderStatus, nextStatus);
+      } catch (err: any) {
+        return { errorStatus: 400, errorMsg: err.message };
       }
-      if (nextStatus === 'CANCELLED' && ['PICKED_UP', 'OUT_FOR_DELIVERY', 'DELIVERED', 'COMPLETED'].includes(order.orderStatus)) {
-        return NextResponse.json(
-          { error: `Order has already been picked up or delivered and cannot be cancelled` },
-          { status: 400 }
+
+      // Guard against invalid double cancellation / duplicate stock restoration
+      if (nextStatus === 'CANCELLED' || nextStatus === 'FAILED') {
+        const lockedCancel = await OrderModel.findOneAndUpdate(
+          {
+            _id: order._id,
+            orderStatus: order.orderStatus,
+            stockRestored: { $ne: true },
+          },
+          {
+            $set: {
+              orderStatus: nextStatus,
+              stockRestored: true,
+              cancellationReason: note || `Order ${nextStatus.toLowerCase()}`,
+            },
+            $push: {
+              statusHistory: {
+                status: nextStatus,
+                timestamp: new Date(),
+                updatedBy: `${session.name} (${session.role})`,
+                note,
+              },
+            },
+          },
+          { new: true, ...opt }
         );
+
+        if (!lockedCancel) {
+          return {
+            errorStatus: 409,
+            errorMsg: 'Order was already cancelled/updated concurrently',
+          };
+        }
+
+        // Restore product stock atomically once
+        for (const item of order.items) {
+          const restoredProd = await ProductModel.findOneAndUpdate(
+            { _id: item.productId },
+            { $inc: { stock: item.quantity } },
+            { new: true, ...opt }
+          );
+          if (restoredProd && restoredProd.availability !== 'UNAVAILABLE') {
+            const nextAvail =
+              restoredProd.stock <= 0
+                ? 'OUT_OF_STOCK'
+                : restoredProd.stock <= 3
+                ? 'LOW_STOCK'
+                : 'IN_STOCK';
+            if (restoredProd.availability !== nextAvail) {
+              await ProductModel.updateOne(
+                { _id: restoredProd._id },
+                { $set: { availability: nextAvail } },
+                opt
+              );
+            }
+          }
+        }
+
+        await InventoryReservationModel.updateMany(
+          { orderId: order._id.toString(), status: { $in: ['RESERVED', 'COMMITTED'] } },
+          { $set: { status: 'RELEASED', releasedAt: new Date() } },
+          opt
+        );
+
+        return { updatedOrder: lockedCancel.toObject(), isShopOwner, isCustomer, isAdmin };
       }
-    } else if (!isAdmin) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
 
-    // Validate state machine rule
-    try {
-      validateOrderTransition(order.orderStatus, nextStatus);
-    } catch (err: any) {
-      return NextResponse.json({ error: err.message }, { status: 400 });
-    }
+      // Standard non-cancellation transition
+      const updateSet: any = { orderStatus: nextStatus };
+      if (nextStatus === 'PICKED_UP') {
+        updateSet.isPickedUp = true;
+        updateSet.pickedUpAt = new Date();
+      }
 
-    const previousStatus = order.orderStatus;
-    order.orderStatus = nextStatus;
+      const updatedOrder = await OrderModel.findOneAndUpdate(
+        { _id: order._id, orderStatus: order.orderStatus },
+        {
+          $set: updateSet,
+          $push: {
+            statusHistory: {
+              status: nextStatus,
+              timestamp: new Date(),
+              updatedBy: `${session.name} (${session.role})`,
+              note,
+            },
+          },
+        },
+        { new: true, ...opt }
+      );
 
-    if (nextStatus === 'PICKED_UP') {
-      order.isPickedUp = true;
-      order.pickedUpAt = new Date();
-    }
+      if (!updatedOrder) {
+        return { errorStatus: 409, errorMsg: 'Order status changed concurrently; please retry' };
+      }
 
-    order.statusHistory.push({
-      status: nextStatus,
-      timestamp: new Date(),
-      updatedBy: `${session.name} (${session.role})`,
-      note,
+      return { updatedOrder: updatedOrder.toObject(), isShopOwner, isCustomer, isAdmin };
     });
 
-    await order.save();
+    if ('errorStatus' in result && result.errorStatus) {
+      return NextResponse.json({ error: result.errorMsg }, { status: result.errorStatus });
+    }
 
-    // Trigger Notifications
+    const updatedOrder = result.updatedOrder!;
+
     if (nextStatus === 'READY_FOR_PICKUP') {
-      // Notify customer
       await notificationService.notify({
-        userId: order.customerId,
+        userId: updatedOrder.customerId,
         title: 'Order Ready for Pickup',
-        message: `Your order #${order.orderNumber} is packed and ready. Finding compatible travellers on this route!`,
+        message: `Your order #${updatedOrder.orderNumber} is packed and ready. Finding compatible travellers on this route!`,
         type: 'ORDER_READY',
         entityType: 'ORDER',
-        entityId: order._id.toString(),
+        entityId: updatedOrder._id.toString(),
       });
     } else if (nextStatus === 'PICKED_UP') {
       await notificationService.notify({
-        userId: order.customerId,
+        userId: updatedOrder.customerId,
         title: 'Order Picked Up',
-        message: `Your order #${order.orderNumber} was picked up from ${order.shopName} by ${session.name}.`,
+        message: `Your order #${updatedOrder.orderNumber} was picked up from ${updatedOrder.shopName} by ${session.name}.`,
         type: 'ORDER_PICKED_UP',
         entityType: 'ORDER',
-        entityId: order._id.toString(),
+        entityId: updatedOrder._id.toString(),
       });
     } else if (nextStatus === 'OUT_FOR_DELIVERY') {
       await notificationService.notify({
-        userId: order.customerId,
+        userId: updatedOrder.customerId,
         title: 'Out for Delivery',
-        message: `Your package #${order.orderNumber} is on its way to your destination! Keep your delivery OTP ready.`,
+        message: `Your package #${updatedOrder.orderNumber} is on its way to your destination! Keep your delivery OTP ready.`,
         type: 'OUT_FOR_DELIVERY',
         entityType: 'ORDER',
-        entityId: order._id.toString(),
+        entityId: updatedOrder._id.toString(),
       });
     }
 
+    const dto = result.isAdmin
+      ? toAdminOrderDTO(updatedOrder)
+      : result.isCustomer
+      ? toCustomerOrderDTO(updatedOrder)
+      : result.isShopOwner
+      ? toShopOrderDTO(updatedOrder)
+      : toTravellerOrderDTO(updatedOrder);
+
     return NextResponse.json({
       success: true,
-      order: {
-        ...order.toObject(),
-        _id: order._id.toString(),
-      },
+      order: dto,
     });
   } catch (err: any) {
     console.error('Update order status error:', err);

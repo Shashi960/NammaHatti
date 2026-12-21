@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
@@ -37,16 +37,35 @@ export default function CartCheckoutPage() {
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
   const [error, setError] = useState('');
+  const [feeRules, setFeeRules] = useState({
+    baseDeliveryFee: 35,
+    expressDeliveryFee: 70,
+    platformCommissionPercent: 5,
+  });
+
+  useEffect(() => {
+    fetch('/api/admin/business-rules')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.rules) {
+          setFeeRules({
+            baseDeliveryFee: d.rules.baseDeliveryFee ?? 35,
+            expressDeliveryFee: d.rules.expressDeliveryFee ?? 70,
+            platformCommissionPercent: d.rules.platformCommissionPercent ?? 5,
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const shopsInCart = getShopsInCart();
 
-  // Pricing calculations
-  const baseDeliveryPerShop = deliveryType === 'EXPRESS' ? 70 : 35;
+  // Authoritative preview matching PricingService
+  const baseDeliveryPerShop =
+    deliveryType === 'EXPRESS' ? feeRules.expressDeliveryFee : feeRules.baseDeliveryFee;
   const deliveryFee = baseDeliveryPerShop * (shopsInCart.length || 1);
-  const platformFee = Math.round(subtotal * 0.05); // 5%
+  const platformFee = Math.round((subtotal * feeRules.platformCommissionPercent) / 100);
   const grandTotal = subtotal + deliveryFee + platformFee;
-  const totalOriginalPrice = Math.round(subtotal * 1.35);
-  const totalSavings = totalOriginalPrice - subtotal;
 
   const handleCheckout = async () => {
     if (!user) {
@@ -60,10 +79,17 @@ export default function CartCheckoutPage() {
     setPlacingOrder(true);
 
     try {
+      const idempotencyKey =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `ck-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
       const res = await fetch('/api/checkout', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
         body: JSON.stringify({
+          idempotencyKey,
+          items,
           deliveryLocation: currentLocation,
           deliveryType,
           paymentMethod,
@@ -78,7 +104,7 @@ export default function CartCheckoutPage() {
       }
 
       clearCart();
-      const firstOrderId = data.orderIds?.[0];
+      const firstOrderId = data.orders?.[0]?._id || data.orderIds?.[0];
       if (firstOrderId) {
         router.push(`/orders/${firstOrderId}`);
       } else {
@@ -263,7 +289,7 @@ export default function CartCheckoutPage() {
                     />
                   </div>
                   <div className="mt-2 pt-1 border-t border-slate-100 flex items-center justify-between font-bold">
-                    <span className="text-[#059669]">₹35 per shop</span>
+                    <span className="text-[#059669]">₹{feeRules.baseDeliveryFee} per shop</span>
                     <span className="text-[10px] text-teal-700 bg-teal-100 px-2 py-0.5 rounded-full">
                       Low Carbon
                     </span>
@@ -295,7 +321,7 @@ export default function CartCheckoutPage() {
                     />
                   </div>
                   <div className="mt-2 pt-1 border-t border-slate-100 flex items-center justify-between font-bold">
-                    <span className="text-slate-800">₹70 per shop</span>
+                    <span className="text-slate-800">₹{feeRules.expressDeliveryFee} per shop</span>
                     <span className="text-[10px] text-orange-800 bg-orange-100 px-2 py-0.5 rounded-full">
                       Priority
                     </span>
@@ -376,32 +402,27 @@ export default function CartCheckoutPage() {
 
               <div className="p-3 sm:p-4 space-y-3 text-xs">
                 <div className="flex justify-between text-slate-700">
-                  <span>Price ({items.length} items)</span>
-                  <span>₹{totalOriginalPrice}</span>
-                </div>
-
-                <div className="flex justify-between text-[#388e3c]">
-                  <span>Discount</span>
-                  <span>- ₹{totalSavings}</span>
+                  <span>Items Subtotal ({items.length} item{items.length > 1 ? 's' : ''})</span>
+                  <span>₹{subtotal}</span>
                 </div>
 
                 <div className="flex justify-between text-slate-700">
-                  <span>Delivery Charges ({shopsInCart.length} shop{shopsInCart.length > 1 ? 's' : ''})</span>
+                  <span>Base Delivery ({shopsInCart.length} shop{shopsInCart.length > 1 ? 's' : ''})</span>
                   <span>₹{deliveryFee}</span>
                 </div>
 
                 <div className="flex justify-between text-slate-700">
-                  <span>Platform Fee (5%)</span>
+                  <span>Platform Fee ({feeRules.platformCommissionPercent}%)</span>
                   <span>₹{platformFee}</span>
                 </div>
 
                 <div className="pt-3 border-t border-dashed border-slate-200 flex justify-between font-black text-sm sm:text-base text-slate-900">
-                  <span>Total Amount</span>
+                  <span>Estimated Total</span>
                   <span>₹{grandTotal}</span>
                 </div>
 
-                <div className="pt-1 text-[#388e3c] font-bold text-xs">
-                  You will save ₹{totalSavings} on this order!
+                <div className="pt-1 text-[#0f766e] font-semibold text-[11px]">
+                  Final distance-adjusted total is locked authoritatively at checkout.
                 </div>
               </div>
 
@@ -437,9 +458,9 @@ export default function CartCheckoutPage() {
       {/* Mobile Sticky Bottom Place Order Bar */}
       <div className="md:hidden fixed bottom-[52px] left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-4 py-2.5 flex items-center justify-between shadow-[0_-4px_16px_rgba(0,0,0,0.08)]">
         <div>
-          <span className="text-[10px] text-slate-400 line-through">₹{totalOriginalPrice}</span>
+          <span className="text-[10px] text-slate-500">Estimated total</span>
           <p className="text-base font-black text-slate-900 leading-none">₹{grandTotal}</p>
-          <span className="text-[10px] text-[#0f766e] font-semibold">View price details</span>
+          <span className="text-[10px] text-[#0f766e] font-semibold">Includes delivery & fee</span>
         </div>
 
         <button

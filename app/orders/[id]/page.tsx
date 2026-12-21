@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { Order, OrderStatus } from '@/types/order';
 import { Badge } from '@/components/ui/Badge';
@@ -32,7 +33,9 @@ const LIFECYCLE_STEPS: OrderStatus[] = [
   'COMPLETED',
 ];
 
-export default function OrderTrackingPage({ params }: { params: { id: string } }) {
+export default function OrderTrackingPage() {
+  const params = useParams<{ id: string }>();
+  const orderId = params?.id;
   const { user } = useAuth();
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
@@ -40,9 +43,10 @@ export default function OrderTrackingPage({ params }: { params: { id: string } }
   const [actionError, setActionError] = useState('');
 
   const loadOrder = async () => {
+    if (!orderId) return;
     try {
       setLoading(true);
-      const res = await fetch(`/api/orders/${params.id}`);
+      const res = await fetch(`/api/orders/${orderId}`);
       const data = await res.json();
       if (data.order) {
         setOrder(data.order);
@@ -56,14 +60,14 @@ export default function OrderTrackingPage({ params }: { params: { id: string } }
 
   useEffect(() => {
     loadOrder();
-  }, [params.id]);
+  }, [orderId]);
 
   const handleCancel = async () => {
     if (!confirm('Are you sure you want to cancel this order?')) return;
     setCancelling(true);
     setActionError('');
     try {
-      const res = await fetch(`/api/orders/${params.id}/status`, {
+      const res = await fetch(`/api/orders/${orderId}/status`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: 'CANCELLED', note: 'Cancelled by customer' }),

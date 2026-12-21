@@ -18,6 +18,20 @@ export interface LocalityHistory {
   reason?: string;
 }
 
+export interface PendingLocalityChange {
+  localityName: string;
+  city: string;
+  district?: string;
+  state?: string;
+  postalCode: string;
+  centroid: LocalityCentroid;
+  radiusKm: number;
+  status: 'PENDING_VERIFICATION' | 'REJECTED';
+  requestedAt: Date;
+  reason?: string;
+  rejectionReason?: string;
+}
+
 export interface PartnerLocality {
   _id: string;
   partnerId: string;
@@ -28,8 +42,10 @@ export interface PartnerLocality {
   postalCode: string;
   centroid: LocalityCentroid;
   radiusKm: number; // default 5, capped at 7
-  verifiedAt: Date;
-  verifiedBy: string;
+  verifiedAt?: Date;
+  verifiedBy?: string;
+  verificationStatus?: 'PENDING_VERIFICATION' | 'ADMIN_APPROVED' | 'REJECTED';
+  pendingChange?: PendingLocalityChange | null;
   history?: LocalityHistory[];
 }
 

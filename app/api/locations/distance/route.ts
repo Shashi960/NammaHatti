@@ -1,8 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { mapService } from '@/services/MapService';
+import { checkRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
 
 export async function POST(req: NextRequest) {
   try {
+    const csrf = verifyCsrfOrigin(req);
+    if (!csrf.ok && csrf.response) return csrf.response;
+
+    const ip = getClientIp(req);
+    const rate = checkRateLimit(`locations:distance:${ip}`, 40, 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: 'Too many distance requests. Please slow down.' },
+        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
+      );
+    }
+
     const body = await req.json();
     const { origin, destination } = body;
 

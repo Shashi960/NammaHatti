@@ -55,23 +55,40 @@ export const travellerTripSchema = z.object({
   notes: z.string().optional().default(''),
 });
 
+export const productUpdateSchema = productSchema.partial();
+
+export const shopUpdateSchema = shopRegisterSchema.partial();
+
+export const localityChangeRequestSchema = z.object({
+  localityName: z.string().min(2, 'Locality name is required'),
+  city: z.string().min(1, 'City is required'),
+  district: z.string().optional().default(''),
+  state: z.string().optional().default(''),
+  postalCode: z.string().optional().default('000000'),
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  radiusKm: z.number().min(1).max(7).default(5),
+  reason: z.string().optional().default('Partner requested locality verification'),
+});
+
 export const checkoutSchema = z.object({
+  idempotencyKey: z.string().min(8).max(128).optional(),
   deliveryLocation: locationInputSchema,
   deliveryType: z.enum(['STANDARD', 'EXPRESS']).default('STANDARD'),
   paymentMethod: z.enum(['COD', 'DEMO_ONLINE']).default('COD'),
   items: z.array(
     z.object({
-      productId: z.string(),
-      shopId: z.string(),
-      shopName: z.string(),
-      name: z.string(),
-      price: z.number().positive(),
-      quantity: z.number().int().positive(),
-      unit: z.string().default('piece'),
-      weightKg: z.number().default(0.5),
+      productId: z.string().min(1),
+      shopId: z.string().optional(),
+      shopName: z.string().optional(),
+      name: z.string().optional(),
+      price: z.number().positive().optional(),
+      quantity: z.number().int().positive().max(100),
+      unit: z.string().optional(),
+      weightKg: z.number().positive().optional(),
       imageUrl: z.string().optional(),
     })
-  ).min(1, 'Cart cannot be empty'),
+  ).min(1, 'Cart cannot be empty').max(50, 'Too many distinct line items in checkout'),
 });
 
 export const updateOrderStatusSchema = z.object({

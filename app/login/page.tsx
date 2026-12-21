@@ -17,7 +17,7 @@ function LoginForm() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'LocalMesh';
+  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'WayBasket';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,7 +74,7 @@ function LoginForm() {
       <div className="w-full max-w-md space-y-8 rounded-2xl border border-slate-200 bg-white p-8 shadow-xl">
         <div className="text-center space-y-2">
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-600 text-white font-bold text-xl shadow-md">
-            LM
+            WB
           </div>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900">Sign in to {brandName}</h2>
           <p className="text-xs text-slate-500">Access your local shopping, shop inventory, or route trips</p>
@@ -86,50 +86,52 @@ function LoginForm() {
           </div>
         )}
 
-        {/* Quick Demo Fill Buttons */}
-        <div className="rounded-xl bg-slate-50 p-3 border border-slate-200 space-y-2">
-          <div className="flex items-center space-x-1.5 text-slate-600 text-xs font-semibold">
-            <Sparkles className="h-3.5 w-3.5 text-brand-600" />
-            <span>One-Click Dev / Demo Accounts:</span>
+        {/* Quick Demo Fill Buttons (explicitly gated to non-production/demo mode) */}
+        {process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === 'true' && (
+          <div className="rounded-xl bg-slate-50 p-3 border border-slate-200 space-y-2">
+            <div className="flex items-center space-x-1.5 text-slate-600 text-xs font-semibold">
+              <Sparkles className="h-3.5 w-3.5 text-brand-600" />
+              <span>One-Click Dev / Demo Accounts:</span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => quickFill('customer@demo.local')}
+                className="flex items-center space-x-1 rounded bg-white px-2 py-1.5 font-medium text-slate-700 border border-slate-200 hover:border-brand-500 hover:bg-brand-50"
+              >
+                <User className="h-3 w-3 text-brand-600" />
+                <span>Customer Demo</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => quickFill('shop@demo.local')}
+                className="flex items-center space-x-1 rounded bg-white px-2 py-1.5 font-medium text-slate-700 border border-slate-200 hover:border-brand-500 hover:bg-brand-50"
+              >
+                <Store className="h-3 w-3 text-blue-600" />
+                <span>Shop Merchant</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => quickFill('traveller@demo.local')}
+                className="flex items-center space-x-1 rounded bg-white px-2 py-1.5 font-medium text-slate-700 border border-slate-200 hover:border-brand-500 hover:bg-brand-50"
+              >
+                <Car className="h-3 w-3 text-route-600" />
+                <span>Traveller Demo</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => quickFill('admin@demo.local')}
+                className="flex items-center space-x-1 rounded bg-white px-2 py-1.5 font-medium text-slate-700 border border-slate-200 hover:border-brand-500 hover:bg-brand-50"
+              >
+                <Shield className="h-3 w-3 text-purple-600" />
+                <span>Admin Console</span>
+              </button>
+            </div>
           </div>
-          <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-            <button
-              type="button"
-              onClick={() => quickFill('customer@demo.local')}
-              className="flex items-center space-x-1 rounded bg-white px-2 py-1.5 font-medium text-slate-700 border border-slate-200 hover:border-brand-500 hover:bg-brand-50"
-            >
-              <User className="h-3 w-3 text-brand-600" />
-              <span>Customer Demo</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => quickFill('shop@demo.local')}
-              className="flex items-center space-x-1 rounded bg-white px-2 py-1.5 font-medium text-slate-700 border border-slate-200 hover:border-brand-500 hover:bg-brand-50"
-            >
-              <Store className="h-3 w-3 text-blue-600" />
-              <span>Shop Merchant</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => quickFill('traveller@demo.local')}
-              className="flex items-center space-x-1 rounded bg-white px-2 py-1.5 font-medium text-slate-700 border border-slate-200 hover:border-brand-500 hover:bg-brand-50"
-            >
-              <Car className="h-3 w-3 text-route-600" />
-              <span>Traveller Demo</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => quickFill('admin@demo.local')}
-              className="flex items-center space-x-1 rounded bg-white px-2 py-1.5 font-medium text-slate-700 border border-slate-200 hover:border-brand-500 hover:bg-brand-50"
-            >
-              <Shield className="h-3 w-3 text-purple-600" />
-              <span>Admin Console</span>
-            </button>
-          </div>
-        </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>

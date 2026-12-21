@@ -35,7 +35,8 @@ export function Navbar() {
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'LocalMesh';
+  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'WayBasket';
+  const brandTagline = process.env.NEXT_PUBLIC_BRAND_TAGLINE || 'Local Shops. Smarter Routes.';
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,9 +76,8 @@ export function Navbar() {
                     {brandName}
                   </span>
                 </div>
-                <div className="flex items-center space-x-0.5 text-[10px] text-teal-200 font-semibold tracking-wider">
-                  <span>Local</span>
-                  <span className="text-white font-bold">RouteMesh</span>
+                <div className="flex items-center space-x-1 text-[10px] text-teal-200 font-semibold tracking-wide">
+                  <span>{brandTagline}</span>
                   <Sparkles className="h-2.5 w-2.5 text-emerald-300 inline fill-emerald-300" />
                 </div>
               </Link>
@@ -289,21 +289,21 @@ export function Navbar() {
         {mobileMenuOpen && (
           <div className="md:hidden border-t border-teal-700/40 bg-[#115e59] px-4 py-3 space-y-3 shadow-lg">
             {user ? (
-              <div className="pb-2 border-b border-blue-400/30 flex items-center justify-between">
+              <div className="pb-2 border-b border-teal-500/30 flex items-center justify-between">
                 <div>
                   <p className="text-xs font-bold text-white">{user.name}</p>
-                  <p className="text-[10px] text-blue-200">{user.email}</p>
+                  <p className="text-[10px] text-teal-200">{user.email}</p>
                 </div>
                 <span className="rounded bg-amber-400 text-slate-900 px-2 py-0.5 text-[10px] font-bold">
                   {user.role}
                 </span>
               </div>
             ) : (
-              <div className="pb-2 border-b border-blue-400/30">
+              <div className="pb-2 border-b border-teal-500/30">
                 <Link
                   href="/login"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="block w-full text-center bg-white text-[#2874f0] font-bold py-2 rounded text-xs shadow"
+                  className="block w-full text-center bg-white text-[#0f766e] font-bold py-2 rounded-full text-xs shadow"
                 >
                   Sign In / Register
                 </Link>
@@ -332,15 +332,15 @@ export function Navbar() {
                 onClick={() => setMobileMenuOpen(false)}
                 className="flex items-center space-x-2 rounded bg-white/10 p-2 text-white hover:bg-white/20"
               >
-                <Compass className="h-4 w-4 text-blue-200" />
-                <span>24x7 Help Center</span>
+                <Compass className="h-4 w-4 text-teal-200" />
+                <span>Help Center</span>
               </Link>
               <Link
                 href={getDashboardHref()}
                 onClick={() => setMobileMenuOpen(false)}
                 className="flex items-center space-x-2 rounded bg-white/10 p-2 text-white hover:bg-white/20"
               >
-                <Shield className="h-4 w-4 text-blue-200" />
+                <Shield className="h-4 w-4 text-teal-200" />
                 <span>Dashboard</span>
               </Link>
             </div>
@@ -351,7 +351,7 @@ export function Navbar() {
                   setMobileMenuOpen(false);
                   logout();
                 }}
-                className="flex w-full items-center justify-center space-x-1.5 text-xs text-rose-200 hover:text-white pt-2 border-t border-blue-400/30"
+                className="flex w-full items-center justify-center space-x-1.5 text-xs text-rose-200 hover:text-white pt-2 border-t border-teal-500/30"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 <span>Sign Out</span>

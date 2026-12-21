@@ -2,14 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { ProblemReportModel } from '@/models/ProblemReport';
 import { AdminActionModel } from '@/models/AdminAction';
-import { getCurrentSession } from '@/lib/session';
+import { requireAuthenticatedRequest } from '@/lib/auth';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   try {
-    const session = await getCurrentSession();
-    if (!session || session.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
+    const auth = await requireAuthenticatedRequest(req, ['ADMIN']);
+    if (auth.errorResponse) return auth.errorResponse;
 
     await connectDB();
     const reports = await ProblemReportModel.find().sort({ createdAt: -1 }).lean();
@@ -22,10 +22,9 @@ export async function GET(req: NextRequest) {
 
 export async function PUT(req: NextRequest) {
   try {
-    const session = await getCurrentSession();
-    if (!session || session.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
+    const auth = await requireAuthenticatedRequest(req, ['ADMIN']);
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.session;
 
     const body = await req.json();
     const { reportId, status, resolutionNote } = body;
@@ -46,7 +45,6 @@ export async function PUT(req: NextRequest) {
     report.resolvedAt = new Date();
     await report.save();
 
-    // Audit log
     await AdminActionModel.create({
       adminId: session.userId,
       adminEmail: session.email,

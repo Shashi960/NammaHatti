@@ -5,6 +5,7 @@ import { OrderStatus, DeliveryType, PaymentStatus, PaymentMethod, OrderItem, Sta
 
 export interface IOrder extends Document {
   orderNumber: string;
+  packageId?: string;
   checkoutSessionId?: string;
   customerId: string;
   customerName: string;
@@ -14,10 +15,16 @@ export interface IOrder extends Document {
   shopLocation: Location;
   items: OrderItem[];
   subtotal: number;
+  subtotalPaise: number;
   deliveryFee: number;
+  deliveryFeePaise: number;
   platformFee: number;
+  platformFeePaise: number;
+  shopCommissionPaise: number;
   travellerEarnings: number;
+  travellerEarningsPaise: number;
   total: number;
+  totalPaise: number;
   deliveryLocation: Location;
   deliveryType: DeliveryType;
   routePoolId?: string;
@@ -27,8 +34,13 @@ export interface IOrder extends Document {
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethod;
   orderStatus: OrderStatus;
-  deliveryOtp: string;
+  deliveryOtp?: string;
+  deliveryOtpHash?: string;
+  deliveryOtpEncrypted?: string;
+  deliveryOtpExpiresAt?: Date;
+  otpVerifiedAt?: Date;
   otpAttempts: number;
+  stockRestored: boolean;
   isPickedUp: boolean;
   pickedUpAt?: Date;
   deliveredAt?: Date;
@@ -44,10 +56,14 @@ const OrderItemSchema = new Schema(
     productId: { type: String, required: true },
     name: { type: String, required: true },
     price: { type: Number, required: true },
+    unitPricePaise: { type: Number },
+    originalPricePaise: { type: Number },
+    discountAppliedPaise: { type: Number, default: 0 },
     quantity: { type: Number, required: true },
     unit: { type: String, default: 'piece' },
     weightKg: { type: Number, default: 0.5 },
     subtotal: { type: Number, required: true },
+    subtotalPaise: { type: Number },
     imageUrl: { type: String },
   },
   { _id: false }
@@ -66,6 +82,7 @@ const StatusHistorySchema = new Schema(
 const OrderSchema = new Schema<IOrder>(
   {
     orderNumber: { type: String, required: true, unique: true, index: true },
+    packageId: { type: String, index: true },
     checkoutSessionId: { type: String, index: true },
     customerId: { type: String, required: true, index: true },
     customerName: { type: String, required: true },
@@ -75,10 +92,16 @@ const OrderSchema = new Schema<IOrder>(
     shopLocation: { type: LocationSubSchema, required: true },
     items: { type: [OrderItemSchema], required: true },
     subtotal: { type: Number, required: true },
+    subtotalPaise: { type: Number, default: 0 },
     deliveryFee: { type: Number, required: true },
+    deliveryFeePaise: { type: Number, default: 0 },
     platformFee: { type: Number, required: true },
+    platformFeePaise: { type: Number, default: 0 },
+    shopCommissionPaise: { type: Number, default: 0 },
     travellerEarnings: { type: Number, required: true },
+    travellerEarningsPaise: { type: Number, default: 0 },
     total: { type: Number, required: true },
+    totalPaise: { type: Number, default: 0 },
     deliveryLocation: { type: LocationSubSchema, required: true },
     deliveryType: { type: String, enum: ['STANDARD', 'EXPRESS'], default: 'STANDARD' },
     routePoolId: { type: String, index: true },
@@ -117,8 +140,13 @@ const OrderSchema = new Schema<IOrder>(
       default: 'PENDING',
       index: true,
     },
-    deliveryOtp: { type: String, required: true }, // e.g. "482910"
+    deliveryOtp: { type: String },
+    deliveryOtpHash: { type: String },
+    deliveryOtpEncrypted: { type: String },
+    deliveryOtpExpiresAt: { type: Date },
+    otpVerifiedAt: { type: Date },
     otpAttempts: { type: Number, default: 0 },
+    stockRestored: { type: Boolean, default: false },
     isPickedUp: { type: Boolean, default: false },
     pickedUpAt: { type: Date },
     deliveredAt: { type: Date },

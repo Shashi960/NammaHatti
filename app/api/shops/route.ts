@@ -4,9 +4,12 @@ import { ShopModel } from '@/models/Shop';
 import { ProductModel } from '@/models/Product';
 import { UserModel } from '@/models/User';
 import { shopRegisterSchema } from '@/schemas/index';
-import { getCurrentSession } from '@/lib/session';
+import { getAuthenticatedSession, requireAuthenticatedRequest } from '@/lib/auth';
+import { createSessionToken, getSessionCookieName } from '@/lib/session';
+import { getSessionCookieOptions } from '@/lib/config';
 import { createLocation } from '@/types/location';
 import { haversineDistanceKm } from '@/services/MapService';
+import { toOwnerOrAdminShopDTO, toPublicShopDTO } from '@/lib/dto';
 
 export async function GET(req: NextRequest) {
   try {
@@ -18,9 +21,25 @@ export async function GET(req: NextRequest) {
     const lngStr = url.searchParams.get('lng');
     const radiusKm = parseFloat(url.searchParams.get('radius') || '25');
     const includeAll = url.searchParams.get('all') === 'true';
+    const mineOnly = url.searchParams.get('mine') === 'true';
+
+    const session = includeAll || mineOnly ? await getAuthenticatedSession(req) : null;
+
+    if (includeAll && session?.role !== 'ADMIN') {
+      return NextResponse.json(
+        { error: 'Forbidden: Only administrators can list unverified shops' },
+        { status: 403 }
+      );
+    }
+
+    if (mineOnly && !session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
 
     const query: any = {};
-    if (!includeAll) {
+    if (mineOnly && session) {
+      query.ownerId = session.userId;
+    } else if (!includeAll) {
       query.verificationStatus = 'VERIFIED';
     }
 
@@ -39,7 +58,6 @@ export async function GET(req: NextRequest) {
 
     const shops: any[] = await ShopModel.find(query).lean();
 
-    // Attach product counts and distances if user coordinates provided
     const userLat = latStr ? parseFloat(latStr) : null;
     const userLng = lngStr ? parseFloat(lngStr) : null;
 
@@ -60,19 +78,19 @@ export async function GET(req: NextRequest) {
           );
         }
 
-        return {
-          ...shop,
-          _id: shop._id.toString(),
-          productCount,
-          distanceKm,
-        };
+        const isAdminOrOwner =
+          session?.role === 'ADMIN' || (session && shop.ownerId === session.userId);
+        const dto = isAdminOrOwner
+          ? toOwnerOrAdminShopDTO({ ...shop, productCount, distanceKm })
+          : toPublicShopDTO({ ...shop, productCount, distanceKm });
+
+        return dto!;
       })
     );
 
-    // If location filter provided, filter by radius and sort by distance
     let results = shopsWithDetails;
     if (userLat !== null && userLng !== null) {
-      results = results.filter((s) => s.distanceKm === null || s.distanceKm <= radiusKm);
+      results = results.filter((s) => s.distanceKm == null || s.distanceKm <= radiusKm);
       results.sort((a, b) => (a.distanceKm || 0) - (b.distanceKm || 0));
     }
 
@@ -85,24 +103,21 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await getCurrentSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized: please sign in' }, { status: 401 });
-    }
-
-    if (session.role !== 'SHOP' && session.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Only shop accounts can register a shop' }, { status: 403 });
-    }
+    const auth = await requireAuthenticatedRequest(req, ['SHOP', 'ADMIN']);
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.session;
 
     const body = await req.json();
     const parsed = shopRegisterSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: parsed.error.errors[0].message }, { status: 400 });
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || 'Invalid shop data' },
+        { status: 400 }
+      );
     }
 
     await connectDB();
 
-    // Check if user already owns a shop
     const existing = await ShopModel.findOne({ ownerId: session.userId });
     if (existing && session.role !== 'ADMIN') {
       return NextResponse.json({ error: 'You have already registered a business' }, { status: 409 });
@@ -139,16 +154,25 @@ export async function POST(req: NextRequest) {
       reviewCount: 0,
     });
 
-    // Link shopId to user
-    await UserModel.findByIdAndUpdate(session.userId, { shopId: shop._id.toString() });
+    const newShopId = shop._id.toString();
+    await UserModel.findByIdAndUpdate(session.userId, { shopId: newShopId });
 
-    return NextResponse.json({
-      success: true,
-      shop: {
-        ...shop.toObject(),
-        _id: shop._id.toString(),
-      },
+    // Refresh JWT cookie with new shopId so shop owner sees dashboard/orders immediately without re-login
+    const updatedToken = await createSessionToken({
+      ...session,
+      shopId: newShopId,
     });
+
+    const response = NextResponse.json({
+      success: true,
+      shop: toOwnerOrAdminShopDTO(shop.toObject()),
+    });
+    response.cookies.set(
+      getSessionCookieName(),
+      updatedToken,
+      getSessionCookieOptions(7 * 24 * 60 * 60)
+    );
+    return response;
   } catch (err: any) {
     console.error('Create shop error:', err);
     return NextResponse.json({ error: 'Failed to create shop' }, { status: 500 });

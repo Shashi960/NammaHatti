@@ -1,19 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { notificationService } from '@/services/NotificationService';
-import { getCurrentSession } from '@/lib/session';
+import { requireAuthenticatedRequest } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const session = await getCurrentSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await requireAuthenticatedRequest(req);
+    if (auth.errorResponse) return auth.errorResponse;
 
     await connectDB();
-    const notifications = await notificationService.getUserNotifications(session.userId);
+    const notifications = await notificationService.getUserNotifications(auth.session.userId);
     return NextResponse.json({ success: true, notifications });
   } catch (err: any) {
     console.error('Get notifications error:', err);
@@ -21,15 +19,13 @@ export async function GET() {
   }
 }
 
-export async function PUT() {
+export async function PUT(req: NextRequest) {
   try {
-    const session = await getCurrentSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await requireAuthenticatedRequest(req);
+    if (auth.errorResponse) return auth.errorResponse;
 
     await connectDB();
-    await notificationService.markAllAsRead(session.userId);
+    await notificationService.markAllAsRead(auth.session.userId);
     return NextResponse.json({ success: true, message: 'All notifications marked as read' });
   } catch (err: any) {
     console.error('Mark all read error:', err);

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { MapPin, Navigation, Plus, Minus, RotateCcw, Info } from 'lucide-react';
+import { OsmLeafletMap } from './OsmLeafletMap';
 
 declare global {
   interface Window {
@@ -16,6 +17,10 @@ export interface MapMarker {
   title: string;
   label?: string;
   color?: 'brand' | 'route' | 'red' | 'blue' | 'purple' | 'green' | 'teal';
+  subtitle?: string;
+  details?: string;
+  actionHref?: string;
+  actionLabel?: string;
   infoHtml?: string;
   onClick?: () => void;
 }
@@ -53,6 +58,7 @@ export function GoogleMap({
 
   const [isGoogleLoaded, setIsGoogleLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [osmFailed, setOsmFailed] = useState(false);
   const [selectedMarker, setSelectedMarker] = useState<MapMarker | null>(null);
   const [zoomScale, setZoomScale] = useState(1);
 
@@ -190,7 +196,24 @@ export function GoogleMap({
     return { x: Math.min(Math.max(x, 4), 96), y: Math.min(Math.max(y, 4), 94) };
   };
 
-  // If Google Maps is not active or key is missing, render the High-Fidelity SVG Interactive Map
+  // Primary fallback: real OpenStreetMap interactive tiles via Leaflet (works with zero API keys)
+  if ((!apiKey || loadError || !isGoogleLoaded) && !osmFailed) {
+    return (
+      <OsmLeafletMap
+        center={center}
+        zoom={zoom}
+        markers={markers}
+        polyline={polyline}
+        onMapClick={onMapClick}
+        interactive={interactive}
+        className={className}
+        height={height}
+        onInitError={() => setOsmFailed(true)}
+      />
+    );
+  }
+
+  // Last-resort SVG schematic fallback if both Google Maps and Leaflet fail
   if (!apiKey || loadError || !isGoogleLoaded) {
     return (
       <div
@@ -424,11 +447,23 @@ export function GoogleMap({
                 ✕
               </button>
             </div>
-            {selectedMarker.infoHtml && (
-              <div
-                className="mt-1.5 border-t border-slate-100 pt-1.5 text-[11px] text-slate-600"
-                dangerouslySetInnerHTML={{ __html: selectedMarker.infoHtml }}
-              />
+            {(selectedMarker.subtitle || selectedMarker.details || selectedMarker.actionHref) && (
+              <div className="mt-1.5 border-t border-slate-100 pt-1.5 text-[11px] text-slate-600 space-y-1">
+                {selectedMarker.subtitle && (
+                  <p className="text-slate-500">{selectedMarker.subtitle}</p>
+                )}
+                {selectedMarker.details && (
+                  <p className="text-slate-700">{selectedMarker.details}</p>
+                )}
+                {selectedMarker.actionHref && (
+                  <a
+                    href={selectedMarker.actionHref}
+                    className="inline-block font-bold text-[#0f766e] underline"
+                  >
+                    {selectedMarker.actionLabel || 'View Details →'}
+                  </a>
+                )}
+              </div>
             )}
           </div>
         )}

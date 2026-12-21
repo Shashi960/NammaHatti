@@ -1,137 +1,235 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { connectDB } from '@/lib/mongodb';
+import { runWithTransaction } from '@/lib/mongodb';
 import { OrderModel } from '@/models/Order';
 import { RoutePoolModel } from '@/models/RoutePool';
-import { getCurrentSession } from '@/lib/session';
+import { requireAuthenticatedRequest } from '@/lib/auth';
 import { verifyOtpSchema } from '@/schemas/index';
 import { notificationService } from '@/services/NotificationService';
 import { kycService } from '@/services/KYCService';
+import { verifyOtpHash } from '@/lib/crypto';
+import { checkRateLimit, getClientIp } from '@/lib/security';
+import { toAdminOrderDTO, toTravellerOrderDTO } from '@/lib/dto';
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+const DELIVERABLE_STATUSES = ['PICKED_UP', 'OUT_FOR_DELIVERY'];
+const MAX_OTP_ATTEMPTS = 5;
+
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
   try {
-    const session = await getCurrentSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized: please sign in' }, { status: 401 });
-    }
+    const auth = await requireAuthenticatedRequest(req, ['TRAVELLER', 'ADMIN']);
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.session;
 
-    if (session.role !== 'TRAVELLER' && session.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Only assigned travellers or admins can verify delivery OTP' }, { status: 403 });
-    }
-
-    const body = await req.json();
-    const parsed = verifyOtpSchema.safeParse({ orderId: params.id, ...body });
-    if (!parsed.success) {
-      return NextResponse.json({ error: parsed.error.errors[0].message }, { status: 400 });
-    }
-
-    await connectDB();
-
-    // Verify traveller KYC verification status
-    if (session.role === 'TRAVELLER') {
-      const kycStatus = await kycService.getVerificationStatus(session.userId);
-      if (!kycStatus.isVerified) {
-        return NextResponse.json(
-          { error: 'KYC verification is required before completing customer deliveries.' },
-          { status: 403 }
-        );
-      }
-    }
-
-    const order = await OrderModel.findById(params.id);
-    if (!order) {
-      return NextResponse.json({ error: 'Order not found' }, { status: 404 });
-    }
-
-    if (session.role === 'TRAVELLER' && order.travellerId !== session.userId) {
-      return NextResponse.json({ error: 'You are not the assigned traveller for this order' }, { status: 403 });
-    }
-
-    // Rate-limiting check: max 5 attempts
-    if (order.otpAttempts >= 5) {
+    const ip = getClientIp(req);
+    const rate = checkRateLimit(`otp:${session.userId}:${ip}`, 15, 5 * 60 * 1000);
+    if (!rate.allowed) {
       return NextResponse.json(
-        { error: 'Maximum OTP attempts reached. Order delivery is locked. Please contact support.' },
-        { status: 429 }
+        { error: 'Too many OTP verification requests. Please slow down.' },
+        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
       );
     }
 
-    // Check OTP
-    if (order.deliveryOtp.trim() !== parsed.data.otp.trim()) {
-      order.otpAttempts += 1;
-      await order.save();
+    const { id } = await context.params;
+    const body = await req.json();
+    const parsed = verifyOtpSchema.safeParse({ orderId: id, ...body });
+    if (!parsed.success) {
       return NextResponse.json(
-        {
-          success: false,
-          error: 'Incorrect delivery code',
-          remainingAttempts: Math.max(0, 5 - order.otpAttempts),
-        },
+        { error: parsed.error.issues[0]?.message || 'Valid 6-digit OTP is required' },
         { status: 400 }
       );
     }
 
-    // OTP Verified! Complete delivery
-    order.orderStatus = 'COMPLETED';
-    order.deliveredAt = new Date();
-    if (order.paymentMethod === 'COD') {
-      order.paymentStatus = 'PAID';
-    }
+    const { result } = await runWithTransaction(async (dbSession) => {
+      const opt = dbSession ? { session: dbSession } : {};
 
-    order.statusHistory.push({
-      status: 'DELIVERED',
-      timestamp: new Date(),
-      updatedBy: session.name,
-      note: 'OTP successfully verified with customer',
-    });
-    order.statusHistory.push({
-      status: 'COMPLETED',
-      timestamp: new Date(),
-      updatedBy: session.name,
-      note: 'Delivery confirmed and finalized',
-    });
-
-    await order.save();
-
-    // Check if all orders in route pool are completed
-    if (order.routePoolId) {
-      const remainingInPool = await OrderModel.countDocuments({
-        routePoolId: order.routePoolId,
-        orderStatus: { $ne: 'COMPLETED' },
-      });
-
-      if (remainingInPool === 0) {
-        await RoutePoolModel.findByIdAndUpdate(order.routePoolId, {
-          status: 'COMPLETED',
-          completedAt: new Date(),
-        });
+      if (session.role === 'TRAVELLER') {
+        const kycStatus = await kycService.getVerificationStatus(session.userId);
+        if (!kycStatus.isVerified) {
+          return {
+            errorStatus: 403,
+            errorBody: { error: 'KYC verification is required before completing customer deliveries.' },
+          };
+        }
       }
+
+      const order: any = await OrderModel.findById(id, null, opt).lean();
+      if (!order) {
+        return { errorStatus: 404, errorBody: { error: 'Order not found' } };
+      }
+
+      if (session.role === 'TRAVELLER' && order.travellerId !== session.userId) {
+        return {
+          errorStatus: 403,
+          errorBody: { error: 'You are not the assigned traveller for this order' },
+        };
+      }
+
+      if (!order.travellerId) {
+        return {
+          errorStatus: 400,
+          errorBody: { error: 'Unassigned orders cannot be delivered' },
+        };
+      }
+
+      if (order.otpVerifiedAt || order.orderStatus === 'COMPLETED' || order.orderStatus === 'DELIVERED') {
+        return {
+          errorStatus: 409,
+          errorBody: { error: 'Order delivery has already been completed' },
+        };
+      }
+
+      if (!DELIVERABLE_STATUSES.includes(order.orderStatus)) {
+        return {
+          errorStatus: 400,
+          errorBody: {
+            error: `Order in status "${order.orderStatus}" cannot be delivered via OTP. Order must be picked up or out for delivery.`,
+          },
+        };
+      }
+
+      if (order.deliveryOtpExpiresAt && new Date(order.deliveryOtpExpiresAt).getTime() < Date.now()) {
+        return {
+          errorStatus: 400,
+          errorBody: { error: 'Delivery OTP has expired. Contact support or admin to reissue.' },
+        };
+      }
+
+      if ((order.otpAttempts || 0) >= MAX_OTP_ATTEMPTS) {
+        return {
+          errorStatus: 429,
+          errorBody: {
+            error: 'Maximum OTP attempts reached. Order delivery is locked. Please contact support.',
+          },
+        };
+      }
+
+      const candidateOtp = parsed.data.otp.trim();
+      const otpValid = order.deliveryOtpHash
+        ? verifyOtpHash(order._id.toString(), candidateOtp, order.deliveryOtpHash)
+        : Boolean(order.deliveryOtp && order.deliveryOtp.trim() === candidateOtp);
+
+      if (!otpValid) {
+        const incremented: any = await OrderModel.findOneAndUpdate(
+          { _id: order._id, otpAttempts: { $lt: MAX_OTP_ATTEMPTS } },
+          { $inc: { otpAttempts: 1 } },
+          { new: true, ...opt }
+        ).lean();
+
+        const attempts = incremented?.otpAttempts ?? MAX_OTP_ATTEMPTS;
+        return {
+          errorStatus: 400,
+          errorBody: {
+            success: false,
+            error: 'Incorrect delivery code',
+            remainingAttempts: Math.max(0, MAX_OTP_ATTEMPTS - attempts),
+          },
+        };
+      }
+
+      const now = new Date();
+      const updateFields: any = {
+        orderStatus: 'COMPLETED',
+        deliveredAt: now,
+        otpVerifiedAt: now,
+      };
+      if (order.paymentMethod === 'COD') {
+        updateFields.paymentStatus = 'PAID';
+      }
+
+      // Single-use atomic transition guaranteeing delivery + earnings credit happen at most once
+      const completedOrder = await OrderModel.findOneAndUpdate(
+        {
+          _id: order._id,
+          orderStatus: { $in: DELIVERABLE_STATUSES },
+          otpVerifiedAt: { $in: [null, undefined] },
+        },
+        {
+          $set: updateFields,
+          $push: {
+            statusHistory: {
+              $each: [
+                {
+                  status: 'DELIVERED',
+                  timestamp: now,
+                  updatedBy: session.name,
+                  note: 'OTP successfully verified with customer',
+                },
+                {
+                  status: 'COMPLETED',
+                  timestamp: now,
+                  updatedBy: session.name,
+                  note: 'Delivery confirmed and finalized',
+                },
+              ],
+            },
+          },
+        },
+        { new: true, ...opt }
+      );
+
+      if (!completedOrder) {
+        return {
+          errorStatus: 409,
+          errorBody: { error: 'Delivery already verified concurrently' },
+        };
+      }
+
+      if (completedOrder.routePoolId) {
+        const remainingInPool = await OrderModel.countDocuments(
+          {
+            routePoolId: completedOrder.routePoolId,
+            orderStatus: { $ne: 'COMPLETED' },
+          },
+          opt
+        );
+
+        if (remainingInPool === 0) {
+          await RoutePoolModel.findByIdAndUpdate(
+            completedOrder.routePoolId,
+            { status: 'COMPLETED', completedAt: now },
+            opt
+          );
+        }
+      }
+
+      return { completedOrder: completedOrder.toObject() };
+    });
+
+    if ('errorStatus' in result && result.errorStatus) {
+      return NextResponse.json(result.errorBody, { status: result.errorStatus });
     }
 
-    // Notify Customer
+    const completed = result.completedOrder!;
+
     await notificationService.notify({
-      userId: order.customerId,
+      userId: completed.customerId,
       title: 'Package Delivered! ✓',
-      message: `Your order #${order.orderNumber} from ${order.shopName} was successfully delivered. Thank you for supporting local businesses!`,
+      message: `Your order #${completed.orderNumber} from ${completed.shopName} was successfully delivered. Thank you for supporting local businesses!`,
       type: 'ORDER_DELIVERED',
       entityType: 'ORDER',
-      entityId: order._id.toString(),
+      entityId: completed._id.toString(),
     });
 
-    // Notify Traveller of earnings
-    await notificationService.notify({
-      userId: session.userId,
-      title: 'Earnings Credited! ✓',
-      message: `Delivery confirmed for order #${order.orderNumber}. ₹${order.travellerEarnings} credited to your earnings wallet!`,
-      type: 'EARNINGS_CREDITED',
-      entityType: 'ORDER',
-      entityId: order._id.toString(),
-    });
+    if (completed.travellerId) {
+      await notificationService.notify({
+        userId: completed.travellerId,
+        title: 'Earnings Credited! ✓',
+        message: `Delivery confirmed for order #${completed.orderNumber}. ₹${completed.travellerEarnings} credited to your earnings!`,
+        type: 'EARNINGS_CREDITED',
+        entityType: 'ORDER',
+        entityId: completed._id.toString(),
+      });
+    }
+
+    const dto =
+      session.role === 'ADMIN' ? toAdminOrderDTO(completed) : toTravellerOrderDTO(completed);
 
     return NextResponse.json({
       success: true,
       message: '✓ Delivery Confirmed',
-      order: {
-        ...order.toObject(),
-        _id: order._id.toString(),
-      },
+      order: dto,
     });
   } catch (err: any) {
     console.error('Verify OTP error:', err);

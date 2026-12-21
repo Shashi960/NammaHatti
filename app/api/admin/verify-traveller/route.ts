@@ -1,17 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { KYCVerificationModel } from '@/models/KYCVerification';
+import { PartnerLocalityModel } from '@/models/PartnerLocality';
 import { AdminActionModel } from '@/models/AdminAction';
-import { UserModel } from '@/models/User';
-import { getCurrentSession } from '@/lib/session';
+import { requireAuthenticatedRequest } from '@/lib/auth';
 import { notificationService } from '@/services/NotificationService';
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await getCurrentSession();
-    if (!session || session.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
-    }
+    const auth = await requireAuthenticatedRequest(req, ['ADMIN']);
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.session;
 
     const body = await req.json();
     const { partnerId, status, rejectionReason } = body;
@@ -32,12 +31,16 @@ export async function POST(req: NextRequest) {
     if (status === 'VERIFIED') {
       kyc.verifiedAt = new Date();
       kyc.rejectionReason = undefined;
+      // Also approve initial pending locality if present
+      await PartnerLocalityModel.updateOne(
+        { partnerId, verificationStatus: 'PENDING_VERIFICATION' },
+        { $set: { verificationStatus: 'ADMIN_APPROVED', verifiedAt: new Date(), verifiedBy: session.email } }
+      );
     } else if (status === 'REJECTED') {
       kyc.rejectionReason = rejectionReason || 'KYC documentation could not be verified.';
     }
     await kyc.save();
 
-    // Audit log
     await AdminActionModel.create({
       adminId: session.userId,
       adminEmail: session.email,
@@ -51,7 +54,6 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // Notify Traveller
     await notificationService.notify({
       userId: partnerId,
       title: `KYC Status: ${status === 'VERIFIED' ? 'Verified ✓' : status}`,

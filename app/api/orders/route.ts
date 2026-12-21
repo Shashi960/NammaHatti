@@ -1,32 +1,39 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { OrderModel } from '@/models/Order';
-import { getCurrentSession } from '@/lib/session';
+import { requireAuthenticatedRequest } from '@/lib/auth';
+import {
+  toAdminOrderDTO,
+  toCustomerOrderDTO,
+  toShopOrderDTO,
+  toTravellerOrderDTO,
+} from '@/lib/dto';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   try {
-    const session = await getCurrentSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized: please sign in' }, { status: 401 });
-    }
+    const auth = await requireAuthenticatedRequest(req);
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.session;
 
     await connectDB();
     const url = new URL(req.url);
     const status = url.searchParams.get('status');
-    const limit = parseInt(url.searchParams.get('limit') || '50', 10);
+    const limit = Math.min(Math.max(parseInt(url.searchParams.get('limit') || '50', 10) || 50, 1), 100);
 
     const query: any = {};
 
     if (session.role === 'CUSTOMER') {
       query.customerId = session.userId;
     } else if (session.role === 'SHOP') {
+      if (!session.shopId) {
+        return NextResponse.json({ success: true, count: 0, orders: [] });
+      }
       query.shopId = session.shopId;
     } else if (session.role === 'TRAVELLER') {
       query.travellerId = session.userId;
     }
-    // Admin sees all
 
     if (status && status !== 'all') {
       query.orderStatus = status;
@@ -34,14 +41,11 @@ export async function GET(req: NextRequest) {
 
     const orders: any[] = await OrderModel.find(query).sort({ createdAt: -1 }).limit(limit).lean();
 
-    // Security: Only customer or admin gets to see the plain deliveryOtp
     const sanitized = orders.map((ord: any) => {
-      const isCustomerOrAdmin = session.role === 'ADMIN' || ord.customerId === session.userId;
-      return {
-        ...ord,
-        _id: ord._id.toString(),
-        deliveryOtp: isCustomerOrAdmin ? ord.deliveryOtp : undefined,
-      };
+      if (session.role === 'ADMIN') return toAdminOrderDTO(ord);
+      if (ord.customerId === session.userId) return toCustomerOrderDTO(ord);
+      if (session.role === 'SHOP' && ord.shopId === session.shopId) return toShopOrderDTO(ord);
+      return toTravellerOrderDTO(ord);
     });
 
     return NextResponse.json({ success: true, count: sanitized.length, orders: sanitized });

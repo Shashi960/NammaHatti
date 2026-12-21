@@ -2,16 +2,15 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { TravellerTripModel } from '@/models/TravellerTrip';
 import { travellerTripSchema } from '@/schemas/index';
-import { getCurrentSession } from '@/lib/session';
+import { requireAuthenticatedRequest } from '@/lib/auth';
 import { createLocation } from '@/types/location';
 import { kycService } from '@/services/KYCService';
 
 export async function GET(req: NextRequest) {
   try {
-    const session = await getCurrentSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await requireAuthenticatedRequest(req, ['TRAVELLER', 'ADMIN']);
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.session;
 
     await connectDB();
     const query: any = {};
@@ -32,24 +31,21 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await getCurrentSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized: please sign in' }, { status: 401 });
-    }
-
-    if (session.role !== 'TRAVELLER' && session.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Only travellers can declare trips' }, { status: 403 });
-    }
+    const auth = await requireAuthenticatedRequest(req, ['TRAVELLER', 'ADMIN']);
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.session;
 
     await connectDB();
 
-    // Check KYC status: Inform user if not verified
     const kyc = await kycService.getVerificationStatus(session.userId);
 
     const body = await req.json();
     const parsed = travellerTripSchema.safeParse(body);
     if (!parsed.success) {
-      return NextResponse.json({ error: parsed.error.errors[0].message }, { status: 400 });
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || 'Invalid trip data' },
+        { status: 400 }
+      );
     }
 
     const origin = createLocation({

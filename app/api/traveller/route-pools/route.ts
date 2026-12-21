@@ -3,16 +3,16 @@ import { connectDB } from '@/lib/mongodb';
 import { RoutePoolModel } from '@/models/RoutePool';
 import { TravellerTripModel } from '@/models/TravellerTrip';
 import { OrderModel } from '@/models/Order';
-import { getCurrentSession } from '@/lib/session';
+import { requireAuthenticatedRequest } from '@/lib/auth';
 import { routeMatchingService } from '@/services/RouteMatchingService';
 import { kycService } from '@/services/KYCService';
+import { toAdminOrderDTO, toTravellerOrderDTO } from '@/lib/dto';
 
 export async function GET(req: NextRequest) {
   try {
-    const session = await getCurrentSession();
-    if (!session) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const auth = await requireAuthenticatedRequest(req, ['TRAVELLER', 'ADMIN']);
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.session;
 
     await connectDB();
     const url = new URL(req.url);
@@ -20,8 +20,12 @@ export async function GET(req: NextRequest) {
 
     const query: any = {};
     if (session.role === 'TRAVELLER') {
-      // Traveller sees their accepted/active pools or open pools
-      query.$or = [{ travellerId: session.userId }, { status: 'OPEN' }];
+      const kyc = await kycService.getVerificationStatus(session.userId);
+      if (kyc.isVerified) {
+        query.$or = [{ travellerId: session.userId }, { status: 'OPEN', travellerId: session.userId }];
+      } else {
+        query.travellerId = session.userId;
+      }
     }
 
     if (status && status !== 'all') {
@@ -30,16 +34,15 @@ export async function GET(req: NextRequest) {
 
     const pools: any[] = await RoutePoolModel.find(query).sort({ createdAt: -1 }).lean();
 
-    // Populate orders summary for each pool
     const enriched = await Promise.all(
       pools.map(async (p: any) => {
-        const orders: any[] = await OrderModel.find({ _id: { $in: p.orderIds } })
-          .select('orderNumber shopName customerName items deliveryLocation total travellerEarnings orderStatus')
-          .lean();
+        const orders: any[] = await OrderModel.find({ _id: { $in: p.orderIds } }).lean();
         return {
           ...p,
           _id: p._id.toString(),
-          orders: orders.map((o: any) => ({ ...o, _id: o._id.toString() })),
+          orders: orders.map((o: any) =>
+            session.role === 'ADMIN' ? toAdminOrderDTO(o) : toTravellerOrderDTO(o)
+          ),
         };
       })
     );
@@ -53,14 +56,12 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const session = await getCurrentSession();
-    if (!session || (session.role !== 'TRAVELLER' && session.role !== 'ADMIN')) {
-      return NextResponse.json({ error: 'Only travellers can create route pools' }, { status: 403 });
-    }
+    const auth = await requireAuthenticatedRequest(req, ['TRAVELLER', 'ADMIN']);
+    if (auth.errorResponse) return auth.errorResponse;
+    const session = auth.session;
 
     await connectDB();
 
-    // KYC Check: only verified partners can form or accept route pools
     const kyc = await kycService.getVerificationStatus(session.userId);
     if (!kyc.isVerified && session.role !== 'ADMIN') {
       return NextResponse.json(
@@ -73,12 +74,19 @@ export async function POST(req: NextRequest) {
     const { tripId, orderIds } = body;
 
     if (!tripId || !orderIds || !Array.isArray(orderIds) || !orderIds.length) {
-      return NextResponse.json({ error: 'tripId and non-empty orderIds array are required' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'tripId and non-empty orderIds array are required' },
+        { status: 400 }
+      );
     }
 
     const trip: any = await TravellerTripModel.findById(tripId).lean();
     if (!trip) {
       return NextResponse.json({ error: 'Trip not found' }, { status: 404 });
+    }
+
+    if (trip.travellerId !== session.userId && session.role !== 'ADMIN') {
+      return NextResponse.json({ error: 'Forbidden: You do not own this trip' }, { status: 403 });
     }
 
     const pool = await routeMatchingService.createRoutePoolForTrip(trip as any, orderIds);
@@ -92,6 +100,6 @@ export async function POST(req: NextRequest) {
     });
   } catch (err: any) {
     console.error('Create route pool error:', err);
-    return NextResponse.json({ error: err.message || 'Failed to create route pool' }, { status: 500 });
+    return NextResponse.json({ error: err.message || 'Failed to create route pool' }, { status: 400 });
   }
 }

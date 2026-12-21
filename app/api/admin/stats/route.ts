@@ -6,16 +6,14 @@ import { UserModel } from '@/models/User';
 import { RoutePoolModel } from '@/models/RoutePool';
 import { KYCVerificationModel } from '@/models/KYCVerification';
 import { ProblemReportModel } from '@/models/ProblemReport';
-import { getCurrentSession } from '@/lib/session';
+import { requireAuthenticatedRequest } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   try {
-    const session = await getCurrentSession();
-    if (!session || session.role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 });
-    }
+    const auth = await requireAuthenticatedRequest(req, ['ADMIN']);
+    if (auth.errorResponse) return auth.errorResponse;
 
     await connectDB();
 
@@ -45,7 +43,6 @@ export async function GET(req: NextRequest) {
       ProblemReportModel.countDocuments({ status: 'PENDING' }),
     ]);
 
-    // Aggregate GMV and platform fees
     const financialAggregate = await OrderModel.aggregate([
       {
         $group: {
@@ -66,7 +63,6 @@ export async function GET(req: NextRequest) {
     const completionRate =
       totalOrders > 0 ? Math.round((completedOrders / totalOrders) * 100) : 100;
 
-    // Daily breakdown for charts
     const ordersByStatus = await OrderModel.aggregate([
       { $group: { _id: '$orderStatus', count: { $sum: 1 } } },
     ]);
