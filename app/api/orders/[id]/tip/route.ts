@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { runWithTransaction } from '@/lib/mongodb';
 import { requireAuthenticatedRequest } from '@/lib/auth';
-import { checkRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
 import { postDeliveryTipSchema } from '@/schemas/index';
 import { OrderModel } from '@/models/Order';
 import { financialLedgerService } from '@/services/FinancialLedgerService';
@@ -26,7 +26,7 @@ export async function POST(
     const session = auth.session;
 
     const { id } = await context.params;
-    const rate = checkRateLimit(
+    const rate = await checkSharedRateLimit(
       `order:tip:${session.userId}:${id}:${getClientIp(req)}`,
       10,
       15 * 60 * 1000

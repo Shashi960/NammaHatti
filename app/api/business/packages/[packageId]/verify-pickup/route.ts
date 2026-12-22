@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { runWithTransaction } from '@/lib/mongodb';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
-import { checkRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
 import { verifyScopedPinHash } from '@/lib/crypto';
 import { recordCustodyEvent } from '@/lib/packageCustody';
 import { deriveOrderRollupFromPackages } from '@/lib/packageStateMachine';
@@ -16,6 +16,7 @@ import { UserModel } from '@/models/User';
 import { PartnerLiveLocationModel } from '@/models/PartnerLiveLocation';
 import { CustodyEventModel } from '@/models/CustodyEvent';
 import { notificationService } from '@/services/NotificationService';
+import { logEvent } from '@/lib/logger';
 import { toShopOrderDTO, toShopPackageDTO } from '@/lib/dto';
 import { isStorePubliclyOrderable } from '@/lib/shopVerification';
 
@@ -49,7 +50,7 @@ export async function POST(
       return NextResponse.json({ error: 'Invalid package ID' }, { status: 400 });
     }
 
-    const rate = checkRateLimit(
+    const rate = await checkSharedRateLimit(
       `pickup:pin:${session.userId}:${packageId}:${getClientIp(req)}`,
       15,
       15 * 60 * 1000

@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import { connectDB, runWithTransaction } from '@/lib/mongodb';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
-import { checkRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
 import { OrderModel } from '@/models/Order';
 import { CodRecordModel } from '@/models/CodRecord';
 import { RiskAlertModel } from '@/models/RiskAlert';
@@ -103,7 +103,7 @@ export async function POST(req: NextRequest) {
     if (auth.errorResponse) return auth.errorResponse;
     const session = auth.session;
 
-    const rate = checkRateLimit(
+    const rate = await checkSharedRateLimit(
       `partner:cod:${session.userId}:${getClientIp(req)}`,
       30,
       15 * 60 * 1000

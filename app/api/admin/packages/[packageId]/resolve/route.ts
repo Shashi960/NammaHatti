@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { runWithTransaction } from '@/lib/mongodb';
 import { requireAuthenticatedRequest } from '@/lib/auth';
-import { checkRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
 import {
   generateAssignmentNonce,
   generateSecureOtp,
@@ -51,7 +51,7 @@ export async function POST(
     if (auth.errorResponse) return auth.errorResponse;
     const session = auth.session;
 
-    const rate = checkRateLimit(
+    const rate = await checkSharedRateLimit(
       `admin:pkg:resolve:${session.userId}:${getClientIp(req)}`,
       30,
       15 * 60 * 1000

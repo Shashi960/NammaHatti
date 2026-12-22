@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { mapService } from '@/services/MapService';
-import { checkRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
 
 export async function POST(req: NextRequest) {
   try {
@@ -8,7 +8,7 @@ export async function POST(req: NextRequest) {
     if (!csrf.ok && csrf.response) return csrf.response;
 
     const ip = getClientIp(req);
-    const rate = checkRateLimit(`locations:distance:${ip}`, 40, 60 * 1000);
+    const rate = await checkSharedRateLimit(`locations:distance:${ip}`, 40, 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
         { error: 'Too many distance requests. Please slow down.' },

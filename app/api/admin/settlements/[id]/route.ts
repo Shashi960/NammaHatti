@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { runWithTransaction } from '@/lib/mongodb';
 import { requireAuthenticatedRequest } from '@/lib/auth';
-import { checkRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
 import { SettlementRecordModel } from '@/models/SettlementRecord';
 import { FinancialLedgerModel } from '@/models/FinancialLedger';
 import { AdminActionModel } from '@/models/AdminAction';
@@ -29,7 +29,7 @@ async function handleAction(
     if (auth.errorResponse) return auth.errorResponse;
     const session = auth.session;
 
-    const rate = checkRateLimit(
+    const rate = await checkSharedRateLimit(
       `admin:settlement:act:${session.userId}:${getClientIp(req)}`,
       40,
       15 * 60 * 1000

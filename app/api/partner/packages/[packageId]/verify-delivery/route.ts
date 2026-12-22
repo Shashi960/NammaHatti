@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { runWithTransaction } from '@/lib/mongodb';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
-import { checkRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
+import { logEvent } from '@/lib/logger';
 import { verifyOtpHash, verifyScopedPinHash } from '@/lib/crypto';
 import { recordCustodyEvent } from '@/lib/packageCustody';
 import { deriveOrderRollupFromPackages } from '@/lib/packageStateMachine';
@@ -44,7 +45,7 @@ export async function POST(
       return NextResponse.json({ error: 'Invalid package ID' }, { status: 400 });
     }
 
-    const rate = checkRateLimit(
+    const rate = await checkSharedRateLimit(
       `delivery:pin:${session.userId}:${packageId}:${getClientIp(req)}`,
       15,
       15 * 60 * 1000
@@ -306,6 +307,15 @@ export async function POST(
     });
 
     if ('errorStatus' in result && result.errorStatus) {
+      logEvent({
+        level: 'warn',
+        category: 'PIN_VERIFICATION',
+        event: 'DELIVERY_PIN_REJECTED',
+        message: 'Package delivery PIN verification rejected',
+        actorId: session.userId,
+        entityId: packageId,
+        details: { status: result.errorStatus, reason: result.errorMsg },
+      });
       return NextResponse.json({ error: result.errorMsg }, { status: result.errorStatus });
     }
 
@@ -337,6 +347,13 @@ export async function POST(
       order: toTravellerOrderDTO(result.order),
     });
   } catch (err: any) {
+    logEvent({
+      level: 'error',
+      category: 'PIN_VERIFICATION',
+      event: 'DELIVERY_PIN_ERROR',
+      message: 'Failed to verify Delivery PIN',
+      details: { error: err?.message },
+    });
     console.error('Verify delivery PIN error:', err);
     return NextResponse.json({ error: 'Failed to verify Delivery PIN' }, { status: 500 });
   }

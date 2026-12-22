@@ -6,7 +6,8 @@ import { loginSchema } from '@/schemas/auth';
 import { verifyPassword, resolveAuthoritativeRoles } from '@/lib/auth';
 import { createSessionToken, getSessionCookieName } from '@/lib/session';
 import { getSessionCookieOptions } from '@/lib/config';
-import { checkRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
+import { logEvent } from '@/lib/logger';
 
 export async function POST(req: NextRequest) {
   try {
@@ -14,7 +15,7 @@ export async function POST(req: NextRequest) {
     if (!csrf.ok && csrf.response) return csrf.response;
 
     const ip = getClientIp(req);
-    const ipLimit = checkRateLimit(`auth:login:ip:${ip}`, 30, 15 * 60 * 1000);
+    const ipLimit = await checkSharedRateLimit(`auth:login:ip:${ip}`, 30, 15 * 60 * 1000);
     if (!ipLimit.allowed) {
       return NextResponse.json(
         { error: 'Too many sign-in attempts. Please wait and try again.' },
@@ -32,7 +33,11 @@ export async function POST(req: NextRequest) {
     }
 
     const emailNormalized = parsed.data.email.toLowerCase().trim();
-    const acctLimit = checkRateLimit(`auth:login:acct:${ip}:${emailNormalized}`, 10, 15 * 60 * 1000);
+    const acctLimit = await checkSharedRateLimit(
+      `auth:login:acct:${ip}:${emailNormalized}`,
+      10,
+      15 * 60 * 1000
+    );
     if (!acctLimit.allowed) {
       return NextResponse.json(
         { error: 'Too many failed attempts for this account. Please try again later.' },

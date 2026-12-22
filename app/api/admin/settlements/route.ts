@@ -3,7 +3,7 @@ import { z } from 'zod';
 import crypto from 'crypto';
 import { connectDB, runWithTransaction } from '@/lib/mongodb';
 import { requireAuthenticatedRequest } from '@/lib/auth';
-import { checkRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
 import { SettlementRecordModel } from '@/models/SettlementRecord';
 import { ShopModel } from '@/models/Shop';
 import { UserModel } from '@/models/User';
@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
     if (auth.errorResponse) return auth.errorResponse;
     const session = auth.session;
 
-    const rate = checkRateLimit(
+    const rate = await checkSharedRateLimit(
       `admin:settlement:create:${session.userId}:${getClientIp(req)}`,
       30,
       15 * 60 * 1000

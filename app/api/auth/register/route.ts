@@ -6,7 +6,7 @@ import { registerSchema, PUBLIC_REGISTER_ROLES } from '@/schemas/auth';
 import { hashPassword } from '@/lib/auth';
 import { createSessionToken, getSessionCookieName } from '@/lib/session';
 import { getSessionCookieOptions } from '@/lib/config';
-import { checkRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
 
 export async function POST(req: NextRequest) {
   try {
@@ -14,7 +14,7 @@ export async function POST(req: NextRequest) {
     if (!csrf.ok && csrf.response) return csrf.response;
 
     const ip = getClientIp(req);
-    const rate = checkRateLimit(`auth:register:${ip}`, 10, 15 * 60 * 1000);
+    const rate = await checkSharedRateLimit(`auth:register:${ip}`, 10, 15 * 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
         { error: 'Too many registration attempts. Please try again later.' },

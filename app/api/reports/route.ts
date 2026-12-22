@@ -5,7 +5,7 @@ import { OrderModel } from '@/models/Order';
 import { ShopModel } from '@/models/Shop';
 import { reportProblemSchema } from '@/schemas/index';
 import { requireAuthenticatedRequest } from '@/lib/auth';
-import { checkRateLimit, getClientIp } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp } from '@/lib/security';
 import { toReportDTO } from '@/lib/dto';
 
 export async function POST(req: NextRequest) {
@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
     const session = auth.session;
 
     const ip = getClientIp(req);
-    const rate = checkRateLimit(`reports:submit:${session.userId}:${ip}`, 10, 15 * 60 * 1000);
+    const rate = await checkSharedRateLimit(`reports:submit:${session.userId}:${ip}`, 10, 15 * 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
         { error: 'Too many report submissions. Please wait before submitting another.' },

@@ -7,7 +7,7 @@ import { requireAuthenticatedRequest, resolveAuthoritativeRoles } from '@/lib/au
 import { createSessionToken, getSessionCookieName } from '@/lib/session';
 import { getSessionCookieOptions } from '@/lib/config';
 import { getDashboardPathForRole } from '@/lib/redirects';
-import { checkRateLimit, getClientIp } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp } from '@/lib/security';
 
 export async function POST(req: NextRequest) {
   try {
@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
     const session = auth.session;
 
     const ip = getClientIp(req);
-    const rate = checkRateLimit(`auth:switch-role:${session.userId}:${ip}`, 30, 5 * 60 * 1000);
+    const rate = await checkSharedRateLimit(`auth:switch-role:${session.userId}:${ip}`, 30, 5 * 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
         { error: 'Too many role switch attempts. Please wait a moment.' },

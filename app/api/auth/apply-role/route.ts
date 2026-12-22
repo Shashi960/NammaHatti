@@ -9,7 +9,7 @@ import { PartnerLocalityModel } from '@/models/PartnerLocality';
 import { requireAuthenticatedRequest, resolveAuthoritativeRoles } from '@/lib/auth';
 import { createSessionToken, getSessionCookieName } from '@/lib/session';
 import { getSessionCookieOptions } from '@/lib/config';
-import { checkRateLimit, getClientIp } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp } from '@/lib/security';
 import { shopRegisterSchema, localityChangeRequestSchema } from '@/schemas/index';
 import { createLocation } from '@/types/location';
 import { kycService } from '@/services/KYCService';
@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
     }
 
     const ip = getClientIp(req);
-    const rate = checkRateLimit(`auth:apply-role:${session.userId}:${ip}`, 15, 15 * 60 * 1000);
+    const rate = await checkSharedRateLimit(`auth:apply-role:${session.userId}:${ip}`, 15, 15 * 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
         { error: 'Too many role application requests. Please try again later.' },

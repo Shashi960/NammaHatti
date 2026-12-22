@@ -5,7 +5,7 @@ import { PartnerProfileModel } from '@/models/PartnerProfile';
 import { PartnerLocalityModel } from '@/models/PartnerLocality';
 import { KYCVerificationModel } from '@/models/KYCVerification';
 import { requireAuthenticatedRequest } from '@/lib/auth';
-import { checkRateLimit, getClientIp } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp } from '@/lib/security';
 import {
   findDisallowedSensitivePatterns,
   findForbiddenPartnerFields,
@@ -63,7 +63,7 @@ export async function PUT(req: NextRequest) {
     const session = auth.session;
 
     const ip = getClientIp(req);
-    const rate = checkRateLimit(`partner:app:save:${session.userId}:${ip}`, 25, 15 * 60 * 1000);
+    const rate = await checkSharedRateLimit(`partner:app:save:${session.userId}:${ip}`, 25, 15 * 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
         { error: 'Too many partner application updates. Please wait briefly.' },

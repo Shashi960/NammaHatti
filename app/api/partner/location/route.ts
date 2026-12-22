@@ -6,7 +6,7 @@ import { RoutePoolModel } from '@/models/RoutePool';
 import { PartnerLiveLocationModel } from '@/models/PartnerLiveLocation';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
-import { checkRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
 import { isValidCoordPair } from '@/lib/navigation';
 
 const updateLocationSchema = z.object({
@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
     if (auth.errorResponse) return auth.errorResponse;
     const session = auth.session;
 
-    const rate = checkRateLimit(`partner:location:${session.userId}:${getClientIp(req)}`, 60, 60 * 1000);
+    const rate = await checkSharedRateLimit(`partner:location:${session.userId}:${getClientIp(req)}`, 60, 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
         { error: 'Location update rate limit exceeded. Slow down polling.' },

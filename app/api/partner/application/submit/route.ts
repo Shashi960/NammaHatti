@@ -5,7 +5,7 @@ import { PartnerLocalityModel } from '@/models/PartnerLocality';
 import { KYCVerificationModel } from '@/models/KYCVerification';
 import { ConsentRecordModel, CURRENT_LEGAL_CONSENT_VERSION } from '@/models/ConsentRecord';
 import { requireAuthenticatedRequest } from '@/lib/auth';
-import { checkRateLimit, getClientIp } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp } from '@/lib/security';
 import {
   getPartnerApplicationChecklist,
   PARTNER_APPLICANT_SUBMITTABLE_FROM,
@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
     const session = auth.session;
 
     const ip = getClientIp(req);
-    const rate = checkRateLimit(`partner:app:submit:${session.userId}:${ip}`, 6, 15 * 60 * 1000);
+    const rate = await checkSharedRateLimit(`partner:app:submit:${session.userId}:${ip}`, 6, 15 * 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
         { error: 'Too many partner application submissions. Please wait before resubmitting.' },

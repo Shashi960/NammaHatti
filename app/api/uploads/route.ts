@@ -3,7 +3,7 @@ import { connectDB } from '@/lib/mongodb';
 import { UploadAssetModel, UploadPurpose } from '@/models/UploadAsset';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
-import { checkRateLimit, getClientIp } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp } from '@/lib/security';
 import {
   detectSafeImageType,
   getActiveStorageDriver,
@@ -104,7 +104,7 @@ export async function POST(req: NextRequest) {
 
     const ip = getClientIp(req);
     if (purpose === 'partner_profile') {
-      const partnerRate = checkRateLimit(
+      const partnerRate = await checkSharedRateLimit(
         `uploads:${purpose}:${session.userId}:${ip}`,
         10,
         15 * 60 * 1000
@@ -116,7 +116,7 @@ export async function POST(req: NextRequest) {
         );
       }
     } else {
-      const rate = checkRateLimit(`uploads:store:${session.userId}:${ip}`, 40, 10 * 60 * 1000);
+      const rate = await checkSharedRateLimit(`uploads:store:${session.userId}:${ip}`, 40, 10 * 60 * 1000);
       if (!rate.allowed) {
         return NextResponse.json(
           { error: 'Upload rate limit exceeded. Please wait and try again.' },

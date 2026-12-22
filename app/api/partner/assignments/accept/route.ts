@@ -5,7 +5,7 @@ import { requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
 import { routeMatchingService } from '@/services/RouteMatchingService';
 import { notificationService } from '@/services/NotificationService';
-import { checkRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp, verifyCsrfOrigin } from '@/lib/security';
 import { toRoutePoolDTO, toTravellerOrderDTO } from '@/lib/dto';
 
 const acceptSelectionSchema = z.object({
@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
     if (auth.errorResponse) return auth.errorResponse;
     const session = auth.session;
 
-    const rate = checkRateLimit(`partner:accept:${session.userId}:${getClientIp(req)}`, 30, 60 * 1000);
+    const rate = await checkSharedRateLimit(`partner:accept:${session.userId}:${getClientIp(req)}`, 30, 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
         { error: 'Too many assignment requests. Please wait a moment.' },

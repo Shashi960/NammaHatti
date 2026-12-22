@@ -3,7 +3,7 @@ import { connectDB } from '@/lib/mongodb';
 import { PartnerLocalityModel } from '@/models/PartnerLocality';
 import { PartnerProfileModel } from '@/models/PartnerProfile';
 import { requireAuthenticatedRequest } from '@/lib/auth';
-import { checkRateLimit, getClientIp } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp } from '@/lib/security';
 import { kycService } from '@/services/KYCService';
 import { localityChangeRequestSchema } from '@/schemas/index';
 import { toPartnerLocalityDTO } from '@/lib/dto';
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
     const session = auth.session;
 
     const ip = getClientIp(req);
-    const rate = checkRateLimit(
+    const rate = await checkSharedRateLimit(
       `partner:locality:${session.userId}:${ip}`,
       6,
       15 * 60 * 1000

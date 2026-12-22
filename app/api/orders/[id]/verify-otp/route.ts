@@ -10,7 +10,8 @@ import { financialLedgerService } from '@/services/FinancialLedgerService';
 import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
 import { verifyOtpHash, verifyScopedPinHash } from '@/lib/crypto';
 import { recordCustodyEvent } from '@/lib/packageCustody';
-import { checkRateLimit, getClientIp } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp } from '@/lib/security';
+import { logEvent } from '@/lib/logger';
 import { toAdminOrderDTO, toTravellerOrderDTO } from '@/lib/dto';
 
 const DELIVERABLE_STATUSES = ['PICKED_UP', 'OUT_FOR_DELIVERY'];
@@ -26,7 +27,7 @@ export async function POST(
     const session = auth.session;
 
     const ip = getClientIp(req);
-    const rate = checkRateLimit(`otp:${session.userId}:${ip}`, 15, 5 * 60 * 1000);
+    const rate = await checkSharedRateLimit(`otp:${session.userId}:${ip}`, 15, 5 * 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
         { error: 'Too many OTP verification requests. Please slow down.' },
@@ -270,6 +271,15 @@ export async function POST(
     });
 
     if ('errorStatus' in result && result.errorStatus) {
+      logEvent({
+        level: 'warn',
+        category: 'PIN_VERIFICATION',
+        event: 'ORDER_OTP_VERIFICATION_REJECTED',
+        message: 'Order delivery OTP verification rejected',
+        actorId: session.userId,
+        entityId: id,
+        details: { status: result.errorStatus, reason: result.errorBody?.error },
+      });
       return NextResponse.json(result.errorBody, { status: result.errorStatus });
     }
 
@@ -304,6 +314,13 @@ export async function POST(
       order: dto,
     });
   } catch (err: any) {
+    logEvent({
+      level: 'error',
+      category: 'PIN_VERIFICATION',
+      event: 'ORDER_OTP_ERROR',
+      message: 'Failed to verify delivery OTP',
+      details: { error: err?.message },
+    });
     console.error('Verify OTP error:', err);
     return NextResponse.json({ error: 'Failed to verify delivery OTP' }, { status: 500 });
   }

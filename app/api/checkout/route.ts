@@ -20,7 +20,8 @@ import { financialLedgerService } from '@/services/FinancialLedgerService';
 import { notificationService } from '@/services/NotificationService';
 import { createLocation } from '@/types/location';
 import { haversineDistanceKm } from '@/services/MapService';
-import { checkRateLimit, getClientIp } from '@/lib/security';
+import { checkSharedRateLimit, getClientIp } from '@/lib/security';
+import { logEvent } from '@/lib/logger';
 import { toPaise, fromPaise } from '@/lib/money';
 import {
   allocateUniqueCheckoutReference,
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest) {
     const session = auth.session;
 
     const ip = getClientIp(req);
-    const rate = checkRateLimit(`checkout:${session.userId}:${ip}`, 20, 5 * 60 * 1000);
+    const rate = await checkSharedRateLimit(`checkout:${session.userId}:${ip}`, 20, 5 * 60 * 1000);
     if (!rate.allowed) {
       return NextResponse.json(
         { error: 'Too many checkout requests. Please wait a moment.' },
@@ -787,14 +788,34 @@ export async function POST(req: NextRequest) {
     });
   } catch (err: any) {
     if (err instanceof CheckoutClientError) {
+      logEvent({
+        level: 'warn',
+        category: 'CHECKOUT',
+        event: 'CHECKOUT_REJECTED',
+        message: 'Checkout validation rejected',
+        details: { status: err.status, reason: err.message },
+      });
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
     if (err?.code === 11000) {
+      logEvent({
+        level: 'warn',
+        category: 'CHECKOUT',
+        event: 'CHECKOUT_DUPLICATE',
+        message: 'Duplicate checkout submission detected',
+      });
       return NextResponse.json(
         { error: 'Duplicate checkout submission detected' },
         { status: 409 }
       );
     }
+    logEvent({
+      level: 'error',
+      category: 'TX_FAILURE',
+      event: 'CHECKOUT_TRANSACTION_FAILED',
+      message: 'Checkout failed unexpectedly',
+      details: { error: err?.message },
+    });
     console.error('Checkout error:', err);
     return NextResponse.json({ error: 'Failed to process checkout' }, { status: 500 });
   }
