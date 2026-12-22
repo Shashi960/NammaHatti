@@ -1,4 +1,4 @@
-# WayBasket — Administrator Operations Guide
+# NammaPete — Administrator Operations Guide
 
 1. **Provisioning & Security:** Admin accounts are provisioned strictly via `npm run create-admin` (never public registration). Admin sessions are isolated from marketplace role switching.
 2. **Shop & Partner Verification (`/admin/verification`, `/admin/shops`, `/admin/commuters`):**

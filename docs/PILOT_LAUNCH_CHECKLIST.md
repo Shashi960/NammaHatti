@@ -1,4 +1,4 @@
-# WayBasket — Controlled Pilot Launch Checklist & Known Blockers
+# NammaPete — Controlled Pilot Launch Checklist & Known Blockers
 
 Use this checklist before cutting over from local/staging testing to any real-world controlled pilot.
 

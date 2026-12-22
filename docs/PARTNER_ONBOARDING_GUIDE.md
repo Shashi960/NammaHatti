@@ -1,4 +1,4 @@
-# WayBasket — Delivery Partner Operational Guide
+# NammaPete — Delivery Partner Operational Guide
 
 1. **Application & Manual Verification:** Apply via `/partner/verification` with full name, profile photo (face portrait only — **never** upload Aadhaar, PAN, driving licence scans, vehicle number plates, or video recordings), residential locality, vehicle type, and capacity.
 2. **Verification Rules:** Verification requires explicit Admin completion of manual identity check (in-person or **live unrecorded** video call), contact check, age 18+ confirmation, and residential locality approval (`5 km` default, `7 km` maximum delivery radius). Approval does not represent government certification.

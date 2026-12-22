@@ -1,6 +1,6 @@
-# WayBasket — Commercial & Pilot Launch Blockers
+# NammaPete — Commercial & Pilot Launch Blockers
 
-Technical verification passes locally under `rs0`, **but WayBasket is NOT authorized for public commercial launch until every blocker below is cleared:**
+Technical verification passes locally under `rs0`, **but NammaPete is NOT authorized for public commercial launch until every blocker below is cleared:**
 
 1. **Legal Counsel Review (Mandatory):**
    - `/terms` (Customer Terms of Service — currently `DRAFT-2026-12`)

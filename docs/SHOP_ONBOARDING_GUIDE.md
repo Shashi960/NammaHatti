@@ -1,4 +1,4 @@
-# WayBasket — Shop Owner Operational Guide
+# NammaPete — Shop Owner Operational Guide
 
 1. **Registration & Store Submission:** Sign in or register, switch to **Business** (`/business/stores/new`), enter shop details, pin exact coordinates on the map, upload shopfront photos, accept the draft Shop Agreement, and submit for Admin verification.
 2. **While Pending:** Add draft products and stock under `/business/products` and `/business/inventory`. Pending stores are hidden from public customers until verified.

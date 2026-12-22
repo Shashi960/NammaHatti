@@ -132,11 +132,11 @@ export function getSessionCookieOptions(maxAgeSeconds?: number) {
 
 export function getBrandConfig() {
   return {
-    name: process.env.NEXT_PUBLIC_BRAND_NAME || process.env.BRAND_NAME || 'WayBasket',
+    name: process.env.NEXT_PUBLIC_BRAND_NAME || process.env.BRAND_NAME || 'NammaPete',
     tagline:
       process.env.NEXT_PUBLIC_BRAND_TAGLINE ||
       process.env.BRAND_TAGLINE ||
-      'Local Shops. Smarter Routes.',
+      'Local Shops. Local Journeys. Local Connections.',
   };
 }
 

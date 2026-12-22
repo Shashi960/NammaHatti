@@ -13,6 +13,9 @@ export function buildPackageQrPayload(packageId: string): string {
 export function extractPackageIdFromQrOrManual(input: string): string {
   const raw = String(input || '').trim();
   if (!raw) return '';
+  if (raw.startsWith('nammapete:pkg:')) {
+    return raw.slice('nammapete:pkg:'.length).trim();
+  }
   if (raw.startsWith('waybasket:pkg:')) {
     return raw.slice('waybasket:pkg:'.length).trim();
   }

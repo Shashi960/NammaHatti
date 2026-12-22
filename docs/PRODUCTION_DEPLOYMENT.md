@@ -1,4 +1,4 @@
-# WayBasket — Production & Staging Deployment Guide
+# NammaPete — Production & Staging Deployment Guide
 
 **Tagline:** Local Shops. Smarter Routes.  
 **Scope:** Reproducible deployment and rollback guide for controlled staging/pilot hosting (do **not** deploy publicly or enable paid third-party services without explicit sign-off).

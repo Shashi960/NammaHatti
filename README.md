@@ -1,13 +1,14 @@
-# WayBasket — Geographically Dynamic Local-Commerce & Route-Pooled Delivery Platform
+# NammaPete (ನಮ್ಮ ಪೇಟೆ) — Geographically Dynamic Local-Commerce & Route-Pooled Delivery Platform
 
-> **Local Shops. Smarter Routes.**  
-> WayBasket empowers local neighbourhood merchants, customers, and verified everyday commuters acting as delivery partners by pooling compatible orders across local shops along existing travel routes.
+> **Local Shops. Local Journeys. Local Connections.**  
+> **ನಮ್ಮ ಊರು, ನಮ್ಮ ಅಂಗಡಿ, ನಮ್ಮ ಪೇಟೆ.**  
+> NammaPete (formerly WayBasket) empowers local neighbourhood merchants, customers, and verified everyday commuters acting as delivery partners by pooling compatible orders across local shops along existing travel routes.
 
 ---
 
 ## 🌟 Key Differentiators & Product Concept
 
-Unlike on-demand quick-commerce platforms that deploy dedicated delivery riders for single small orders (causing congestion and unsustainable unit economics), **LocalMesh groups compatible orders across multiple local shops along the exact commute path of verified travellers**.
+Unlike on-demand quick-commerce platforms that deploy dedicated delivery riders for single small orders (causing congestion and unsustainable unit economics), **NammaPete groups compatible orders across multiple local shops along the exact commute path of verified delivery partners**.
 
 - **Route First, Not Dedicated Riders**: Orders are matched to travellers already journeying from Location A to Location B.
 - **Geographically Dynamic**: Zero hard-coded cities, towns, or routes. The platform natively functions across any village, town, city, district, or state using MongoDB `2dsphere` GeoJSON indexes and coordinate geometry.

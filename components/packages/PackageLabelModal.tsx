@@ -4,6 +4,7 @@ import React, { useMemo } from 'react';
 import { Printer, X, ShieldCheck, Package as PackageIcon } from 'lucide-react';
 import { buildQrMatrix } from '@/lib/qrSvg';
 import { PackageLabelData } from '@/types/package';
+import { BRAND_ASSETS, BRAND_IDENTITY } from '@/lib/brand';
 
 interface PackageLabelModalProps {
   label: PackageLabelData;
@@ -52,14 +53,22 @@ export function PackageLabelModal({ label, onClose }: PackageLabelModalProps) {
 
         {/* Printable Label Surface (Strictly opaque ID + locality ONLY — ZERO PINs, phones, or street addresses) */}
         <div className="p-6 space-y-4">
-          <div className="flex items-center justify-between border-b-2 border-slate-900 pb-3">
-            <div>
-              <p className="text-base font-black tracking-tight text-slate-900">
-                {label.brandName || 'WayBasket'}
-              </p>
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                Local Shops. Smarter Routes.
-              </p>
+          <div className="flex items-center justify-between border-b-2 border-[#14532D] pb-3">
+            <div className="flex items-center gap-2.5">
+              <img
+                src={BRAND_ASSETS.icon}
+                alt={label.brandName || BRAND_IDENTITY.officialName}
+                className="h-9 w-9 rounded-lg border border-slate-200 bg-[#FFF8ED] p-0.5 object-contain shrink-0"
+              />
+              <div>
+                <p className="text-base font-black tracking-tight text-[#14532D]">
+                  {label.brandName || BRAND_IDENTITY.officialName}{' '}
+                  <span className="text-xs font-bold text-[#087F8C]">{BRAND_IDENTITY.displayNameKn}</span>
+                </p>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  {BRAND_IDENTITY.taglineEn}
+                </p>
+              </div>
             </div>
             <div className="text-right">
               <span className="inline-block rounded bg-slate-900 px-2.5 py-1 text-xs font-black text-white">

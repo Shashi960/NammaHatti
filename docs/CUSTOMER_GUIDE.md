@@ -1,4 +1,4 @@
-# WayBasket — Customer Guide
+# NammaPete — Customer Guide
 
 1. **Set Your Area & Language:** Use the location picker (GPS, map pin, search, or manual entry) to browse nearby verified stores (`Nearby`) or expand to `All Products`. Switch between English (`EN`) and Kannada (`ಕನ್ನಡ`) anytime in the top bar.
 2. **Request Unavailable Items:** If an item is not listed, post a request in `/customer/requests` using your approximate locality only. Verified shops respond with price and prep time; selecting an offer adds it to your cart for standard checkout.

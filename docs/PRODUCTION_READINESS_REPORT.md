@@ -1,4 +1,4 @@
-# WayBasket — Production & Pilot Readiness Report (Phase 9 Stage C — Pilot Ready)
+# NammaPete — Production & Pilot Readiness Report (Phase 9 Stage C — Pilot Ready)
 
 **Report Date:** 2026-12-22  
 **Current Branch:** `feat/waybasket-tier1` (`checkpoint-phase9b` -> Stage C)  
