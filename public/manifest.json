@@ -1,9 +1,12 @@
 {
   "name": "WayBasket — Local Shops. Smarter Routes.",
   "short_name": "WayBasket",
+  "id": "/",
+  "scope": "/",
   "description": "Local Shops. Smarter Routes. Discover nearby shops and get orders delivered via verified commuter route pooling.",
   "start_url": "/",
   "display": "standalone",
+  "lang": "en",
   "background_color": "#0f766e",
   "theme_color": "#0f766e",
   "orientation": "portrait-primary",

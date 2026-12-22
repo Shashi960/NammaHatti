@@ -4,6 +4,7 @@ import { AuthProvider } from '@/context/AuthContext';
 import { LocationProvider } from '@/context/LocationContext';
 import { CartProvider } from '@/context/CartContext';
 import { PublicStorefrontChrome } from '@/components/shells/PublicStorefrontChrome';
+import { PwaClient } from '@/components/pwa/PwaClient';
 
 export const metadata: Metadata = {
   title: 'WayBasket · Local Shops. Smarter Routes.',
@@ -47,6 +48,7 @@ export default function RootLayout({
         <AuthProvider>
           <LocationProvider>
             <CartProvider>
+              <PwaClient />
               <PublicStorefrontChrome>{children}</PublicStorefrontChrome>
             </CartProvider>
           </LocationProvider>
