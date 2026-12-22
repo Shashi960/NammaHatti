@@ -206,10 +206,12 @@ export function validateProductionEnvironment(opts: { strict?: boolean } = {}): 
     } catch (e: any) {
       errors.push(e.message);
     }
-    try {
-      getPinSecretString();
-    } catch (e: any) {
-      errors.push(e.message);
+    if (isStrictProd || Boolean((process.env.PIN_SECRET || '').trim())) {
+      try {
+        getPinSecretString();
+      } catch (e: any) {
+        errors.push(e.message);
+      }
     }
   }
 

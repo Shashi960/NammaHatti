@@ -219,5 +219,12 @@ npx tsx scripts/migrations/008-phase8-finance-and-promotions.ts --apply
 1. Restore from the pre-Phase-8 snapshot (`db-backup-pre-phase8`) if reverting Phase 8 schemas or backfilled flags.
 2. Additive Phase 8 collections (`financialledgers`, `promotionredemptions`, `codrecords`, `settlementrecords`, `riskalerts`) may be dropped safely on rollback without disturbing Phase 7 orders or custody history.
 
+---
+
+## Operational Backup, Isolated Restore & Upload Cleanup (Phase 9 Stage A)
+
+- **Backup:** `npx tsx scripts/db-backup.ts --out=<dir>` writes per-collection `.ejson.json` archives, `indexes.ejson.json`, and SHA-256 `manifest.json`.
+- **Isolated Restore:** `npx tsx scripts/db-restore.ts --from=<dir>` defaults to dry-run checksum verification (`RESTORED_DOCS=0`); pass `--target-db=<isolated-db> --apply` to restore into a sandbox database (production `NODE_ENV=production --apply` is blocked without `--confirm-production-restore`).
+- **Orphan Asset Pruning:** `npx tsx scripts/cleanup-uploads.ts` previews unreferenced uploads (`DRY_RUN`); pass `--apply` to delete stale orphaned records/files safely.
 
 

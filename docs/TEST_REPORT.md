@@ -1,4 +1,4 @@
-# WayBasket — Automated Verification & Test Report (Phase 8)
+# WayBasket — Automated Verification & Test Report (Phase 9 Stage A)
 
 **Last Updated:** 2026-12-22  
 **Branch:** `feat/waybasket-tier1`  
@@ -43,7 +43,8 @@
 | Phase 5 Product-First Marketplace (`$geoNear`) | `npm run test:phase5` | `6 PASSED, 0 FAILED` (Exit `0`) | Verified-only visibility, `$geoNear` + `$facet` pagination, ReDoS defense, filters/sorting, honest availability & ACID multi-store checkout, Migration 005 |
 | Phase 6 Destination-Wise Pooling & Live GPS | `npm run test:phase6` | `6 PASSED, 0 FAILED` (Exit `0`) | Eligibility, corridor matching, `lateralDeviationKm` vs `estimatedRoadDetourKm`, pre/post-assign masking, concurrent acceptance/capacity protection (`409`/`400`), consent GPS + Shop Pickup PIN revocation, Migration 006 |
 | Phase 7 Order IDs, Dual PINs & Custody (`NODE_ENV=production`) | `npm run test:phase7` | `8 PASSED, 0 FAILED` (Exit `0`) | `PIN_SECRET` fail-closed/rotation, `CustodyEvent` immutability, independent RS QR decoding, `WB-XXXXX` & `PK-...` split capacity protection, scoped Pickup/Delivery PINs, multi-package completion rollup, Admin custody overrides, Migration 007 |
-| Phase 8 Finance, Promos, Urgent, Tips, COD & Risk (`rs0`) | `npm run test:phase8` | `9 PASSED, 0 FAILED` (Exit `0`) | Versioned pricing rules (`ruleVersion`), concurrent first-order promo lock & pre-pickup release, strict `> ₹100` excluding tips, multi-shop 101p tip remainder, Urgent partner coverage & non-pooling lock, clean PIN earnings vs damaged exclusion, separated COD & discrepancy risk alerts, concurrent manual settlements & external ref guard, CSV export, Migration 008 |
+| Phase 8 Finance, Promos, Urgent, Tips, COD & Risk (`rs0`) | `npm run test:phase8` | `10 PASSED, 0 FAILED` (Exit `0`) | Versioned pricing rules (`ruleVersion`), concurrent first-order promo lock, budget race cap & pre-pickup release, strict `> ₹100` excluding tips, multi-shop 101p tip remainder, Urgent partner coverage & non-pooling lock, clean PIN earnings vs unpaid COD tips (`409`), separated COD & discrepancy risk alerts, concurrent manual settlements & historical snapshots, CSV export, Migration 008 |
+| Phase 9 Stage A Production Readiness (`rs0`) | `npm run test:phase9a` | `35 PASSED, 0 FAILED` (Exit `0`) | Strict prod secrets/mock/S3/Redis/`rs0` startup guards, cross-process RESP2 Redis rate limiting across 2 Node child processes, EJSON + SHA-256 backup/isolated restore/tamper guard, `/api/health/{live,ready}` probes, CSP/nosniff/XFO headers, structured redacting logger, Maps quota cap & honest fallback, private upload ACL & orphan cleanup, admin pilot caps, DTO privacy, draft legal disclaimers |
 | Playwright Browser E2E Suite | `npm run test:browser` | `45 PASSED, 0 FAILED` (Exit `0`) | Role shell isolation, multi-store, verification, Phase 5 discovery & mobile, Phase 6 grouping/tracking/monitor, Phase 7 Partner Pickup PIN + Shop QR Label + Customer Delivery PIN/Timeline + Admin Custody Console, Phase 8 Post-Tip + Cart Urgent/Tips + Partner Mobile Earnings/COD (`390x844`, `0px` overflow) + Business Store Finances (`₹142.00`) + Admin Finances/Risk/Settings |
 | Dependency Audit | `npm audit` | `0 vulnerabilities` (Exit `0`) | Zero known security advisories |
 
@@ -89,4 +90,9 @@ Real headless Chromium screenshots saved in `C:\Users\ADMIN\.gemini\antigravity\
 - `admin-finances.png` — Admin `/admin/finances` workspace displaying GMV, Platform Revenue, Payables Remaining (Shops vs. Partners & Tips), Pending COD Held, Manual Settlement Batch creator, COD Reconciliation tab, Append-Only Ledger tab, and Export Ledger CSV.
 - `admin-risk-alerts.png` — Admin `/admin/risk-alerts` informational signal scanner and review workflow.
 - `admin-pricing-settings.png` — Admin `/admin/settings` versioned pricing (`v1`), Urgent delivery bounds, promotion toggles/budget caps, and tip suggestions console.
+
+### Phase 9 Stage A Failing-First Fixes Caught During Verification
+1. **Production Compatibility & Optional `PIN_SECRET` Alignment:** Added `instrumentation.ts` startup hook and aligned `validateProductionEnvironment()` so strict `https://` non-local production enforces separated `PIN_SECRET` (`>= 32` chars, distinct from `JWT_SECRET`), `STORAGE_DRIVER=s3`, `REQUIRE_DB_TRANSACTIONS=true`, and `REDIS_URL`, while local `NODE_ENV=production` + `ALLOW_HTTP_LOCAL=true` test harnesses cleanly continue to operate.
+2. **Orphan Cleanup Mongoose `timestamps: true` Discovery:** Backdating `UploadAsset.createdAt` via Mongoose `updateOne` left `createdAt` unchanged due to schema immutable timestamps; verified using native `.collection.updateOne` and proved dry-run vs `--apply` cleanup deletes orphan files and records (`freedBytes` logged).
+3. **RESP2 Argument & Backup CLI Flag Alignment:** Fixed cross-process `tsx -e` argv slicing, `db-restore.ts --from=` argument alignment in `test-phase9a-readiness.ts`, and Mongoose `connectDB()` fast-path reuse of an active existing connection in unit tests.
 

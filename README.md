@@ -85,6 +85,8 @@ npm run test:tier1
 npm run test:phase5
 npm run test:phase6
 npm run test:phase7
+npm run test:phase8
+npm run test:phase9a
 npm run test:browser
 ```
 
@@ -108,6 +110,14 @@ For detailed step-by-step instructions, see [`docs/demo-guide.md`](file:///c:/Na
 ## 📚 Complete Documentation Index
 
 All core architectural decisions and subsystem guides are located in `/docs`:
+- [Production & Staging Deployment Guide (Phase 9A)](file:///c:/NammaMart/docs/PRODUCTION_DEPLOYMENT.md)
+- [Environment Configuration Reference (Phase 9A)](file:///c:/NammaMart/docs/ENVIRONMENT_CONFIGURATION.md)
+- [Database Backup, Replica Set & Recovery (Phase 9A)](file:///c:/NammaMart/docs/DATABASE_BACKUP_RESTORE.md)
+- [Monitoring, Logging & Redaction (Phase 9A)](file:///c:/NammaMart/docs/MONITORING_AND_LOGGING.md)
+- [Pilot Infrastructure Cost Estimate (Phase 9A)](file:///c:/NammaMart/docs/INFRASTRUCTURE_COSTS.md)
+- [Pilot Launch Checklist & Known Blockers (Phase 9A)](file:///c:/NammaMart/docs/PILOT_LAUNCH_CHECKLIST.md)
+- [Production Readiness & Pilot Gate Report](file:///c:/NammaMart/docs/PRODUCTION_READINESS_REPORT.md)
+- [Automated Test & Verification Report](file:///c:/NammaMart/docs/TEST_REPORT.md)
 - [Financial Ledger & Account Chart (Phase 8)](file:///c:/NammaMart/docs/FINANCIAL_LEDGER.md)
 - [Pricing, Promotions, Urgent & Tips Rules (Phase 8)](file:///c:/NammaMart/docs/PRICING_RULES.md)
 - [COD Reconciliation Workflow (Phase 8)](file:///c:/NammaMart/docs/COD_RECONCILIATION.md)

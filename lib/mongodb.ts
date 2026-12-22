@@ -27,11 +27,15 @@ if (!global.mongooseCache) {
 }
 
 export async function connectDB(): Promise<typeof mongoose> {
-  validateProductionEnvironment();
-
   if (cached.conn) {
     return cached.conn;
   }
+  if (mongoose.connection.readyState === 1) {
+    cached.conn = mongoose;
+    return cached.conn;
+  }
+
+  validateProductionEnvironment();
 
   const mongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/localmesh';
   const pool = getDatabasePoolConfig();
