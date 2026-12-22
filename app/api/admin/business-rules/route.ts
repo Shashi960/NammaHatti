@@ -148,6 +148,30 @@ export async function PUT(req: NextRequest) {
     if (body.serviceableLocalitiesNote !== undefined) {
       rules.serviceableLocalitiesNote = String(body.serviceableLocalitiesNote || '').trim().slice(0, 500);
     }
+    if (body.enforceServiceableZones !== undefined) {
+      rules.enforceServiceableZones = Boolean(body.enforceServiceableZones);
+    }
+    if (Array.isArray(body.serviceableZones)) {
+      rules.serviceableZones = body.serviceableZones
+        .slice(0, 50)
+        .map((z: any) => ({
+          zoneId: String(z?.zoneId || `zone-${Date.now()}`).trim().slice(0, 48),
+          name: String(z?.name || 'Service Zone').trim().slice(0, 80),
+          centerLat: Number(z?.centerLat),
+          centerLng: Number(z?.centerLng),
+          radiusKm: Math.min(Math.max(1, Number(z?.radiusKm) || 10), 100),
+          isActive: z?.isActive !== false,
+        }))
+        .filter(
+          (z: any) =>
+            Number.isFinite(z.centerLat) &&
+            z.centerLat >= -90 &&
+            z.centerLat <= 90 &&
+            Number.isFinite(z.centerLng) &&
+            z.centerLng >= -180 &&
+            z.centerLng <= 180
+        );
+    }
     if (body.shopOnboardingEnabled !== undefined) {
       rules.shopOnboardingEnabled = Boolean(body.shopOnboardingEnabled);
     }

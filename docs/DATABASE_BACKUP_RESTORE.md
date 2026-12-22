@@ -25,11 +25,13 @@ Migrations `001`–`008` synchronize critical constraints:
 Creates an Extended JSON (`EJSON`) per-collection archive, index metadata dump, and SHA-256 checksum `manifest.json`:
 
 ```powershell
+$env:BACKUP_ENCRYPTION_KEY="your-32-plus-char-passphrase"
 npx tsx scripts/db-backup.ts --out ./backups/waybasket-2026-12-22
 ```
 
+- When `BACKUP_ENCRYPTION_KEY` is provided (mandatory in `NODE_ENV=production` unless `--allow-unencrypted` is passed explicitly), each collection archive is encrypted at rest using **AES-256-GCM** (`.ejson.enc` with random 12-byte IV and 16-byte authentication tag) so exported PII (`email`, `phone`, addresses, password hashes) is not left in plaintext.
 - Preserves BSON types (`ObjectId`, `Date`, decimals) safely via MongoDB EJSON serialization.
-- Computes SHA-256 checksums per collection `.ejson` file cleanly for tamper detection before restore.
+- Computes SHA-256 checksums per archive file cleanly for tamper detection before restore.
 - Automate daily scheduled backups (e.g., cron / managed snapshot policy with encrypted offsite S3 storage and 30-day retention).
 
 ---

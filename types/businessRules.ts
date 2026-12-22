@@ -1,3 +1,12 @@
+export interface ServiceableZoneConfig {
+  zoneId: string;
+  name: string;
+  centerLat: number;
+  centerLng: number;
+  radiusKm: number;
+  isActive: boolean;
+}
+
 export interface BusinessRulesConfig {
   _id?: string;
   ruleVersion: number;
@@ -30,6 +39,8 @@ export interface BusinessRulesConfig {
   maxPackageCapacity: number; // default 10 packages
   maxRouteDistanceKm: number; // 50 km
   serviceableLocalitiesNote: string;
+  enforceServiceableZones: boolean;
+  serviceableZones: ServiceableZoneConfig[];
   shopOnboardingEnabled: boolean;
   partnerOnboardingEnabled: boolean;
   maxActiveOrdersPerCustomer: number; // 0 = unlimited
@@ -73,6 +84,8 @@ export const DEFAULT_BUSINESS_RULES: BusinessRulesConfig = {
   maxRouteDistanceKm: 50,
   serviceableLocalitiesNote:
     'Serviceable areas are dynamically determined by verified stores and approved partner residential localities.',
+  enforceServiceableZones: false,
+  serviceableZones: [],
   shopOnboardingEnabled: true,
   partnerOnboardingEnabled: true,
   maxActiveOrdersPerCustomer: 20,

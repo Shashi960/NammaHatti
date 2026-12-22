@@ -39,6 +39,20 @@ const BusinessRulesSchema = new Schema<IBusinessRules>(
       default:
         'Serviceable areas are dynamically determined by verified stores and approved partner residential localities.',
     },
+    enforceServiceableZones: { type: Boolean, default: false },
+    serviceableZones: {
+      type: [
+        {
+          zoneId: { type: String, required: true },
+          name: { type: String, required: true },
+          centerLat: { type: Number, required: true },
+          centerLng: { type: Number, required: true },
+          radiusKm: { type: Number, required: true },
+          isActive: { type: Boolean, default: true },
+        },
+      ],
+      default: [],
+    },
     shopOnboardingEnabled: { type: Boolean, default: true },
     partnerOnboardingEnabled: { type: Boolean, default: true },
     maxActiveOrdersPerCustomer: { type: Number, default: 20 },

@@ -256,6 +256,103 @@ export default function AdminSettingsPage() {
             <label className="block font-semibold text-slate-700 mb-1">Serviceable Localities Policy Note (Dynamic Pilot Coverage)</label>
             <input type="text" value={rules.serviceableLocalitiesNote || ''} onChange={(e) => setRules({ ...rules, serviceableLocalitiesNote: e.target.value })} className="w-full rounded border border-slate-300 p-2" />
           </div>
+          <div className="rounded-xl border border-slate-200 p-4 space-y-3 bg-slate-50/70">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(rules.enforceServiceableZones)}
+                onChange={(e) => setRules({ ...rules, enforceServiceableZones: e.target.checked })}
+              />
+              <span className="font-bold text-slate-800">
+                Enforce Dynamic Geographic Serviceability Zones on Checkout
+              </span>
+            </label>
+            <p className="text-[11px] text-slate-600">
+              When enabled, checkouts outside active zone coordinates and radii are rejected server-side. Leave empty &amp; unchecked for unrestricted dynamic discovery.
+            </p>
+            {(rules.serviceableZones || []).map((z: any, idx: number) => (
+              <div key={z.zoneId || idx} className="grid grid-cols-1 sm:grid-cols-6 gap-2 items-center bg-white p-2 rounded border border-slate-200">
+                <input
+                  type="text"
+                  placeholder="Zone Name"
+                  value={z.name || ''}
+                  onChange={(e) => {
+                    const next = [...(rules.serviceableZones || [])];
+                    next[idx] = { ...next[idx], name: e.target.value };
+                    setRules({ ...rules, serviceableZones: next });
+                  }}
+                  className="sm:col-span-2 rounded border border-slate-300 p-1.5"
+                />
+                <input
+                  type="number"
+                  step="any"
+                  placeholder="Lat"
+                  value={z.centerLat ?? 0}
+                  onChange={(e) => {
+                    const next = [...(rules.serviceableZones || [])];
+                    next[idx] = { ...next[idx], centerLat: Number(e.target.value) };
+                    setRules({ ...rules, serviceableZones: next });
+                  }}
+                  className="rounded border border-slate-300 p-1.5"
+                />
+                <input
+                  type="number"
+                  step="any"
+                  placeholder="Lng"
+                  value={z.centerLng ?? 0}
+                  onChange={(e) => {
+                    const next = [...(rules.serviceableZones || [])];
+                    next[idx] = { ...next[idx], centerLng: Number(e.target.value) };
+                    setRules({ ...rules, serviceableZones: next });
+                  }}
+                  className="rounded border border-slate-300 p-1.5"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  placeholder="Radius km"
+                  value={z.radiusKm ?? 10}
+                  onChange={(e) => {
+                    const next = [...(rules.serviceableZones || [])];
+                    next[idx] = { ...next[idx], radiusKm: Number(e.target.value) };
+                    setRules({ ...rules, serviceableZones: next });
+                  }}
+                  className="rounded border border-slate-300 p-1.5"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = (rules.serviceableZones || []).filter((_: any, i: number) => i !== idx);
+                    setRules({ ...rules, serviceableZones: next });
+                  }}
+                  className="rounded bg-rose-50 text-rose-700 px-2 py-1.5 font-semibold hover:bg-rose-100"
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={() => {
+                const next = [
+                  ...(rules.serviceableZones || []),
+                  {
+                    zoneId: `zone-${Date.now()}`,
+                    name: 'Pilot Zone',
+                    centerLat: 14.28,
+                    centerLng: 74.44,
+                    radiusKm: 10,
+                    isActive: true,
+                  },
+                ];
+                setRules({ ...rules, serviceableZones: next });
+              }}
+              className="rounded-lg border border-teal-300 bg-white px-3 py-1.5 font-semibold text-teal-800 hover:bg-teal-50"
+            >
+              + Add Serviceable Zone
+            </button>
+          </div>
         </div>
 
         <button type="submit" disabled={saving} className="rounded-full bg-[#0f766e] px-6 py-2.5 font-bold text-white hover:bg-teal-800 disabled:opacity-50">

@@ -1,6 +1,7 @@
 import { Location, createLocation } from '@/types/location';
-import { getMapsConfig } from '@/lib/config';
+import { getMapsConfig, getRedisConfig } from '@/lib/config';
 import { logEvent } from '@/lib/logger';
+import { getActiveRateLimitAdapter } from '@/lib/rateLimit';
 
 export interface RouteDistanceResult {
   distanceKm: number;
@@ -84,7 +85,7 @@ export function resetMapsQuotaForTesting(): void {
   globalThis.__waybasketMapsQuota = undefined;
 }
 
-function tryConsumePaidMapsQuota(operation: string): string | null {
+async function tryConsumePaidMapsQuota(operation: string): Promise<string | null> {
   const cfg = getMapsConfig();
   const apiKey = (process.env.GOOGLE_MAPS_API_KEY || '').trim();
   if (!cfg.routingEnabled || !cfg.hasServerKey || !apiKey) {
@@ -92,6 +93,41 @@ function tryConsumePaidMapsQuota(operation: string): string | null {
   }
 
   const dayKey = getTodayUtcKey();
+  if (cfg.dailyRequestLimit <= 0) {
+    return null;
+  }
+
+  const redisCfg = getRedisConfig();
+  if (redisCfg.driver === 'redis' && redisCfg.redisUrl) {
+    try {
+      const decision = await getActiveRateLimitAdapter().check(
+        `maps:daily:${dayKey}`,
+        cfg.dailyRequestLimit,
+        24 * 60 * 60 * 1000
+      );
+      if (!decision.allowed) {
+        logEvent({
+          level: 'warn',
+          category: 'ROUTING',
+          event: 'MAPS_DAILY_QUOTA_EXCEEDED',
+          message: 'Shared multi-instance Google Maps daily quota exceeded; falling back cleanly',
+          details: { operation, dayKey, dailyRequestLimit: cfg.dailyRequestLimit },
+        });
+        return null;
+      }
+      return apiKey;
+    } catch (err: any) {
+      logEvent({
+        level: 'warn',
+        category: 'ROUTING',
+        event: 'MAPS_SHARED_QUOTA_FALLBACK',
+        message: 'Shared Maps quota check failed; falling back to local estimate',
+        details: { operation, error: err?.message },
+      });
+      return null;
+    }
+  }
+
   if (!globalThis.__waybasketMapsQuota || globalThis.__waybasketMapsQuota.dayKey !== dayKey) {
     globalThis.__waybasketMapsQuota = { dayKey, count: 0 };
   }
@@ -120,7 +156,7 @@ export class DefaultMapService implements IMapService {
     origin: { lat: number; lng: number },
     destination: { lat: number; lng: number }
   ): Promise<RouteDistanceResult> {
-    const apiKey = tryConsumePaidMapsQuota('distancematrix');
+    const apiKey = await tryConsumePaidMapsQuota('distancematrix');
     if (apiKey) {
       try {
         const url = `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${origin.lat},${origin.lng}&destinations=${destination.lat},${destination.lng}&key=${apiKey}`;
@@ -165,7 +201,7 @@ export class DefaultMapService implements IMapService {
     destination: { lat: number; lng: number },
     vehicleType?: string
   ): Promise<RouteCorridorResult> {
-    const apiKey = tryConsumePaidMapsQuota('directions');
+    const apiKey = await tryConsumePaidMapsQuota('directions');
     if (apiKey) {
       try {
         const gMode =
@@ -237,7 +273,7 @@ export class DefaultMapService implements IMapService {
   }
 
   async geocode(address: string): Promise<Location[]> {
-    const apiKey = tryConsumePaidMapsQuota('geocode');
+    const apiKey = await tryConsumePaidMapsQuota('geocode');
     if (apiKey) {
       try {
         const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${apiKey}`;
@@ -333,7 +369,7 @@ export class DefaultMapService implements IMapService {
   }
 
   async reverseGeocode(lat: number, lng: number): Promise<Location> {
-    const apiKey = tryConsumePaidMapsQuota('reverse_geocode');
+    const apiKey = await tryConsumePaidMapsQuota('reverse_geocode');
     if (apiKey) {
       try {
         const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${apiKey}`;

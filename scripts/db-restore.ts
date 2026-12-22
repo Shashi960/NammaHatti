@@ -1,7 +1,8 @@
 /**
  * WayBasket MongoDB Extended-JSON Restore Utility (`EJSON`)
  * Defaults to DRY-RUN (zero writes). Requires `--apply` and explicit target DB/URI.
- * Blocks overwriting `production` URIs without explicit `--confirm-production-restore`.
+ * Decrypts AES-256-GCM `.ejson.enc` archives when `BACKUP_ENCRYPTION_KEY` is provided.
+ * Blocks overwriting in `NODE_ENV=production` without `--confirm-production-restore`.
  *
  * Usage:
  *   npx tsx scripts/db-restore.ts --from=<backupDir> --target-db=waybasket_restore_test [--apply] [--drop-target]
@@ -15,6 +16,26 @@ import { EJSON } from 'bson';
 function parseArg(prefix: string, fallback = ''): string {
   const hit = process.argv.find((a) => a.startsWith(prefix));
   return hit ? hit.slice(prefix.length) : fallback;
+}
+
+function deriveAes256Key(passphrase: string): Buffer {
+  if (/^[a-f0-9]{64}$/i.test(passphrase)) {
+    return Buffer.from(passphrase, 'hex');
+  }
+  return crypto.createHash('sha256').update(passphrase, 'utf8').digest();
+}
+
+function decryptBackupPayload(raw: Buffer, key: Buffer): string {
+  const magic = raw.subarray(0, 6).toString('ascii');
+  if (magic !== 'WBENC1' || raw.length < 34) {
+    throw new Error('Corrupt or unsupported encrypted backup header.');
+  }
+  const iv = raw.subarray(6, 18);
+  const authTag = raw.subarray(18, 34);
+  const ciphertext = raw.subarray(34);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAuthTag(authTag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
 }
 
 async function run() {
@@ -46,15 +67,17 @@ async function run() {
   const indexesRaw = await fs.readFile(path.join(resolvedDir, 'indexes.ejson.json'), 'utf8');
   const indexesByCol = EJSON.parse(indexesRaw) as Record<string, any[]>;
 
+  const rawKey = (process.env.BACKUP_ENCRYPTION_KEY || '').trim();
+  const isEncrypted = manifest.encrypted === true;
+  if (isEncrypted && rawKey.length < 32) {
+    throw new Error('Backup is encrypted; BACKUP_ENCRYPTION_KEY (>= 32 chars) is required to restore.');
+  }
+  const decryptionKey = isEncrypted ? deriveAes256Key(rawKey) : null;
+
   await mongoose.connect(targetUri);
   const db = targetDbOverride
     ? mongoose.connection.getClient().db(targetDbOverride)
     : mongoose.connection.db!;
-
-  if (apply && db.databaseName === manifest.databaseName && !targetDbOverride && !dropTarget) {
-    // Allow restoring only when explicitly requested into isolated DB or with --drop-target
-    console.warn(`Restoring into same database "${db.databaseName}" cleanly.`);
-  }
 
   if (apply && dropTarget) {
     await db.dropDatabase();
@@ -66,14 +89,18 @@ async function run() {
 
   for (const entry of manifest.collections || []) {
     const filePath = path.join(resolvedDir, entry.file);
-    const content = await fs.readFile(filePath, 'utf8');
-    const actualSha = crypto.createHash('sha256').update(content, 'utf8').digest('hex');
+    const fileBytes = await fs.readFile(filePath);
+    const actualSha = crypto.createHash('sha256').update(fileBytes).digest('hex');
     if (entry.sha256 && actualSha !== entry.sha256) {
       throw new Error(`Checksum mismatch on backup file ${entry.file}`);
     }
     verifiedFiles++;
 
-    const docs = EJSON.parse(content) as any[];
+    const jsonText = decryptionKey
+      ? decryptBackupPayload(fileBytes, decryptionKey)
+      : fileBytes.toString('utf8');
+
+    const docs = EJSON.parse(jsonText) as any[];
     if (docs.length !== entry.documentCount) {
       throw new Error(
         `Document count mismatch in ${entry.file}: manifest=${entry.documentCount}, parsed=${docs.length}`
@@ -100,7 +127,7 @@ async function run() {
   }
 
   console.log(
-    `RESTORE_MODE=${apply ? 'APPLY' : 'DRY_RUN'} TARGET_DB=${db.databaseName} VERIFIED_FILES=${verifiedFiles} RESTORED_DOCS=${restoredDocs} RESTORED_INDEXES=${restoredIndexes}`
+    `RESTORE_MODE=${apply ? 'APPLY' : 'DRY_RUN'} TARGET_DB=${db.databaseName} ENCRYPTED=${isEncrypted} VERIFIED_FILES=${verifiedFiles} RESTORED_DOCS=${restoredDocs} RESTORED_INDEXES=${restoredIndexes}`
   );
   await mongoose.disconnect();
 }

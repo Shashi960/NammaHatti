@@ -406,6 +406,17 @@ export function toBusinessRulesDTO(rules: any) {
     serviceableLocalitiesNote:
       rules.serviceableLocalitiesNote ||
       'Serviceable areas are dynamically determined by verified stores and approved partner residential localities.',
+    enforceServiceableZones: Boolean(rules.enforceServiceableZones),
+    serviceableZones: Array.isArray(rules.serviceableZones)
+      ? rules.serviceableZones.map((z: any) => ({
+          zoneId: String(z.zoneId || ''),
+          name: String(z.name || ''),
+          centerLat: Number(z.centerLat),
+          centerLng: Number(z.centerLng),
+          radiusKm: Number(z.radiusKm),
+          isActive: z.isActive !== false,
+        }))
+      : [],
     shopOnboardingEnabled: rules.shopOnboardingEnabled ?? true,
     partnerOnboardingEnabled: rules.partnerOnboardingEnabled ?? true,
     maxActiveOrdersPerCustomer: rules.maxActiveOrdersPerCustomer ?? 20,

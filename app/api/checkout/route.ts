@@ -23,6 +23,7 @@ import { haversineDistanceKm } from '@/services/MapService';
 import { checkSharedRateLimit, getClientIp } from '@/lib/security';
 import { logEvent } from '@/lib/logger';
 import { toPaise, fromPaise } from '@/lib/money';
+import { evaluateLocationServiceability } from '@/lib/serviceability';
 import {
   allocateUniqueCheckoutReference,
   encryptOtp,
@@ -361,6 +362,17 @@ export async function POST(req: NextRequest) {
         }
 
         const rules = await pricingService.getRules();
+        const zoneCheck = evaluateLocationServiceability(
+          deliveryLocObj.latitude,
+          deliveryLocObj.longitude,
+          rules
+        );
+        if (!zoneCheck.serviceable) {
+          throw new CheckoutClientError(
+            zoneCheck.reason || 'Delivery location is outside configured serviceable zones.',
+            400
+          );
+        }
         if (rules.maxActiveOrdersPerCustomer > 0) {
           const activeCustomerOrders = await OrderModel.countDocuments(
             {

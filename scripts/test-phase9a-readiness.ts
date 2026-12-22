@@ -27,7 +27,8 @@ import path from 'path';
 import crypto from 'crypto';
 import { execFileSync, spawn, ChildProcess } from 'child_process';
 import mongoose from 'mongoose';
-import { validateProductionEnvironment } from '../lib/config';
+import { getRedisConfig, validateProductionEnvironment } from '../lib/config';
+import { checkSharedRateLimit } from '../lib/rateLimit';
 import { formatStructuredLog } from '../lib/logger';
 import { DefaultMapService, resetMapsQuotaForTesting, getMapsUsageSnapshot } from '../services/MapService';
 import { cleanupOrphanedUploads } from '../lib/uploadCleanup';
@@ -359,6 +360,32 @@ async function run() {
     { REQUIRE_DB_TRANSACTIONS: 'false' },
     'REQUIRE_DB_TRANSACTIONS=true'
   );
+  expectProdFail(
+    '[8b] Strict production rejects explicit RATE_LIMIT_FAIL_CLOSED=false when using redis',
+    { RATE_LIMIT_DRIVER: 'redis', RATE_LIMIT_FAIL_CLOSED: 'false' },
+    'RATE_LIMIT_FAIL_CLOSED'
+  );
+
+  // Strict production defaults Redis rate limiting to failClosed=true even if env var is omitted
+  let defaultStrictFailClosed = false;
+  let redisDownDenied = false;
+  await withEnvAsync(
+    {
+      ...validProdEnv,
+      RATE_LIMIT_FAIL_CLOSED: undefined,
+      REDIS_URL: 'redis://127.0.0.1:65432/0',
+    },
+    async () => {
+      defaultStrictFailClosed = getRedisConfig().failClosed === true;
+      const d = await checkSharedRateLimit(`stageA:redisdown:${Date.now()}`, 10, 60000);
+      redisDownDenied = d.allowed === false;
+    }
+  );
+  assert(
+    defaultStrictFailClosed && redisDownDenied,
+    '[8c] Strict production Redis outage fails closed instead of weakening to memory limiter',
+    `defaultStrictFailClosed=${defaultStrictFailClosed}, redisDownDenied=${redisDownDenied}`
+  );
 
   // -------------------------------------------------------------------
   // [6] Shared Rate Limiting across TWO independent Node child processes
@@ -395,6 +422,37 @@ async function run() {
         r3.retryAfterSeconds > 0,
       'Shared RESP2 Redis adapter enforces atomic limit across independent child processes',
       `r1=${JSON.stringify(r1)} r2=${JSON.stringify(r2)} r3=${JSON.stringify(r3)}`
+    );
+
+    // Multi-instance Maps daily quota enforcement across two separate child processes
+    const mapsScript = `
+      import { DefaultMapService } from './services/MapService.ts';
+      (async () => {
+        const s = new DefaultMapService();
+        const r = await s.getRouteCorridor({ lat: 14.0, lng: 74.0 }, { lat: 14.05, lng: 74.05 });
+        console.log(JSON.stringify({ geometryType: r.geometryType }));
+      })().catch((e) => { console.error(e); process.exit(1); });
+    `;
+    const mapsEnv = {
+      ...childEnv,
+      MAPS_ROUTING_ENABLED: 'true',
+      MAPS_DAILY_REQUEST_LIMIT: '1',
+      GOOGLE_MAPS_API_KEY: 'dummy_key_for_quota_check',
+    };
+    await runTsxAsync(['-e', mapsScript], mapsEnv);
+    await runTsxAsync(['-e', mapsScript], mapsEnv);
+    const { getActiveRateLimitAdapter } = await import('../lib/rateLimit');
+    let quotaCountAfterTwoProcs: any = null;
+    await withEnvAsync(mapsEnv, async () => {
+      const adapter = getActiveRateLimitAdapter();
+      const dayKey = new Date().toISOString().slice(0, 10);
+      const qRes = await adapter.check(`maps:daily:${dayKey}`, 1, 86400000);
+      quotaCountAfterTwoProcs = qRes.allowed;
+    });
+    assert(
+      quotaCountAfterTwoProcs === false,
+      '[6b] Multi-instance Maps daily quota limit is enforced across separate processes',
+      `quotaCountAfterTwoProcs=${quotaCountAfterTwoProcs}`
     );
   } finally {
     await respServer.close();
@@ -552,6 +610,53 @@ async function run() {
       }
     }
     assert(tamperBlocked, 'db-restore aborts cleanly on SHA-256 checksum mismatch');
+
+    // Encrypted backup & restore with BACKUP_ENCRYPTION_KEY
+    const encBackupDir = path.join(process.cwd(), 'storage', `p9a-enc-backup-${Date.now()}`);
+    const encRestoreDb = `waybasket_p9a_enc_${Date.now()}`;
+    const backupKey = 'super_strong_test_backup_key_minimum_32_characters';
+    try {
+      const encOut = execFileSync(
+        process.execPath,
+        [tsxBin, 'scripts/db-backup.ts', `--out=${encBackupDir}`],
+        {
+          env: { ...process.env, MONGODB_URI, BACKUP_ENCRYPTION_KEY: backupKey },
+          encoding: 'utf8',
+        }
+      );
+      const encManifest = JSON.parse(await fs.readFile(path.join(encBackupDir, 'manifest.json'), 'utf8'));
+      const firstCol = encManifest.collections?.[0];
+      const encryptedBytes = await fs.readFile(path.join(encBackupDir, firstCol.file), 'utf8');
+      const isEncryptedArchive =
+        encOut.includes('BACKUP_OK') &&
+        encManifest.encrypted === true &&
+        String(firstCol.file).endsWith('.ejson.enc') &&
+        !encryptedBytes.includes('email');
+
+      let restoreWithoutKeyBlocked = false;
+      try {
+        execFileSync(
+          process.execPath,
+          [tsxBin, 'scripts/db-restore.ts', `--from=${encBackupDir}`, `--target-db=${encRestoreDb}`, '--apply'],
+          { env: { ...process.env, MONGODB_URI, BACKUP_ENCRYPTION_KEY: undefined }, encoding: 'utf8', stdio: 'pipe' }
+        );
+      } catch {
+        restoreWithoutKeyBlocked = true;
+      }
+
+      const encRestoreOut = execFileSync(
+        process.execPath,
+        [tsxBin, 'scripts/db-restore.ts', `--from=${encBackupDir}`, `--target-db=${encRestoreDb}`, '--apply'],
+        { env: { ...process.env, MONGODB_URI, BACKUP_ENCRYPTION_KEY: backupKey }, encoding: 'utf8' }
+      );
+      assert(
+        isEncryptedArchive && restoreWithoutKeyBlocked && encRestoreOut.includes('RESTORE_MODE=APPLY'),
+        '[9b] Encrypted backup hides plaintext PII and restores cleanly only with matching key'
+      );
+    } finally {
+      await mongoose.connection.getClient().db(encRestoreDb).dropDatabase().catch(() => undefined);
+      await fs.rm(encBackupDir, { recursive: true, force: true }).catch(() => undefined);
+    }
   } finally {
     await mongoose.connection.getClient().db(isolatedRestoreDb).dropDatabase().catch(() => undefined);
     await fs.rm(backupOutDir, { recursive: true, force: true }).catch(() => undefined);
@@ -939,6 +1044,54 @@ async function run() {
       '[15c] Second concurrent active checkout rejected cleanly when maxActiveOrdersPerCustomer=1'
     );
 
+    // [15d] Actual geographic serviceability enforcement when enabled by admin
+    await httpReq('/api/admin/business-rules', {
+      method: 'PUT',
+      cookie: adminCookie,
+      body: {
+        maxActiveOrdersPerCustomer: 10,
+        enforceServiceableZones: true,
+        serviceableZones: [
+          {
+            zoneId: 'zone-pilot-alpha',
+            name: 'Pilot Alpha Zone',
+            centerLat: 14.28,
+            centerLng: 74.44,
+            radiusKm: 5,
+            isActive: true,
+          },
+        ],
+        reason: 'Enable geographic serviceability test boundary',
+      },
+    });
+    const outOfZoneCheckout = await httpReq('/api/checkout', {
+      method: 'POST',
+      cookie: custCookie,
+      body: {
+        items: [{ productId: prodDoc._id.toString(), quantity: 1 }],
+        deliveryType: 'STANDARD',
+        paymentMethod: 'COD',
+        deliveryLocation: {
+          formattedAddress: `Far Zone Address ${tag}`,
+          latitude: 19.076,
+          longitude: 72.8777,
+          city: 'FarCity',
+          district: 'FarDist',
+          state: 'FarState',
+          country: 'PilotCountry',
+          postalCode: '400001',
+        },
+      },
+    });
+    if (Array.isArray(outOfZoneCheckout.data?.orders)) {
+      for (const o of outOfZoneCheckout.data.orders) createdOrderIds.push(o._id);
+    }
+    assert(
+      outOfZoneCheckout.status === 400 && /serviceable/i.test(String(outOfZoneCheckout.data?.error || '')),
+      '[15d] Out-of-zone checkout is blocked server-side when enforceServiceableZones=true',
+      `status=${outOfZoneCheckout.status}, body=${JSON.stringify(outOfZoneCheckout.data)}`
+    );
+
     // [17] Privacy check on shop orders DTO & admin orders DTO
     const orderId1 = checkout1.data?.orders?.[0]?._id;
     const [shopOrdersRes, adminOrderDetailRes] = await Promise.all([
@@ -987,7 +1140,9 @@ async function run() {
     if (createdUploadFilenames.length) {
       await UploadAssetModel.deleteMany({ filename: { $in: createdUploadFilenames } });
     }
-    await AdminActionModel.deleteMany({ details: { $exists: true }, 'reason': 'Phase 9A pilot limits test' }).catch(() => undefined);
+    await AdminActionModel.deleteMany({
+      reason: { $in: ['Phase 9A pilot limits test', 'Enable geographic serviceability test boundary'] },
+    }).catch(() => undefined);
 
     if (originalRules) {
       await BusinessRulesModel.replaceOne({ _id: originalRules._id }, originalRules).catch(() => undefined);

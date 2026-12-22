@@ -7,6 +7,7 @@ import { ShopModel } from '@/models/Shop';
 import { pricingService } from '@/services/PricingService';
 import { haversineDistanceKm } from '@/services/MapService';
 import { toPaise } from '@/lib/money';
+import { evaluateLocationServiceability } from '@/lib/serviceability';
 import { isStorePubliclyOrderable } from '@/lib/shopVerification';
 import { isValidCoordPair } from '@/lib/navigation';
 
@@ -121,6 +122,12 @@ export async function POST(req: NextRequest) {
       rulesOverride: rules,
     });
 
+    const serviceability = evaluateLocationServiceability(
+      parsed.data.deliveryLocation?.latitude,
+      parsed.data.deliveryLocation?.longitude,
+      rules
+    );
+
     return NextResponse.json({
       success: true,
       quote: {
@@ -129,6 +136,10 @@ export async function POST(req: NextRequest) {
         isDistanceEstimate: !hasDeliveryCoords || !process.env.GOOGLE_MAPS_API_KEY,
         chargesConfirmedForLocation: hasDeliveryCoords,
         tipSuggestionsRupees: rules.tipSuggestionsRupees,
+        serviceable: serviceability.serviceable,
+        serviceabilityEnforced: serviceability.enforced,
+        matchedServiceZoneName: serviceability.matchedZoneName,
+        serviceabilityReason: serviceability.reason || null,
       },
     });
   } catch (err: any) {

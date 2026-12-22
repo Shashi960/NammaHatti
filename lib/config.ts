@@ -174,7 +174,10 @@ export function getRedisConfig() {
       ? 'redis'
       : 'memory';
   const redisUrl = (process.env.REDIS_URL || '').trim();
-  const failClosed = process.env.RATE_LIMIT_FAIL_CLOSED === 'true';
+  const strictProdRuntime = isProductionRuntime() && process.env.ALLOW_HTTP_LOCAL !== 'true';
+  const rawFailClosed = (process.env.RATE_LIMIT_FAIL_CLOSED || '').trim().toLowerCase();
+  const failClosed =
+    rawFailClosed === 'true' || (strictProdRuntime && rawFailClosed !== 'false');
   return { driver, redisUrl, failClosed };
 }
 
@@ -240,6 +243,14 @@ export function validateProductionEnvironment(opts: { strict?: boolean } = {}): 
     const { driver, redisUrl } = getRedisConfig();
     if (driver === 'redis' && !redisUrl) {
       errors.push('FATAL CONFIG ERROR: REDIS_URL must be set when RATE_LIMIT_DRIVER=redis.');
+    }
+    if (
+      driver === 'redis' &&
+      (process.env.RATE_LIMIT_FAIL_CLOSED || '').trim().toLowerCase() === 'false'
+    ) {
+      errors.push(
+        'FATAL SECURITY ERROR: RATE_LIMIT_FAIL_CLOSED cannot be false in strict production when RATE_LIMIT_DRIVER=redis.'
+      );
     }
     const appUrl = (process.env.APP_BASE_URL || process.env.NEXT_PUBLIC_APP_URL || '').trim();
     if (appUrl && !appUrl.startsWith('https://') && !opts.strict) {
