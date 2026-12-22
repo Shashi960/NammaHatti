@@ -19,6 +19,7 @@ import {
   encryptScopedPin,
 } from '../lib/crypto';
 import { buildQrMatrix, generateQrSvgMarkup } from '../lib/qrSvg';
+import { decodeQrSvg } from './lib/qrDecoder';
 import { UserModel } from '../models/User';
 import { ShopModel } from '../models/Shop';
 import { ProductModel } from '../models/Product';
@@ -91,7 +92,12 @@ async function httpReq(
   } catch {
     data = text;
   }
-  return { status: res.status, data, setCookie: res.headers.get('set-cookie') };
+  return {
+    status: res.status,
+    data,
+    setCookie: res.headers.get('set-cookie'),
+    cacheControl: res.headers.get('cache-control'),
+  };
 }
 
 function extractCookie(setCookie: string | null): string {
@@ -1066,6 +1072,195 @@ async function run() {
         rawOtpVerifyAttempt.status === 400,
       'Migration 007 scrubs plaintext OTPs without logging raw values, backfills checkout/package records idempotently, and legacy plaintext OTP fallback is completely removed from runtime APIs',
       `dry=${m7Dry.includes('ACTUAL_WRITES=0')} rawLeak=${m7Dry.includes('739104') || m7Apply1.includes('482915')} purged=${migrDone?.deliveryOtp === undefined}/${migrAct?.deliveryOtp === undefined} pkgs=${migrPkgs.length} rawDtoOtp=${Boolean(rawDtoView.data?.order?.deliveryOtp)} rawVerify=${rawOtpVerifyAttempt.status}`
+    );
+
+    // ------------------------------------------------------------------
+    // [8] Phase 7 Acceptance Checks: Independent QR Decoder, Attempt Persistence,
+    //     Split-Package Capacity Guard, No-Store Headers & Admin Non-Delivery Check
+    // ------------------------------------------------------------------
+    console.log('\n[8] Phase 7 Acceptance: Independent QR Decode, Split Capacity Guard, Persistence & Cache Headers:');
+
+    // 8a. Independent QR SVG decoding round-trip
+    const decodedQrPayload = decodeQrSvg(generateQrSvgMarkup('waybasket:pkg:PK-QR8TEST9', 180));
+
+    // 8b. Failed wrong-attempt increments persist in DB after failed Pickup PIN & Delivery PIN calls
+    const persistedA1: any = await PackageModel.findOne({ packageId: splitPkgIds[0] }).lean();
+    const persistedA2: any = await PackageModel.findOne({ packageId: splitPkgIds[1] }).lean();
+
+    // 8c. Package splitting (1-item order split into 4 physical boxes) must NOT bypass 2-slot trip capacity!
+    const splitCapCheckout = await httpReq('/api/checkout', {
+      method: 'POST',
+      cookie: custACookie,
+      body: {
+        items: [{ productId: prodA._id.toString(), quantity: 1 }],
+        deliveryLocation: locDest,
+        deliveryType: 'STANDARD',
+        paymentMethod: 'COD',
+        idempotencyKey: `p7-splitcap-${tag}`,
+      },
+    });
+    const splitCapOrd = splitCapCheckout.data?.orders?.[0];
+    if (splitCapCheckout.data?.checkoutSessionId) createdSessionIds.push(splitCapCheckout.data.checkoutSessionId);
+    if (splitCapOrd?._id) createdOrderIds.push(splitCapOrd._id);
+    if (Array.isArray(splitCapOrd?.packageIds)) createdPackageIds.push(...splitCapOrd.packageIds);
+
+    const splitInto4 = splitCapOrd
+      ? await httpReq(`/api/business/orders/${splitCapOrd._id}/packages?storeId=${shopA._id}`, {
+          method: 'POST',
+          cookie: ownerACookie,
+          body: { action: 'SPLIT_PACKAGES', count: 4 },
+        })
+      : { status: 0, data: null };
+    for (const p of splitInto4.data?.packages || []) {
+      if (!createdPackageIds.includes(p.packageId)) createdPackageIds.push(p.packageId);
+    }
+    if (splitCapOrd?._id) {
+      await httpReq(`/api/business/orders/${splitCapOrd._id}/packages?storeId=${shopA._id}`, {
+        method: 'POST',
+        cookie: ownerACookie,
+        body: { action: 'MARK_READY' },
+      });
+      await OrderModel.updateOne({ _id: splitCapOrd._id }, { $set: { deliveryDeadlineAt: futureDeadline } });
+    }
+
+    const smallTripRes = await httpReq('/api/traveller/trips', {
+      method: 'POST',
+      cookie: pBCookie,
+      body: {
+        origin: locOrigin,
+        destination: locDest,
+        travelDate: todayStr,
+        departureTime: '06:00',
+        estimatedArrivalTime: '23:30',
+        vehicleType: 'TWO_WHEELER',
+        maxPackageCapacity: 2,
+        maxWeightKg: 20,
+        maxDetourKm: 6,
+      },
+    });
+    const smallTripId = smallTripRes.data?.trip?._id;
+    if (smallTripId) createdTripIds.push(smallTripId);
+
+    const splitCapAcceptTry =
+      smallTripId && splitCapOrd
+        ? await httpReq('/api/partner/assignments/accept', {
+            method: 'POST',
+            cookie: pBCookie,
+            body: { tripId: smallTripId, orderIds: [splitCapOrd._id] },
+          })
+        : { status: 0 };
+
+    // Splitting AFTER assignment is rejected; assign to big trip first & try split -> 400
+    const bigTripRes = await httpReq('/api/traveller/trips', {
+      method: 'POST',
+      cookie: pBCookie,
+      body: {
+        origin: locOrigin,
+        destination: locDest,
+        travelDate: todayStr,
+        departureTime: '06:00',
+        estimatedArrivalTime: '23:30',
+        vehicleType: 'TWO_WHEELER',
+        maxPackageCapacity: 6,
+        maxWeightKg: 20,
+        maxDetourKm: 6,
+      },
+    });
+    const bigTripId = bigTripRes.data?.trip?._id;
+    if (bigTripId) createdTripIds.push(bigTripId);
+    const acceptSplitOk =
+      bigTripId && splitCapOrd
+        ? await httpReq('/api/partner/assignments/accept', {
+            method: 'POST',
+            cookie: pBCookie,
+            body: { tripId: bigTripId, orderIds: [splitCapOrd._id] },
+          })
+        : { status: 0, data: null };
+    if (acceptSplitOk.data?.routePool?._id) createdPoolIds.push(acceptSplitOk.data.routePool._id);
+    const postAssignSplitBlock = splitCapOrd
+      ? await httpReq(`/api/business/orders/${splitCapOrd._id}/packages?storeId=${shopA._id}`, {
+          method: 'POST',
+          cookie: ownerACookie,
+          body: { action: 'SPLIT_PACKAGES', count: 5 },
+        })
+      : { status: 0 };
+
+    // 8d. Admin custody resolution on damaged orderB does NOT mark DELIVERED/COMPLETED
+    const resolvedOrderB: any = await OrderModel.findById(orderB._id).lean();
+    const adminNonDelivery =
+      resolvedOrderB &&
+      resolvedOrderB.orderStatus !== 'DELIVERED' &&
+      resolvedOrderB.orderStatus !== 'COMPLETED' &&
+      !resolvedOrderB.deliveredAt;
+
+    // 8e. PIN-bearing routes emit Cache-Control: no-store
+    const [hdrOrd, hdrPools, hdrLkp] = await Promise.all([
+      httpReq(`/api/orders/${orderA._id}`, { cookie: custACookie }),
+      httpReq('/api/traveller/route-pools', { cookie: pBCookie }),
+      httpReq(`/api/packages/lookup?packageId=${encodeURIComponent(splitPkgIds[0])}`, {
+        cookie: custACookie,
+      }),
+    ]);
+
+    // 8f. Active historical order without Package gets Package backfilled by Migration 007 -> Admin reissues Delivery PIN -> Customer sees it -> Partner verifies!
+    await PackageModel.deleteMany({ orderId: rawOnlyOrderId.toString() });
+    await httpReq(`/api/admin/packages/${rawOnlyOrderId}`, { method: 'POST', cookie: adminCookie }).catch(() => {});
+    const histMigOut = execFileSync(
+      'npx',
+      ['tsx', 'scripts/migrations/007-legacy-otp-and-custody-backfill.ts', '--apply'],
+      { env: process.env, encoding: 'utf8', shell: true }
+    );
+    const histPkgDoc: any = await PackageModel.findOne({ orderId: rawOnlyOrderId.toString() }).lean();
+    if (histPkgDoc?.packageId) createdPackageIds.push(histPkgDoc.packageId);
+    const histReissueRes = histPkgDoc?.packageId
+      ? await httpReq(`/api/admin/packages/${histPkgDoc.packageId}/resolve`, {
+          method: 'POST',
+          cookie: adminCookie,
+          body: {
+            action: 'REISSUE_DELIVERY_PIN',
+            reason: 'Customer requested Delivery PIN reissue on migrated active order',
+          },
+        })
+      : { status: 0 };
+    const histCustView = await httpReq(`/api/orders/${rawOnlyOrderId}`, { cookie: custACookie });
+    const histReissuedPin = histCustView.data?.packages?.[0]?.deliveryPin || '';
+    const histWrongDelPin = histReissuedPin === '000000' ? '111111' : '000000';
+    if (histPkgDoc?.packageId) {
+      await httpReq(`/api/partner/packages/${histPkgDoc.packageId}/verify-delivery`, {
+        method: 'POST',
+        cookie: pBCookie,
+        body: { deliveryPin: histWrongDelPin },
+      });
+    }
+    const persistedHistAfterWrong: any = await PackageModel.findOne({
+      orderId: rawOnlyOrderId.toString(),
+    }).lean();
+    const histPartnerVerify =
+      histPkgDoc?.packageId && /^\d{6}$/.test(histReissuedPin)
+        ? await httpReq(`/api/partner/packages/${histPkgDoc.packageId}/verify-delivery`, {
+            method: 'POST',
+            cookie: pBCookie,
+            body: { deliveryPin: histReissuedPin },
+          })
+        : { status: 0 };
+
+    assert(
+      decodedQrPayload === 'waybasket:pkg:PK-QR8TEST9' &&
+        (persistedA1?.pickupPinAttempts || 0) >= 2 &&
+        (persistedHistAfterWrong?.deliveryPinAttempts || 0) === 1 &&
+        splitInto4.status === 200 &&
+        splitCapAcceptTry.status >= 400 &&
+        acceptSplitOk.status === 200 &&
+        postAssignSplitBlock.status >= 400 &&
+        Boolean(adminNonDelivery) &&
+        String(hdrOrd.cacheControl || '').includes('no-store') &&
+        String(hdrPools.cacheControl || '').includes('no-store') &&
+        String(hdrLkp.cacheControl || '').includes('no-store') &&
+        histMigOut.includes('MODE=APPLY') &&
+        histReissueRes.status === 200 &&
+        histPartnerVerify.status === 200,
+      'Phase 7 acceptance: QR SVG decodes cleanly via independent RS decoder, failed PIN attempts persist in DB, split packages cannot bypass trip capacity, PIN routes set no-store headers, admin resolution never implies delivery, and historical active orders support PIN reissue',
+      `qr=${decodedQrPayload} att=${persistedA1?.pickupPinAttempts}/${persistedHistAfterWrong?.deliveryPinAttempts} splitTry=${splitCapAcceptTry.status} postSplit=${postAssignSplitBlock.status} admNonDel=${adminNonDelivery} cc=${hdrOrd.cacheControl}|${hdrPools.cacheControl}|${hdrLkp.cacheControl} histReis=${histReissueRes.status}/${histPartnerVerify.status}`
     );
   } finally {
     serverProc.kill();

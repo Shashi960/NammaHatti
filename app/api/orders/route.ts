@@ -67,7 +67,10 @@ export async function GET(req: NextRequest) {
       return toCustomerOrderDTO(ord);
     });
 
-    return NextResponse.json({ success: true, count: sanitized.length, orders: sanitized });
+    return NextResponse.json(
+      { success: true, count: sanitized.length, orders: sanitized },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err: any) {
     console.error('Get orders error:', err);
     return NextResponse.json({ error: 'Failed to retrieve orders' }, { status: 500 });

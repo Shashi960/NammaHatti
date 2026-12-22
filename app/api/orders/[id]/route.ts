@@ -91,11 +91,14 @@ export async function GET(
       });
     });
 
-    return NextResponse.json({
-      success: true,
-      order: dto,
-      packages: packagesDto,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        order: dto,
+        packages: packagesDto,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err: any) {
     console.error('Get order detail error:', err);
     return NextResponse.json({ error: 'Failed to retrieve order' }, { status: 500 });

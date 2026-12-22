@@ -79,7 +79,10 @@ export async function GET(req: NextRequest) {
       })
     );
 
-    return NextResponse.json({ success: true, count: enriched.length, routePools: enriched });
+    return NextResponse.json(
+      { success: true, count: enriched.length, routePools: enriched },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err: any) {
     console.error('Get route pools error:', err);
     return NextResponse.json({ error: 'Failed to retrieve route pools' }, { status: 500 });

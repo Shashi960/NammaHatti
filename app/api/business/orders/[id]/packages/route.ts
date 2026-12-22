@@ -66,11 +66,14 @@ export async function GET(
       eventsByPkg.set(ev.packageId, list);
     }
 
-    return NextResponse.json({
-      success: true,
-      order: toShopOrderDTO(order),
-      packages: packages.map((p) => toShopPackageDTO(p, eventsByPkg.get(p.packageId) || [])),
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        order: toShopOrderDTO(order),
+        packages: packages.map((p) => toShopPackageDTO(p, eventsByPkg.get(p.packageId) || [])),
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (err: any) {
     console.error('Business get order packages error:', err);
     return NextResponse.json({ error: 'Failed to load order packages' }, { status: 500 });

@@ -47,9 +47,15 @@ export function analyzeOrderCapacity(order: any): OrderCapacityAnalysis {
     weightKg += qty * w;
   }
 
+  const expectedBoxes = Math.max(
+    Number(order?.packageCountExpected) || 0,
+    Array.isArray(order?.packageIds) ? order.packageIds.length : 0
+  );
+  const finalPackageCount = Math.max(packageCount, expectedBoxes);
+
   return {
-    valid: missingWeightItems.length === 0 && packageCount > 0 && weightKg > 0,
-    packageCount,
+    valid: missingWeightItems.length === 0 && finalPackageCount > 0 && weightKg > 0,
+    packageCount: finalPackageCount,
     weightKg: Math.round(weightKg * 100) / 100,
     missingWeightItems,
   };

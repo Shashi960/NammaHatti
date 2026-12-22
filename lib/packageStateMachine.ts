@@ -80,7 +80,7 @@ export function deriveOrderRollupFromPackages(
   }
 
   const allDeliveredOrResolved = packageStates.every((s) => RESOLVED_PACKAGE_STATES.includes(s));
-  const anyDelivered = packageStates.some((s) => s === 'DELIVERED');
+  const allDelivered = packageStates.every((s) => s === 'DELIVERED');
   const allReturned = packageStates.every((s) => s === 'RETURNED_TO_SHOP');
   const anyException = packageStates.some((s) =>
     ['DAMAGED', 'LOST', 'FAILED_DELIVERY', 'DISPUTED'].includes(s)
@@ -93,7 +93,7 @@ export function deriveOrderRollupFromPackages(
   if (allDeliveredOrResolved) {
     if (allReturned) {
       suggestedOrderStatus = 'CANCELLED';
-    } else if (anyDelivered) {
+    } else if (allDelivered) {
       suggestedOrderStatus = 'DELIVERED';
     } else {
       suggestedOrderStatus = 'DISPUTED';
