@@ -21,8 +21,8 @@ export function BrandLogo({
   variant = 'header',
 }: BrandLogoProps) {
   const brandName = getBrandName();
-  const iconDim = size === 'sm' ? 'h-7 w-7' : size === 'lg' ? 'h-11 w-11' : 'h-9 w-9';
-  const textSize = size === 'sm' ? 'text-base' : size === 'lg' ? 'text-2xl' : 'text-lg sm:text-xl';
+  const iconDim = size === 'sm' ? 'h-7 w-7' : size === 'lg' ? 'h-11 w-11' : 'h-8 w-8 sm:h-9 sm:w-9';
+  const textSize = size === 'sm' ? 'text-base' : size === 'lg' ? 'text-2xl' : 'text-base sm:text-xl';
   const isLight = variant === 'light';
 
   const roleBadgeText =
@@ -48,7 +48,7 @@ export function BrandLogo({
         : 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-200';
 
   return (
-    <span className="inline-flex items-center gap-2.5 min-w-0">
+    <span className="inline-flex items-center gap-2 sm:gap-2.5 min-w-0 max-w-full overflow-hidden">
       <span
         className={`${iconDim} shrink-0 rounded-xl bg-[#FFF8ED] p-0.5 flex items-center justify-center shadow-sm border border-amber-200/60 overflow-hidden`}
       >
@@ -58,10 +58,10 @@ export function BrandLogo({
           className="h-full w-full object-contain"
         />
       </span>
-      <span className="flex flex-col leading-tight min-w-0">
-        <span className="flex items-center gap-2">
+      <span className="flex flex-col leading-tight min-w-0 flex-1 overflow-hidden">
+        <span className="flex items-center gap-2 min-w-0">
           <span
-            className={`${textSize} font-extrabold tracking-tight ${
+            className={`${textSize} font-extrabold tracking-tight truncate ${
               isLight ? 'text-[#14532D]' : 'text-white'
             }`}
           >
