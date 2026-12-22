@@ -227,7 +227,33 @@ export default function AdminSettingsPage() {
               />
               <span className="font-semibold text-slate-800">Allow Delivery Partner Onboarding Applications</span>
             </label>
+            <label className="flex items-center gap-2 rounded-lg border border-slate-200 p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={rules.customerOrderingEnabled ?? true}
+                onChange={(e) => setRules({ ...rules, customerOrderingEnabled: e.target.checked })}
+              />
+              <span className="font-semibold text-slate-800">Enable Customer Ordering (Checkout)</span>
+            </label>
+            <label className="flex items-center gap-2 rounded-lg border border-slate-200 p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={rules.urgentDeliveryEnabled ?? true}
+                onChange={(e) => setRules({ ...rules, urgentDeliveryEnabled: e.target.checked })}
+              />
+              <span className="font-semibold text-slate-800">Enable Urgent Dedicated Delivery Tier</span>
+            </label>
           </div>
+          <label className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50/70 p-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(rules.emergencyOrderingPause)}
+              onChange={(e) => setRules({ ...rules, emergencyOrderingPause: e.target.checked })}
+            />
+            <span className="font-bold text-rose-900">
+              Emergency Ordering Pause (Blocks new checkouts immediately while active deliveries continue)
+            </span>
+          </label>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block font-semibold text-slate-700 mb-1">Max Active Orders / Customer (0 = unlimited)</label>

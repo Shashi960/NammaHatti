@@ -362,6 +362,25 @@ export async function POST(req: NextRequest) {
         }
 
         const rules = await pricingService.getRules();
+        if (rules.emergencyOrderingPause) {
+          throw new CheckoutClientError(
+            rules.emergencyPauseMessage ||
+              'Ordering is temporarily paused by platform operations. Active deliveries continue normally.',
+            503
+          );
+        }
+        if (rules.customerOrderingEnabled === false) {
+          throw new CheckoutClientError(
+            'Customer ordering is currently disabled during controlled pilot onboarding.',
+            403
+          );
+        }
+        if (deliveryType === 'URGENT' && rules.urgentDeliveryEnabled === false) {
+          throw new CheckoutClientError(
+            'Urgent dedicated delivery is currently disabled by platform administrator.',
+            400
+          );
+        }
         const zoneCheck = evaluateLocationServiceability(
           deliveryLocObj.latitude,
           deliveryLocObj.longitude,

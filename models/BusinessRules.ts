@@ -55,6 +55,13 @@ const BusinessRulesSchema = new Schema<IBusinessRules>(
     },
     shopOnboardingEnabled: { type: Boolean, default: true },
     partnerOnboardingEnabled: { type: Boolean, default: true },
+    customerOrderingEnabled: { type: Boolean, default: true },
+    urgentDeliveryEnabled: { type: Boolean, default: true },
+    emergencyOrderingPause: { type: Boolean, default: false },
+    emergencyPauseMessage: {
+      type: String,
+      default: 'Ordering is temporarily paused by platform operations.',
+    },
     maxActiveOrdersPerCustomer: { type: Number, default: 20 },
     maxActiveOrdersPerPartner: { type: Number, default: 15 },
     supportEmail: { type: String, default: 'support@waybasket.local' },

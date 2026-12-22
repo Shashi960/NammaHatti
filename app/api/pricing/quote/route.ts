@@ -140,6 +140,10 @@ export async function POST(req: NextRequest) {
         serviceabilityEnforced: serviceability.enforced,
         matchedServiceZoneName: serviceability.matchedZoneName,
         serviceabilityReason: serviceability.reason || null,
+        customerOrderingEnabled: rules.customerOrderingEnabled ?? true,
+        urgentDeliveryEnabled: rules.urgentDeliveryEnabled ?? true,
+        emergencyOrderingPause: Boolean(rules.emergencyOrderingPause),
+        emergencyPauseMessage: rules.emergencyPauseMessage || '',
       },
     });
   } catch (err: any) {

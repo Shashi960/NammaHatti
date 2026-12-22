@@ -88,6 +88,7 @@ npm run test:phase7
 npm run test:phase8
 npm run test:phase9a
 npm run test:phase9b
+npm run test:phase9c
 npm run test:browser
 ```
 
@@ -111,6 +112,11 @@ For detailed step-by-step instructions, see [`docs/demo-guide.md`](file:///c:/Na
 ## 📚 Complete Documentation Index
 
 All core architectural decisions and subsystem guides are located in `/docs`:
+- [Final Pilot Acceptance & Handover Report (Phase 9C)](file:///c:/NammaMart/docs/FINAL_ACCEPTANCE_REPORT.md)
+- [Pilot Test Plan (Automated vs. Manual)](file:///c:/NammaMart/docs/PILOT_TEST_PLAN.md)
+- [Manual Real-Device & Physical Checklist](file:///c:/NammaMart/docs/MANUAL_TEST_CHECKLIST.md)
+- [Launch Blockers](file:///c:/NammaMart/docs/LAUNCH_BLOCKERS.md) & [Founder Decisions Required](file:///c:/NammaMart/docs/FOUNDER_DECISIONS_REQUIRED.md)
+- [Operational Guides: Customer](file:///c:/NammaMart/docs/CUSTOMER_GUIDE.md) · [Shop](file:///c:/NammaMart/docs/SHOP_ONBOARDING_GUIDE.md) · [Partner](file:///c:/NammaMart/docs/PARTNER_ONBOARDING_GUIDE.md) · [Admin](file:///c:/NammaMart/docs/ADMIN_OPERATIONS_GUIDE.md) · [Incident Response](file:///c:/NammaMart/docs/INCIDENT_RESPONSE.md)
 - [Recurring Commute Schedules (Phase 9B)](file:///c:/NammaMart/docs/RECURRING_COMMUTES.md)
 - [Customer Product Requests (Phase 9B)](file:///c:/NammaMart/docs/PRODUCT_REQUESTS.md)
 - [Notification Centre (Phase 9B)](file:///c:/NammaMart/docs/NOTIFICATIONS.md)

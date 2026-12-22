@@ -1,8 +1,8 @@
-# WayBasket — Production & Pilot Readiness Report (Phase 9 Stage A Status)
+# WayBasket — Production & Pilot Readiness Report (Phase 9 Stage C — Pilot Ready)
 
 **Report Date:** 2026-12-22  
-**Current Branch:** `feat/waybasket-tier1` (`checkpoint-phase8` -> Phase 9 Stage A)  
-**Pilot Gate Status:** **PHASE 9 STAGE A INFRASTRUCTURE & PRODUCTION HARDENING COMPLETE** — Fail-closed production environment validation (`instrumentation.ts` + `lib/config.ts`), separated `.env.{example,staging.example,production.example}` templates, MongoDB `rs0` pool tuning + EJSON/SHA-256 backup & isolated restore utilities, zero-dep multi-instance RESP2 Redis shared rate limiter (`lib/rateLimit.ts`), storage quota & orphan cleanup (`lib/uploadCleanup.ts`), Google Maps daily request budget controls & honest fallback labeling, structured redacting monitoring logs (`lib/logger.ts`), secret-free `/api/health/live` & `/api/health/ready` probes, hardened CSP/HSTS headers, multi-stage `Dockerfile` + GitHub Actions CI workflow, and pilot limits (`/admin/settings`) are verified under MongoDB `rs0`; **public/live rollout remains gated on the blockers tracked in `docs/PILOT_LAUNCH_CHECKLIST.md` (counsel legal review of `DRAFT` pages, tax/GST approval, cloud S3/R2 bucket provisioning, HTTPS proxy + Redis provisioning, and Phase 9 Stage B/C approvals)**.
+**Current Branch:** `feat/waybasket-tier1` (`checkpoint-phase9b` -> Stage C)  
+**Pilot Gate Status:** **TECHNICAL PILOT PREPARATION COMPLETE (`checkpoint-pilot-ready`)** — All Phase 0–9B features and Stage C pilot mode switches (`customerOrderingEnabled`, `urgentDeliveryEnabled`, `emergencyOrderingPause`), operational runbooks, and full regression checks pass under MongoDB `rs0`; **commercial launch remains gated on `docs/LAUNCH_BLOCKERS.md` and `docs/MANUAL_TEST_CHECKLIST.md`**.
 
 ---
 

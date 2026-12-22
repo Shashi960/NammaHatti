@@ -178,6 +178,18 @@ export async function PUT(req: NextRequest) {
     if (body.partnerOnboardingEnabled !== undefined) {
       rules.partnerOnboardingEnabled = Boolean(body.partnerOnboardingEnabled);
     }
+    if (body.customerOrderingEnabled !== undefined) {
+      rules.customerOrderingEnabled = Boolean(body.customerOrderingEnabled);
+    }
+    if (body.urgentDeliveryEnabled !== undefined) {
+      rules.urgentDeliveryEnabled = Boolean(body.urgentDeliveryEnabled);
+    }
+    if (body.emergencyOrderingPause !== undefined) {
+      rules.emergencyOrderingPause = Boolean(body.emergencyOrderingPause);
+    }
+    if (body.emergencyPauseMessage !== undefined) {
+      rules.emergencyPauseMessage = String(body.emergencyPauseMessage || '').trim().slice(0, 300);
+    }
     if (body.maxActiveOrdersPerCustomer !== undefined) {
       const v = Math.floor(Number(body.maxActiveOrdersPerCustomer));
       rules.maxActiveOrdersPerCustomer = Number.isFinite(v) ? Math.min(Math.max(0, v), 100) : 20;

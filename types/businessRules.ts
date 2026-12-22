@@ -43,6 +43,10 @@ export interface BusinessRulesConfig {
   serviceableZones: ServiceableZoneConfig[];
   shopOnboardingEnabled: boolean;
   partnerOnboardingEnabled: boolean;
+  customerOrderingEnabled: boolean;
+  urgentDeliveryEnabled: boolean;
+  emergencyOrderingPause: boolean;
+  emergencyPauseMessage: string;
   maxActiveOrdersPerCustomer: number; // 0 = unlimited
   maxActiveOrdersPerPartner: number; // 0 = unlimited
   supportEmail: string;
@@ -88,6 +92,10 @@ export const DEFAULT_BUSINESS_RULES: BusinessRulesConfig = {
   serviceableZones: [],
   shopOnboardingEnabled: true,
   partnerOnboardingEnabled: true,
+  customerOrderingEnabled: true,
+  urgentDeliveryEnabled: true,
+  emergencyOrderingPause: false,
+  emergencyPauseMessage: 'Ordering is temporarily paused by platform operations.',
   maxActiveOrdersPerCustomer: 20,
   maxActiveOrdersPerPartner: 15,
   supportEmail: 'support@waybasket.local',

@@ -419,6 +419,11 @@ export function toBusinessRulesDTO(rules: any) {
       : [],
     shopOnboardingEnabled: rules.shopOnboardingEnabled ?? true,
     partnerOnboardingEnabled: rules.partnerOnboardingEnabled ?? true,
+    customerOrderingEnabled: rules.customerOrderingEnabled ?? true,
+    urgentDeliveryEnabled: rules.urgentDeliveryEnabled ?? true,
+    emergencyOrderingPause: Boolean(rules.emergencyOrderingPause),
+    emergencyPauseMessage:
+      rules.emergencyPauseMessage || 'Ordering is temporarily paused by platform operations.',
     maxActiveOrdersPerCustomer: rules.maxActiveOrdersPerCustomer ?? 20,
     maxActiveOrdersPerPartner: rules.maxActiveOrdersPerPartner ?? 15,
     supportEmail: rules.supportEmail || 'support@waybasket.local',
