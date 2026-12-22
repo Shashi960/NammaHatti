@@ -2,13 +2,26 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --np-forest: #14532D;
+  --np-forest-hover: #106038;
+  --np-forest-dark: #0C3B1F;
+  --np-teal: #087F8C;
+  --np-orange: #F97316;
+  --np-gold: #F59E0B;
+  --np-cream: #FFF8ED;
+  --np-ink: #17251D;
+  --np-white: #FFFFFF;
+}
+
 @layer base {
   html {
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
   }
   body {
-    @apply bg-[#f8fafc] text-[#0f172a] antialiased min-h-screen flex flex-col font-sans selection:bg-[#0f766e] selection:text-white;
+    @apply bg-[#FBF9F4] text-[#17251D] antialiased min-h-screen flex flex-col font-sans selection:bg-[#14532D] selection:text-white;
+    font-family: var(--font-sans), var(--font-kannada), system-ui, -apple-system, sans-serif;
   }
 }
 
