@@ -1,9 +1,27 @@
 import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
+import { logEvent } from './logger';
 
-export const MAX_IMAGE_UPLOAD_BYTES = 2 * 1024 * 1024; // 2 MB
+export const DEFAULT_IMAGE_UPLOAD_BYTES = 2 * 1024 * 1024; // 2 MB
+export const MAX_IMAGE_UPLOAD_BYTES = DEFAULT_IMAGE_UPLOAD_BYTES;
 export const UPLOAD_FILENAME_PATTERN = /^[a-f0-9]{32}\.(jpg|png|webp)$/;
+
+export function getMaxImageUploadBytes(): number {
+  const raw = Number(process.env.MAX_UPLOAD_FILE_BYTES);
+  if (Number.isFinite(raw) && raw >= 65536 && raw <= 25 * 1024 * 1024) {
+    return Math.floor(raw);
+  }
+  return DEFAULT_IMAGE_UPLOAD_BYTES;
+}
+
+export function getMaxTotalStorageBytes(): number {
+  const mb = Number(process.env.MAX_TOTAL_STORAGE_MB);
+  if (Number.isFinite(mb) && mb >= 1 && mb <= 1024 * 1024) {
+    return Math.floor(mb * 1024 * 1024);
+  }
+  return 2048 * 1024 * 1024; // 2 GB default quota
+}
 
 export type StorageDriver = 'local' | 's3';
 export type UploadVisibility = 'public' | 'private';
@@ -75,7 +93,7 @@ export function resetStorageConfigForTest(): void {
   // Configuration is read dynamically from process.env per operation for testability
 }
 
-interface S3Config {
+export interface S3Config {
   endpoint: string;
   region: string;
   bucketPublic: string;
@@ -85,7 +103,7 @@ interface S3Config {
   forcePathStyle: boolean;
 }
 
-function getValidatedS3Config(): S3Config {
+export function getValidatedS3Config(): S3Config {
   const endpoint = (process.env.STORAGE_S3_ENDPOINT || '').trim().replace(/\/+$/, '');
   const region = (process.env.STORAGE_S3_REGION || 'auto').trim();
   const bucketPublic = (process.env.STORAGE_S3_BUCKET_PUBLIC || '').trim();
@@ -120,7 +138,7 @@ function sha256Hex(data: Buffer | string): string {
 }
 
 function buildS3SignedRequest(params: {
-  method: 'PUT' | 'GET';
+  method: 'PUT' | 'GET' | 'DELETE';
   cfg: S3Config;
   bucket: string;
   objectKey: string;
@@ -229,6 +247,13 @@ export async function storeUploadedImage(
       body: new Uint8Array(buf),
     });
     if (!res.ok) {
+      logEvent({
+        level: 'error',
+        category: 'STORAGE',
+        event: 'S3_UPLOAD_FAILED',
+        message: 'S3-compatible object upload failed',
+        details: { status: res.status, visibility },
+      });
       throw new Error(`S3-compatible upload failed with status ${res.status}`);
     }
     return {
@@ -303,6 +328,72 @@ export async function fetchStoredImage(
   }
 
   return null;
+}
+
+export async function deleteStoredImage(
+  filename: string,
+  visibility: UploadVisibility = 'public',
+  storageKey?: string
+): Promise<boolean> {
+  if (!UPLOAD_FILENAME_PATTERN.test(filename)) return false;
+  const driver = getActiveStorageDriver();
+
+  if (driver === 's3') {
+    try {
+      const cfg = getValidatedS3Config();
+      const bucket = visibility === 'private' ? cfg.bucketPrivate : cfg.bucketPublic;
+      const objectKey = storageKey || `${visibility}/${filename}`;
+      const signed = buildS3SignedRequest({
+        method: 'DELETE',
+        cfg,
+        bucket,
+        objectKey,
+        payload: Buffer.alloc(0),
+      });
+      const res = await fetch(signed.url, { method: 'DELETE', headers: signed.headers });
+      if (!res.ok && res.status !== 404) {
+        logEvent({
+          level: 'error',
+          category: 'STORAGE',
+          event: 'S3_DELETE_FAILED',
+          message: 'S3-compatible object delete failed',
+          details: { status: res.status, visibility },
+        });
+        return false;
+      }
+      return true;
+    } catch (err: any) {
+      logEvent({
+        level: 'error',
+        category: 'STORAGE',
+        event: 'S3_DELETE_EXCEPTION',
+        message: 'Failed to delete S3 object',
+        details: { error: err?.message },
+      });
+      return false;
+    }
+  }
+
+  if (!isLocalDiskUploadPermitted()) return false;
+
+  const tryDirs =
+    visibility === 'private'
+      ? [getLocalUploadDirectory('private'), getLocalUploadDirectory('public')]
+      : [getLocalUploadDirectory('public'), getLocalUploadDirectory('private')];
+
+  let deleted = false;
+  for (const dir of tryDirs) {
+    const resolvedDir = path.resolve(dir);
+    const resolvedPath = path.resolve(resolvedDir, filename);
+    if (!resolvedPath.startsWith(resolvedDir + path.sep)) continue;
+    try {
+      await fs.unlink(resolvedPath);
+      deleted = true;
+    } catch {
+      // ignore missing file in alternate dir
+    }
+  }
+  return deleted;
 }
 
 export async function saveSafeLocalImage(buf: Buffer, ext: 'jpg' | 'png' | 'webp') {

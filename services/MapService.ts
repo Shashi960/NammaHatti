@@ -1,4 +1,6 @@
 import { Location, createLocation } from '@/types/location';
+import { getMapsConfig } from '@/lib/config';
+import { logEvent } from '@/lib/logger';
 
 export interface RouteDistanceResult {
   distanceKm: number;
@@ -51,21 +53,78 @@ export function haversineDistanceKm(
   return Math.round(d * 100) / 100;
 }
 
-export class DefaultMapService implements IMapService {
-  private apiKey: string;
+declare global {
+  // eslint-disable-next-line no-var
+  var __waybasketMapsQuota: { dayKey: string; count: number } | undefined;
+}
 
-  constructor() {
-    this.apiKey = process.env.GOOGLE_MAPS_API_KEY || '';
+function getTodayUtcKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export function getMapsUsageSnapshot(): {
+  dayKey: string;
+  requestsUsed: number;
+  dailyRequestLimit: number;
+  routingEnabled: boolean;
+} {
+  const cfg = getMapsConfig();
+  const dayKey = getTodayUtcKey();
+  const bucket = globalThis.__waybasketMapsQuota;
+  const requestsUsed = bucket && bucket.dayKey === dayKey ? bucket.count : 0;
+  return {
+    dayKey,
+    requestsUsed,
+    dailyRequestLimit: cfg.dailyRequestLimit,
+    routingEnabled: cfg.routingEnabled,
+  };
+}
+
+export function resetMapsQuotaForTesting(): void {
+  globalThis.__waybasketMapsQuota = undefined;
+}
+
+function tryConsumePaidMapsQuota(operation: string): string | null {
+  const cfg = getMapsConfig();
+  const apiKey = (process.env.GOOGLE_MAPS_API_KEY || '').trim();
+  if (!cfg.routingEnabled || !cfg.hasServerKey || !apiKey) {
+    return null;
   }
 
+  const dayKey = getTodayUtcKey();
+  if (!globalThis.__waybasketMapsQuota || globalThis.__waybasketMapsQuota.dayKey !== dayKey) {
+    globalThis.__waybasketMapsQuota = { dayKey, count: 0 };
+  }
+
+  if (globalThis.__waybasketMapsQuota.count >= cfg.dailyRequestLimit) {
+    logEvent({
+      level: 'warn',
+      category: 'ROUTING',
+      event: 'MAPS_DAILY_QUOTA_EXCEEDED',
+      message: 'Google Maps daily request cap reached; falling back to estimate/offline mode',
+      details: {
+        operation,
+        dayKey,
+        dailyRequestLimit: cfg.dailyRequestLimit,
+      },
+    });
+    return null;
+  }
+
+  globalThis.__waybasketMapsQuota.count += 1;
+  return apiKey;
+}
+
+export class DefaultMapService implements IMapService {
   async calculateDistance(
     origin: { lat: number; lng: number },
     destination: { lat: number; lng: number }
   ): Promise<RouteDistanceResult> {
-    if (this.apiKey) {
+    const apiKey = tryConsumePaidMapsQuota('distancematrix');
+    if (apiKey) {
       try {
-        const url = `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${origin.lat},${origin.lng}&destinations=${destination.lat},${destination.lng}&key=${this.apiKey}`;
-        const res = await fetch(url);
+        const url = `https://maps.googleapis.com/maps/api/distancematrix/json?origins=${origin.lat},${origin.lng}&destinations=${destination.lat},${destination.lng}&key=${apiKey}`;
+        const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
         const data = await res.json();
         if (data.status === 'OK' && data.rows?.[0]?.elements?.[0]?.status === 'OK') {
           const element = data.rows[0].elements[0];
@@ -75,9 +134,14 @@ export class DefaultMapService implements IMapService {
             isFallback: false,
           };
         }
-      } catch (err) {
-        // Fall back gracefully
-        console.warn('Google Maps API request failed, falling back to Haversine calculation');
+      } catch (err: any) {
+        logEvent({
+          level: 'warn',
+          category: 'ROUTING',
+          event: 'DISTANCE_MATRIX_FALLBACK',
+          message: 'Google Distance Matrix unavailable; using straight-line fallback',
+          details: { error: err?.message },
+        });
       }
     }
 
@@ -101,7 +165,8 @@ export class DefaultMapService implements IMapService {
     destination: { lat: number; lng: number },
     vehicleType?: string
   ): Promise<RouteCorridorResult> {
-    if (this.apiKey) {
+    const apiKey = tryConsumePaidMapsQuota('directions');
+    if (apiKey) {
       try {
         const gMode =
           vehicleType === 'WALKING'
@@ -109,7 +174,7 @@ export class DefaultMapService implements IMapService {
             : vehicleType === 'BICYCLE'
             ? 'bicycling'
             : 'driving';
-        const url = `https://maps.googleapis.com/maps/api/directions/json?origin=${origin.lat},${origin.lng}&destination=${destination.lat},${destination.lng}&mode=${gMode}&key=${this.apiKey}`;
+        const url = `https://maps.googleapis.com/maps/api/directions/json?origin=${origin.lat},${origin.lng}&destination=${destination.lat},${destination.lng}&mode=${gMode}&key=${apiKey}`;
         const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
         const data = await res.json();
         const route0 = data?.routes?.[0];
@@ -150,8 +215,14 @@ export class DefaultMapService implements IMapService {
             geometryType: 'GOOGLE_DIRECTIONS',
           };
         }
-      } catch {
-        console.warn('Google Directions API unavailable, falling back to straight-line corridor estimate');
+      } catch (err: any) {
+        logEvent({
+          level: 'warn',
+          category: 'ROUTING',
+          event: 'DIRECTIONS_FALLBACK',
+          message: 'Google Directions unavailable; returning straight-line corridor estimate',
+          details: { error: err?.message },
+        });
       }
     }
 
@@ -166,10 +237,11 @@ export class DefaultMapService implements IMapService {
   }
 
   async geocode(address: string): Promise<Location[]> {
-    if (this.apiKey) {
+    const apiKey = tryConsumePaidMapsQuota('geocode');
+    if (apiKey) {
       try {
-        const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${this.apiKey}`;
-        const res = await fetch(url);
+        const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${apiKey}`;
+        const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
         const data = await res.json();
         if (data.status === 'OK' && data.results?.length) {
           return data.results.map((res: any) => {
@@ -261,10 +333,11 @@ export class DefaultMapService implements IMapService {
   }
 
   async reverseGeocode(lat: number, lng: number): Promise<Location> {
-    if (this.apiKey) {
+    const apiKey = tryConsumePaidMapsQuota('reverse_geocode');
+    if (apiKey) {
       try {
-        const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${this.apiKey}`;
-        const res = await fetch(url);
+        const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${apiKey}`;
+        const res = await fetch(url, { signal: AbortSignal.timeout(4500) });
         const data = await res.json();
         if (data.status === 'OK' && data.results?.[0]) {
           const res0 = data.results[0];

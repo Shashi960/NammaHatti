@@ -7,11 +7,13 @@ import { checkSharedRateLimit, getClientIp } from '@/lib/security';
 import {
   detectSafeImageType,
   getActiveStorageDriver,
+  getMaxImageUploadBytes,
+  getMaxTotalStorageBytes,
   isLocalDiskUploadPermitted,
-  MAX_IMAGE_UPLOAD_BYTES,
   storeUploadedImage,
   UploadVisibility,
 } from '@/lib/uploads';
+import { logEvent } from '@/lib/logger';
 
 const BANNED_ID_DOCUMENT_PATTERN =
   /(aadhaar|aadhar|pan_?card|passport|voter_?id|driving_?licen[cs]e|dl_?(front|back|scan|screenshot)|rc_?(book|card)|id_?card|gov_?id|identity_?doc|number_?plate|licen[cs]e_?plate|vehicle_?photo|vehicle_?rc|id_?screenshot|video_?call|video_?record)/i;
@@ -184,18 +186,39 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Uploaded file is empty' }, { status: 400 });
     }
 
-    if (fileObj.size > MAX_IMAGE_UPLOAD_BYTES) {
+    const maxBytes = getMaxImageUploadBytes();
+    if (fileObj.size > maxBytes) {
       return NextResponse.json(
-        { error: `Image exceeds maximum allowed size of ${MAX_IMAGE_UPLOAD_BYTES / (1024 * 1024)} MB` },
+        { error: `Image exceeds maximum allowed size of ${Math.round((maxBytes / (1024 * 1024)) * 100) / 100} MB` },
         { status: 413 }
       );
     }
 
     const arrayBuffer = await fileObj.arrayBuffer();
-    if (arrayBuffer.byteLength > MAX_IMAGE_UPLOAD_BYTES) {
+    if (arrayBuffer.byteLength > maxBytes) {
       return NextResponse.json(
-        { error: `Image exceeds maximum allowed size of ${MAX_IMAGE_UPLOAD_BYTES / (1024 * 1024)} MB` },
+        { error: `Image exceeds maximum allowed size of ${Math.round((maxBytes / (1024 * 1024)) * 100) / 100} MB` },
         { status: 413 }
+      );
+    }
+
+    const totalQuotaBytes = getMaxTotalStorageBytes();
+    const usageAgg = await UploadAssetModel.aggregate([
+      { $group: { _id: null, totalBytes: { $sum: '$sizeBytes' } } },
+    ]);
+    const currentTotalBytes = usageAgg[0]?.totalBytes || 0;
+    if (currentTotalBytes + arrayBuffer.byteLength > totalQuotaBytes) {
+      logEvent({
+        level: 'warn',
+        category: 'STORAGE',
+        event: 'STORAGE_QUOTA_EXCEEDED',
+        message: 'Configured storage quota reached',
+        actorId: session.userId,
+        details: { currentTotalBytes, totalQuotaBytes },
+      });
+      return NextResponse.json(
+        { error: 'Configured storage capacity limit reached. Please contact administrator.' },
+        { status: 507 }
       );
     }
 
@@ -212,6 +235,14 @@ export async function POST(req: NextRequest) {
     try {
       saved = await storeUploadedImage(buf, detected.ext, visibility, detected.mime);
     } catch (storageErr: any) {
+      logEvent({
+        level: 'error',
+        category: 'STORAGE',
+        event: 'UPLOAD_STORAGE_FAILED',
+        message: 'Upload storage adapter failed',
+        actorId: session.userId,
+        details: { purpose, error: storageErr?.message },
+      });
       return NextResponse.json(
         { error: storageErr?.message || 'Storage adapter failed', storageMode: 'UNCONFIGURED_PROD' },
         { status: 501 }
