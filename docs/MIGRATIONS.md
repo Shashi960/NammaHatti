@@ -227,4 +227,24 @@ npx tsx scripts/migrations/008-phase8-finance-and-promotions.ts --apply
 - **Isolated Restore:** `npx tsx scripts/db-restore.ts --from=<dir>` defaults to dry-run checksum verification (`RESTORED_DOCS=0`); pass `--target-db=<isolated-db> --apply` to restore into a sandbox database (production `NODE_ENV=production --apply` is blocked without `--confirm-production-restore`).
 - **Orphan Asset Pruning:** `npx tsx scripts/cleanup-uploads.ts` previews unreferenced uploads (`DRY_RUN`); pass `--apply` to delete stale orphaned records/files safely.
 
+---
+
+## Migration 009: Phase 9 Stage B Index Sync & Language Default
+
+**Script:** [`scripts/migrations/009-phase9b-stageb.ts`](../scripts/migrations/009-phase9b-stageb.ts)  
+**Target Collections:** `users`, `recurringcommutes`, `productrequests`, `travellertrips`, `notifications`
+
+### What It Does
+1. Sets `preferredLanguage: 'en'` only on existing `User` documents missing the field (preserves any existing `'kn'`/`'en'` choice).
+2. Synchronizes Phase 9 Stage B indexes (`uniq_schedule_trip_per_day`, `uniq_notification_dedupe`, `ProductRequest` geospatial & status indexes, `RecurringCommute` indexes).
+3. Never fabricates historical recurring schedules, product requests, or notifications.
+4. Verified dry-run (`ACTUAL_WRITES=0`), apply, and repeat-run idempotency (`ACTUAL_WRITES=0`) via `npm run test:phase9b`.
+
+### Run Procedure
+```powershell
+npx tsx scripts/migrations/009-phase9b-stageb.ts
+npx tsx scripts/migrations/009-phase9b-stageb.ts --apply
+```
+
+
 

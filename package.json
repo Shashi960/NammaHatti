@@ -22,6 +22,7 @@
     "test:phase7": "tsx scripts/test-phase7-custody.ts",
     "test:phase8": "tsx scripts/test-phase8-finance.ts",
     "test:phase9a": "tsx scripts/test-phase9a-readiness.ts",
+    "test:phase9b": "tsx scripts/test-phase9b-stageb.ts",
     "test:browser": "tsx scripts/test-browser-roles.ts"
   },
   "dependencies": {

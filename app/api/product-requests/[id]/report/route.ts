@@ -59,7 +59,7 @@ export async function POST(
       reporterRole: session.activeRole,
       category: 'OTHER',
       description: `Product Request ${id} abuse report: ${parsed.data.reason}`,
-      status: 'OPEN',
+      status: 'PENDING',
     });
 
     return NextResponse.json({

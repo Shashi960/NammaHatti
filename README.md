@@ -87,6 +87,7 @@ npm run test:phase6
 npm run test:phase7
 npm run test:phase8
 npm run test:phase9a
+npm run test:phase9b
 npm run test:browser
 ```
 
@@ -110,6 +111,11 @@ For detailed step-by-step instructions, see [`docs/demo-guide.md`](file:///c:/Na
 ## 📚 Complete Documentation Index
 
 All core architectural decisions and subsystem guides are located in `/docs`:
+- [Recurring Commute Schedules (Phase 9B)](file:///c:/NammaMart/docs/RECURRING_COMMUTES.md)
+- [Customer Product Requests (Phase 9B)](file:///c:/NammaMart/docs/PRODUCT_REQUESTS.md)
+- [Notification Centre (Phase 9B)](file:///c:/NammaMart/docs/NOTIFICATIONS.md)
+- [PWA & Offline Security Guide (Phase 9B)](file:///c:/NammaMart/docs/PWA_GUIDE.md)
+- [English & Kannada Localization (Phase 9B)](file:///c:/NammaMart/docs/LOCALIZATION.md)
 - [Production & Staging Deployment Guide (Phase 9A)](file:///c:/NammaMart/docs/PRODUCTION_DEPLOYMENT.md)
 - [Environment Configuration Reference (Phase 9A)](file:///c:/NammaMart/docs/ENVIRONMENT_CONFIGURATION.md)
 - [Database Backup, Replica Set & Recovery (Phase 9A)](file:///c:/NammaMart/docs/DATABASE_BACKUP_RESTORE.md)
