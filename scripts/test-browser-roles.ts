@@ -1393,7 +1393,7 @@ async function run() {
         fullPage: false,
       });
       assert(
-        await admPage.locator('text=Urgent Dedicated Delivery Tier').isVisible(),
+        await admPage.getByRole('heading', { name: 'Urgent Dedicated Delivery Tier' }).isVisible(),
         'Admin finances, risk-alerts scan, and versioned pricing/promotions UI load cleanly'
       );
 
