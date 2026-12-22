@@ -66,6 +66,21 @@ export async function POST(req: NextRequest) {
 
     await connectDB();
 
+    const { BusinessRulesModel } = await import('@/models/BusinessRules');
+    const rulesDoc: any = await BusinessRulesModel.findOne().lean();
+    if (applicationType === 'SHOP_OWNER' && rulesDoc?.shopOnboardingEnabled === false) {
+      return NextResponse.json(
+        { error: 'Shop onboarding applications are temporarily paused by administrator.' },
+        { status: 403 }
+      );
+    }
+    if (applicationType === 'DELIVERY_PARTNER' && rulesDoc?.partnerOnboardingEnabled === false) {
+      return NextResponse.json(
+        { error: 'Delivery partner onboarding applications are temporarily paused by administrator.' },
+        { status: 403 }
+      );
+    }
+
     if (applicationType === 'SHOP_OWNER') {
       const parsed = shopRegisterSchema.safeParse(body);
       if (!parsed.success) {

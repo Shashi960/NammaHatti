@@ -29,6 +29,14 @@ export interface BusinessRulesConfig {
   orderMatchRadiusKm: number; // 5 km match proximity
   maxPackageCapacity: number; // default 10 packages
   maxRouteDistanceKm: number; // 50 km
+  serviceableLocalitiesNote: string;
+  shopOnboardingEnabled: boolean;
+  partnerOnboardingEnabled: boolean;
+  maxActiveOrdersPerCustomer: number; // 0 = unlimited
+  maxActiveOrdersPerPartner: number; // 0 = unlimited
+  supportEmail: string;
+  supportPhone: string;
+  supportHours: string;
   updatedAt: Date;
   updatedBy: string;
 }
@@ -63,6 +71,15 @@ export const DEFAULT_BUSINESS_RULES: BusinessRulesConfig = {
   orderMatchRadiusKm: 5,
   maxPackageCapacity: 10,
   maxRouteDistanceKm: 50,
+  serviceableLocalitiesNote:
+    'Serviceable areas are dynamically determined by verified stores and approved partner residential localities.',
+  shopOnboardingEnabled: true,
+  partnerOnboardingEnabled: true,
+  maxActiveOrdersPerCustomer: 20,
+  maxActiveOrdersPerPartner: 15,
+  supportEmail: 'support@waybasket.local',
+  supportPhone: 'In-app Support Center',
+  supportHours: '08:00 - 20:00 Local Time',
   updatedAt: new Date(),
   updatedBy: 'system',
 };

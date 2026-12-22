@@ -208,6 +208,56 @@ export default function AdminSettingsPage() {
           </div>
         </div>
 
+        <div className="border-t border-slate-100 pt-4 space-y-4">
+          <h2 className="text-sm font-bold text-slate-900">Pilot Onboarding, Active Caps & Support Contacts</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="flex items-center gap-2 rounded-lg border border-slate-200 p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={rules.shopOnboardingEnabled ?? true}
+                onChange={(e) => setRules({ ...rules, shopOnboardingEnabled: e.target.checked })}
+              />
+              <span className="font-semibold text-slate-800">Allow Shop Onboarding Applications</span>
+            </label>
+            <label className="flex items-center gap-2 rounded-lg border border-slate-200 p-3 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={rules.partnerOnboardingEnabled ?? true}
+                onChange={(e) => setRules({ ...rules, partnerOnboardingEnabled: e.target.checked })}
+              />
+              <span className="font-semibold text-slate-800">Allow Delivery Partner Onboarding Applications</span>
+            </label>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Max Active Orders / Customer (0 = unlimited)</label>
+              <input type="number" min={0} max={100} value={rules.maxActiveOrdersPerCustomer ?? 20} onChange={(e) => setRules({ ...rules, maxActiveOrdersPerCustomer: Number(e.target.value) })} className="w-full rounded border border-slate-300 p-2" />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Max Active Orders / Partner (0 = unlimited)</label>
+              <input type="number" min={0} max={100} value={rules.maxActiveOrdersPerPartner ?? 15} onChange={(e) => setRules({ ...rules, maxActiveOrdersPerPartner: Number(e.target.value) })} className="w-full rounded border border-slate-300 p-2" />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Support Email</label>
+              <input type="text" value={rules.supportEmail || ''} onChange={(e) => setRules({ ...rules, supportEmail: e.target.value })} className="w-full rounded border border-slate-300 p-2" />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Support Contact / Channel</label>
+              <input type="text" value={rules.supportPhone || ''} onChange={(e) => setRules({ ...rules, supportPhone: e.target.value })} className="w-full rounded border border-slate-300 p-2" />
+            </div>
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Support Hours</label>
+              <input type="text" value={rules.supportHours || ''} onChange={(e) => setRules({ ...rules, supportHours: e.target.value })} className="w-full rounded border border-slate-300 p-2" />
+            </div>
+          </div>
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Serviceable Localities Policy Note (Dynamic Pilot Coverage)</label>
+            <input type="text" value={rules.serviceableLocalitiesNote || ''} onChange={(e) => setRules({ ...rules, serviceableLocalitiesNote: e.target.value })} className="w-full rounded border border-slate-300 p-2" />
+          </div>
+        </div>
+
         <button type="submit" disabled={saving} className="rounded-full bg-[#0f766e] px-6 py-2.5 font-bold text-white hover:bg-teal-800 disabled:opacity-50">
           {saving ? 'Saving...' : 'Save Configuration (Creates New Version)'}
         </button>

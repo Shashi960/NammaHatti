@@ -1,0 +1,60 @@
+name: WayBasket CI Verification
+
+on:
+  push:
+    branches: [main, feat/waybasket-tier1]
+  pull_request:
+    branches: [main, feat/waybasket-tier1]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval 'db.adminCommand(\"ping\")'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      NODE_ENV: test
+      REQUIRE_DB_TRANSACTIONS: "false"
+      ALLOW_MOCK_INTEGRATIONS: "true"
+      ALLOW_HTTP_LOCAL: "true"
+      ALLOW_LOCAL_UPLOADS: "true"
+      JWT_SECRET: "ci_test_only_jwt_secret_minimum_64_characters_long_00000000000001"
+      PIN_SECRET: "ci_test_only_pin_secret_distinct_64_characters_long_00000000000002"
+      MONGODB_URI: "mongodb://127.0.0.1:27017/waybasket_ci"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run TypeScript type check
+        run: npx tsc --noEmit
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build production Next.js bundle
+        run: npm run build
+
+      - name: Audit npm dependencies
+        run: npm audit --audit-level=high

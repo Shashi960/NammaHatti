@@ -34,6 +34,18 @@ const BusinessRulesSchema = new Schema<IBusinessRules>(
     orderMatchRadiusKm: { type: Number, default: 5 },
     maxPackageCapacity: { type: Number, default: 10 },
     maxRouteDistanceKm: { type: Number, default: 50 },
+    serviceableLocalitiesNote: {
+      type: String,
+      default:
+        'Serviceable areas are dynamically determined by verified stores and approved partner residential localities.',
+    },
+    shopOnboardingEnabled: { type: Boolean, default: true },
+    partnerOnboardingEnabled: { type: Boolean, default: true },
+    maxActiveOrdersPerCustomer: { type: Number, default: 20 },
+    maxActiveOrdersPerPartner: { type: Number, default: 15 },
+    supportEmail: { type: String, default: 'support@waybasket.local' },
+    supportPhone: { type: String, default: 'In-app Support Center' },
+    supportHours: { type: String, default: '08:00 - 20:00 Local Time' },
     updatedBy: { type: String, default: 'system' },
   },
   { timestamps: true }

@@ -361,6 +361,21 @@ export async function POST(req: NextRequest) {
         }
 
         const rules = await pricingService.getRules();
+        if (rules.maxActiveOrdersPerCustomer > 0) {
+          const activeCustomerOrders = await OrderModel.countDocuments(
+            {
+              customerId: session.userId,
+              orderStatus: { $nin: ['DELIVERED', 'COMPLETED', 'CANCELLED', 'REFUNDED'] },
+            },
+            opt
+          );
+          if (activeCustomerOrders + loadedShopEntries.length > rules.maxActiveOrdersPerCustomer) {
+            throw new CheckoutClientError(
+              `Active order limit reached (${rules.maxActiveOrdersPerCustomer}). Please wait for existing active orders to complete.`,
+              400
+            );
+          }
+        }
         const quote = await pricingService.calculateCheckoutQuote({
           shopOrders: loadedShopEntries.map((s) => ({
             shopId: s.shopId,

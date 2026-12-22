@@ -403,6 +403,16 @@ export function toBusinessRulesDTO(rules: any) {
     orderMatchRadiusKm: rules.orderMatchRadiusKm,
     maxPackageCapacity: rules.maxPackageCapacity,
     maxRouteDistanceKm: rules.maxRouteDistanceKm,
+    serviceableLocalitiesNote:
+      rules.serviceableLocalitiesNote ||
+      'Serviceable areas are dynamically determined by verified stores and approved partner residential localities.',
+    shopOnboardingEnabled: rules.shopOnboardingEnabled ?? true,
+    partnerOnboardingEnabled: rules.partnerOnboardingEnabled ?? true,
+    maxActiveOrdersPerCustomer: rules.maxActiveOrdersPerCustomer ?? 20,
+    maxActiveOrdersPerPartner: rules.maxActiveOrdersPerPartner ?? 15,
+    supportEmail: rules.supportEmail || 'support@waybasket.local',
+    supportPhone: rules.supportPhone || 'In-app Support Center',
+    supportHours: rules.supportHours || '08:00 - 20:00 Local Time',
     updatedBy: rules.updatedBy || '',
     updatedAt: rules.updatedAt,
   };

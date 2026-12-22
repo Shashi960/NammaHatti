@@ -145,6 +145,32 @@ export async function PUT(req: NextRequest) {
     if (body.maxRouteDistanceKm !== undefined) {
       rules.maxRouteDistanceKm = Math.max(1, Number(body.maxRouteDistanceKm));
     }
+    if (body.serviceableLocalitiesNote !== undefined) {
+      rules.serviceableLocalitiesNote = String(body.serviceableLocalitiesNote || '').trim().slice(0, 500);
+    }
+    if (body.shopOnboardingEnabled !== undefined) {
+      rules.shopOnboardingEnabled = Boolean(body.shopOnboardingEnabled);
+    }
+    if (body.partnerOnboardingEnabled !== undefined) {
+      rules.partnerOnboardingEnabled = Boolean(body.partnerOnboardingEnabled);
+    }
+    if (body.maxActiveOrdersPerCustomer !== undefined) {
+      const v = Math.floor(Number(body.maxActiveOrdersPerCustomer));
+      rules.maxActiveOrdersPerCustomer = Number.isFinite(v) ? Math.min(Math.max(0, v), 100) : 20;
+    }
+    if (body.maxActiveOrdersPerPartner !== undefined) {
+      const v = Math.floor(Number(body.maxActiveOrdersPerPartner));
+      rules.maxActiveOrdersPerPartner = Number.isFinite(v) ? Math.min(Math.max(0, v), 100) : 15;
+    }
+    if (body.supportEmail !== undefined) {
+      rules.supportEmail = String(body.supportEmail || '').trim().slice(0, 120);
+    }
+    if (body.supportPhone !== undefined) {
+      rules.supportPhone = String(body.supportPhone || '').trim().slice(0, 60);
+    }
+    if (body.supportHours !== undefined) {
+      rules.supportHours = String(body.supportHours || '').trim().slice(0, 80);
+    }
 
     rules.ruleVersion = prevVersion + 1;
     rules.updatedBy = session.email;

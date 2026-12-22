@@ -501,9 +501,28 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
     const rulesDoc: any = await BusinessRulesModel.findOne().lean();
     const matchRadiusKm = rulesDoc?.orderMatchRadiusKm || DEFAULT_BUSINESS_RULES.orderMatchRadiusKm;
     const partnerMaxRadiusKm = rulesDoc?.partnerMaxRadiusKm || DEFAULT_BUSINESS_RULES.partnerMaxRadiusKm;
+    const maxActivePartnerOrders =
+      typeof rulesDoc?.maxActiveOrdersPerPartner === 'number'
+        ? rulesDoc.maxActiveOrdersPerPartner
+        : DEFAULT_BUSINESS_RULES.maxActiveOrdersPerPartner;
 
     const { result } = await runWithTransaction(async (session) => {
       const opt = session ? { session } : {};
+
+      if (maxActivePartnerOrders > 0) {
+        const currentPartnerActive = await OrderModel.countDocuments(
+          {
+            travellerId,
+            orderStatus: { $nin: ['DELIVERED', 'COMPLETED', 'CANCELLED', 'REFUNDED'] },
+          },
+          opt
+        );
+        if (currentPartnerActive + uniqueOrderIds.length > maxActivePartnerOrders) {
+          throw new Error(
+            `Partner active order limit reached (${maxActivePartnerOrders}). Complete active deliveries before accepting more.`
+          );
+        }
+      }
 
       const trip: any = await TravellerTripModel.findById(tripId, null, opt).lean();
       if (!trip) {
