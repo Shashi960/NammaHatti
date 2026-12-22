@@ -21,6 +21,8 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { LanguageSwitcher } from '@/components/i18n/LanguageSwitcher';
+import { useLanguage } from '@/context/LanguageContext';
 
 const ADMIN_NAV = [
   { label: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard },
@@ -39,6 +41,7 @@ const ADMIN_NAV = [
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
+  const { t } = useLanguage();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'WayBasket';
@@ -57,6 +60,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
           {/* Admin session is isolated: NO marketplace RoleSwitcher */}
           <div className="flex items-center gap-3">
+            <LanguageSwitcher compact />
             <span className="hidden sm:inline text-xs text-slate-300">{user?.email}</span>
             <button
               type="button"
@@ -64,7 +68,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
               className="hidden md:inline-flex items-center gap-1 rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-600/80 transition-colors"
             >
               <LogOut className="h-3.5 w-3.5" />
-              <span>Sign Out</span>
+              <span>{t('nav.signOut', 'Sign Out')}</span>
             </button>
             <button
               type="button"

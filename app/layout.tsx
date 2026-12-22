@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { AuthProvider } from '@/context/AuthContext';
+import { LanguageProvider } from '@/context/LanguageContext';
 import { LocationProvider } from '@/context/LocationContext';
 import { CartProvider } from '@/context/CartContext';
 import { PublicStorefrontChrome } from '@/components/shells/PublicStorefrontChrome';
@@ -45,14 +46,16 @@ export default function RootLayout({
         <meta name="theme-color" content="#0f766e" />
       </head>
       <body className="flex flex-col min-h-screen bg-[#f8fafc] text-[#0f172a]">
-        <AuthProvider>
-          <LocationProvider>
-            <CartProvider>
-              <PwaClient />
-              <PublicStorefrontChrome>{children}</PublicStorefrontChrome>
-            </CartProvider>
-          </LocationProvider>
-        </AuthProvider>
+        <LanguageProvider>
+          <AuthProvider>
+            <LocationProvider>
+              <CartProvider>
+                <PwaClient />
+                <PublicStorefrontChrome>{children}</PublicStorefrontChrome>
+              </CartProvider>
+            </LocationProvider>
+          </AuthProvider>
+        </LanguageProvider>
       </body>
     </html>
   );

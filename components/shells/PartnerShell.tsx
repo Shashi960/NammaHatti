@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { RoleSwitcher } from './RoleSwitcher';
+import { LanguageSwitcher } from '@/components/i18n/LanguageSwitcher';
 
 const PARTNER_FULL_NAV = [
   { label: 'Home', href: '/partner/home', icon: Home },
@@ -89,6 +90,7 @@ export function PartnerShell({
           </div>
 
           <div className="flex items-center gap-2.5">
+            <LanguageSwitcher compact />
             <RoleSwitcher compact />
             <span className="hidden md:inline text-xs text-slate-300">{user?.name}</span>
             <button

@@ -24,6 +24,8 @@ import { useLocation } from '@/context/LocationContext';
 import { useCart } from '@/context/CartContext';
 import { LocationPicker } from '@/components/maps/LocationPicker';
 import { RoleSwitcher } from './RoleSwitcher';
+import { LanguageSwitcher } from '@/components/i18n/LanguageSwitcher';
+import { useLanguage } from '@/context/LanguageContext';
 
 const CUSTOMER_NAV = [
   { label: 'Home', href: '/customer/home', icon: Home, match: ['/customer/home', '/customer/dashboard', '/'] },
@@ -42,6 +44,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
   const { currentLocation, hasCustomLocation, setCurrentLocation } = useLocation();
   const { totalItems } = useCart();
+  const { t } = useLanguage();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [showLocationModal, setShowLocationModal] = useState(false);
@@ -70,7 +73,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
                 <span className="text-xl sm:text-2xl font-black italic tracking-tight text-white">
                   {brandName}
                 </span>
-                <span className="text-[10px] text-teal-200 font-semibold">{brandTagline}</span>
+                <span className="text-[10px] text-teal-200 font-semibold">{t('brand.tagline', brandTagline)}</span>
               </Link>
 
               <button
@@ -106,6 +109,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
             </form>
 
             <div className="flex items-center gap-2 sm:gap-3">
+              <LanguageSwitcher compact />
               <RoleSwitcher compact />
 
               <Link
@@ -113,7 +117,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
                 className="relative flex items-center gap-1 rounded-full bg-white/10 px-3 py-1.5 text-xs font-bold hover:bg-white/20"
               >
                 <ShoppingBag className="h-4 w-4" />
-                <span className="hidden sm:inline">Cart</span>
+                <span className="hidden sm:inline">{t('nav.cart', 'Cart')}</span>
                 {totalItems > 0 && (
                   <span className="rounded-full bg-[#e11d48] px-1.5 py-0.5 text-[10px] font-bold text-white leading-none">
                     {totalItems}
