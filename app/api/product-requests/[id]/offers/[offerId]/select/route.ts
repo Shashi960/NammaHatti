@@ -69,7 +69,14 @@ export async function POST(
       const unitPriceRupees = fromPaise(offer.confirmedPricePaise);
       let linkedProduct: any = null;
       if (offer.linkedProductId && mongoose.Types.ObjectId.isValid(offer.linkedProductId)) {
-        linkedProduct = await ProductModel.findById(offer.linkedProductId, null, opt);
+        const candidate: any = await ProductModel.findById(offer.linkedProductId, null, opt);
+        if (
+          candidate &&
+          candidate.shopId === offer.shopId &&
+          String(candidate.description || '').includes(offer.offerId)
+        ) {
+          linkedProduct = candidate;
+        }
       }
       if (!linkedProduct) {
         const slugCat = String(requestDoc.category || 'other')

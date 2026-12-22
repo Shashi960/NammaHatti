@@ -200,7 +200,12 @@ export async function POST(
       { status: 201 }
     );
   } catch (err: any) {
-    if (err?.code === 11000) {
+    if (
+      err?.code === 11000 ||
+      err?.code === 112 ||
+      String(err?.message || '').includes('WriteConflict') ||
+      String(err?.message || '').includes('Write conflict')
+    ) {
       return NextResponse.json(
         { error: 'Trip already activated concurrently for this schedule and date.' },
         { status: 409 }

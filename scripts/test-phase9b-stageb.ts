@@ -444,6 +444,29 @@ async function run() {
       '[3b] Overlapping commute time window on same date is rejected (409)'
     );
 
+    // Concurrent activation race on same schedule + date -> strictly 1 winner (201), 1 conflict (409)
+    const raceDate = nextIsoDateForWeekday(4, 1);
+    const [raceA, raceB] = await Promise.all([
+      httpReq(`/api/partner/schedules/${schedId}/activate`, {
+        method: 'POST',
+        cookie: pOkCookie,
+        body: { travelDate: raceDate },
+      }),
+      httpReq(`/api/partner/schedules/${schedId}/activate`, {
+        method: 'POST',
+        cookie: pOkCookie,
+        body: { travelDate: raceDate },
+      }),
+    ]);
+    if (raceA.data?.trip?._id) createdTripIds.push(raceA.data.trip._id);
+    if (raceB.data?.trip?._id) createdTripIds.push(raceB.data.trip._id);
+    const raceStatuses = [raceA.status, raceB.status].sort();
+    assert(
+      raceStatuses[0] === 201 && raceStatuses[1] === 409,
+      '[3c] Concurrent recurring trip activation allows 1 winner (201) and blocks duplicate (409)',
+      `statuses=${raceStatuses.join(',')}`
+    );
+
     await httpReq(`/api/partner/schedules/${sched2Id}`, {
       method: 'PATCH',
       cookie: pOkCookie,
@@ -546,13 +569,28 @@ async function run() {
     });
     assert(expiredSelectRes.status === 400, '[7] Expired shop offer selection rejected (400)');
 
-    // Restore valid expiry & select offer -> returns cartItem, creates zero paid orders
+    // Verify unrelated catalog product cannot be overwritten if linkedProductId points to it
+    const unrelatedProd: any = await ProductModel.create({
+      shopId: shopA._id.toString(),
+      name: `Unrelated Catalog Item ${tag}`,
+      description: 'Existing catalog item',
+      categoryId: 'grocery',
+      categoryName: 'Grocery & Essentials',
+      price: 250,
+      stock: 42,
+      unit: '1 kg',
+      weightKg: 1,
+      availability: 'IN_STOCK',
+    });
+    createdProductIds.push(unrelatedProd._id.toString());
+
     await ProductRequestModel.updateOne(
       { _id: prId, 'offers.offerId': offerId },
       {
         $set: {
           'offers.$.expiresAt': new Date(Date.now() + 86400000),
           'offers.$.status': 'ACTIVE',
+          'offers.$.linkedProductId': unrelatedProd._id.toString(),
         },
       }
     );
@@ -562,14 +600,18 @@ async function run() {
       cookie: custCookie,
     });
     const ordersAfterSelect = await OrderModel.countDocuments({ customerId: custUser._id.toString() });
+    const unrelatedAfter: any = await ProductModel.findById(unrelatedProd._id).lean();
     if (selectRes.data?.cartItem?.productId) {
       createdProductIds.push(selectRes.data.cartItem.productId);
     }
     assert(
       selectRes.status === 200 &&
         ordersBeforeSelect === ordersAfterSelect &&
-        selectRes.data?.cartItem?.price === 95,
-      '[8] Selecting offer returns cartItem at confirmed price without creating paid order'
+        selectRes.data?.cartItem?.price === 95 &&
+        selectRes.data?.cartItem?.productId !== unrelatedProd._id.toString() &&
+        unrelatedAfter?.price === 250 &&
+        unrelatedAfter?.stock === 42,
+      '[8] Selecting offer returns cartItem at confirmed price without creating paid order or overwriting unrelated product'
     );
 
     // Server-side checkout works through existing ACID checkout
