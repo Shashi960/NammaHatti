@@ -2,7 +2,11 @@ export type AppLanguage = 'en' | 'kn';
 
 export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
   en: {
-    'brand.tagline': 'Local Shops. Smarter Routes.',
+    'brand.name': 'Namma Pete',
+    'brand.business': 'NammaPete Business',
+    'brand.partner': 'NammaPete Partner',
+    'brand.admin': 'NammaPete Admin',
+    'brand.tagline': 'Local Shops. Local Journeys. Local Connections.',
     'nav.home': 'Home',
     'nav.categories': 'Categories',
     'nav.shops': 'Shops',
@@ -60,7 +64,11 @@ export const TRANSLATIONS: Record<AppLanguage, Record<string, string>> = {
     'lang.switchLabel': 'Language',
   },
   kn: {
-    'brand.tagline': 'ಸ್ಥಳೀಯ ಅಂಗಡಿಗಳು. ಸ್ಮಾರ್ಟ್ ಮಾರ್ಗಗಳು.',
+    'brand.name': 'ನಮ್ಮ ಪೇಟೆ',
+    'brand.business': 'ನಮ್ಮ ಪೇಟೆ ವ್ಯಾಪಾರ',
+    'brand.partner': 'ನಮ್ಮ ಪೇಟೆ ವಿತರಣಾ ಪಾಲುದಾರ',
+    'brand.admin': 'ನಮ್ಮ ಪೇಟೆ ನಿರ್ವಹಣೆ',
+    'brand.tagline': 'ನಮ್ಮ ಊರು, ನಮ್ಮ ಅಂಗಡಿ, ನಮ್ಮ ಪೇಟೆ.',
     'nav.home': 'ಮುಖಪುಟ',
     'nav.categories': 'ವರ್ಗಗಳು',
     'nav.shops': 'ಅಂಗಡಿಗಳು',

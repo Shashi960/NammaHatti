@@ -81,12 +81,12 @@ export function PwaClient() {
       )}
 
       {updateWaiting && (
-        <div className="fixed bottom-16 right-4 z-[90] rounded-xl bg-slate-900 text-white px-4 py-2.5 text-xs shadow-xl flex items-center gap-3">
-          <span>New WayBasket version ready.</span>
+        <div className="fixed bottom-16 right-4 z-[90] rounded-xl bg-[#17251D] text-white px-4 py-2.5 text-xs shadow-xl flex items-center gap-3">
+          <span>New NammaPete version ready.</span>
           <button
             type="button"
             onClick={handleUpdate}
-            className="inline-flex items-center gap-1 rounded-full bg-teal-500 px-3 py-1 font-bold text-slate-950 hover:bg-teal-400"
+            className="inline-flex items-center gap-1 rounded-full bg-[#F97316] px-3 py-1 font-bold text-white hover:bg-orange-600"
           >
             <RefreshCw className="h-3 w-3" /> Update
           </button>
@@ -94,16 +94,16 @@ export function PwaClient() {
       )}
 
       {installPrompt && !dismissInstall && (
-        <div className="fixed bottom-16 left-4 z-[90] max-w-xs rounded-xl border border-teal-200 bg-white p-3 shadow-xl text-xs flex items-center gap-2.5">
-          <Download className="h-4 w-4 text-[#0f766e] shrink-0" />
+        <div className="fixed bottom-16 left-4 z-[90] max-w-xs rounded-xl border border-emerald-200 bg-white p-3 shadow-xl text-xs flex items-center gap-2.5">
+          <Download className="h-4 w-4 text-[#14532D] shrink-0" />
           <div className="flex-1">
-            <p className="font-bold text-slate-900">Install WayBasket</p>
-            <p className="text-[11px] text-slate-500">Quick access on mobile home screen.</p>
+            <p className="font-bold text-[#17251D]">Install NammaPete</p>
+            <p className="text-[11px] text-[#4B5E52]">Quick access on mobile home screen.</p>
           </div>
           <button
             type="button"
             onClick={() => void handleInstall()}
-            className="rounded-full bg-[#0f766e] px-3 py-1 font-bold text-white"
+            className="rounded-full bg-[#14532D] px-3 py-1 font-bold text-white"
           >
             Install
           </button>

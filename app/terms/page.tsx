@@ -2,7 +2,7 @@ import React from 'react';
 import Link from 'next/link';
 
 export default function DraftTermsPage() {
-  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'WayBasket';
+  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'NammaPete';
   return (
     <div className="mx-auto max-w-3xl px-4 py-10 space-y-6">
       <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 font-semibold">

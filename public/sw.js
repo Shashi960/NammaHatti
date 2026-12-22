@@ -1,12 +1,15 @@
-// WayBasket Service Worker (Strict Public-Asset Allowlist)
+// NammaPete Service Worker (Strict Public-Asset Allowlist)
 // Security guarantee:
 // - NEVER caches /api/* responses, authenticated HTML, financial records, PINs,
 //   customer addresses, partner GPS coordinates, or private evidence.
 // - NEVER queues offline financial transactions, pickup confirmations, or delivery PINs.
 
-const CACHE_NAME = 'waybasket-public-v1';
+const CACHE_NAME = 'nammapete-public-v2';
 const PUBLIC_PRECACHE_ALLOWLIST = [
   '/manifest.json',
+  '/brand/icon-192.png',
+  '/brand/icon-512.png',
+  '/brand/nammapete-icon.png',
   '/icon-192.png',
   '/icon-512.png',
   '/placeholder-product.svg',
@@ -61,7 +64,7 @@ self.addEventListener('fetch', (event) => {
         () =>
           new Response(
             JSON.stringify({
-              error: 'Internet connection required. WayBasket never queues financial, pickup, or delivery PIN actions offline.',
+              error: 'Internet connection required. NammaPete never queues financial, pickup, or delivery PIN actions offline.',
               offline: true,
             }),
             { status: 503, headers: { 'Content-Type': 'application/json' } }
