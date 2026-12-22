@@ -22,7 +22,7 @@ function RegisterForm() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'WayBasket';
+  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'NammaPete';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

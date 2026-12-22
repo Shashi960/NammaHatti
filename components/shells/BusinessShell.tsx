@@ -23,6 +23,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { useBusinessStore } from '@/context/BusinessStoreContext';
 import { RoleSwitcher } from './RoleSwitcher';
+import { BrandLogo } from '@/components/BrandLogo';
 import { LanguageSwitcher } from '@/components/i18n/LanguageSwitcher';
 import { useLanguage } from '@/context/LanguageContext';
 
@@ -46,10 +47,9 @@ export function BusinessShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
   const { stores, selectedStore, selectedStoreId, setSelectedStoreId } = useBusinessStore();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'WayBasket';
   const verificationStatus = selectedStore?.verificationStatus;
 
   const isNavActive = (href: string, exact?: boolean) => {
@@ -58,17 +58,12 @@ export function BusinessShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900" data-shell="business">
-      <header className="sticky top-0 z-40 bg-slate-900 text-white border-b border-slate-800 shadow-sm">
-        <div className="mx-auto max-w-7xl px-4 py-3 flex items-center justify-between gap-3">
+    <div className="min-h-screen flex flex-col bg-[#FBF9F4] text-[#17251D]" data-shell="business">
+      <header className="sticky top-0 z-40 bg-[#17251D] text-white border-b border-emerald-950 shadow-sm">
+        <div className="mx-auto max-w-7xl px-4 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <Link href="/business/dashboard" className="flex items-center gap-2 shrink-0">
-              <span className="text-lg font-black italic tracking-tight text-white">
-                {brandName}
-              </span>
-              <span className="rounded-full bg-[#0f766e] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-                Business
-              </span>
+            <Link href="/business/dashboard" className="flex items-center shrink-0">
+              <BrandLogo role="business" lang={lang} size="sm" />
             </Link>
 
             {stores.length > 0 && (

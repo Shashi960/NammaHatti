@@ -21,6 +21,8 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { RoleSwitcher } from './RoleSwitcher';
 import { LanguageSwitcher } from '@/components/i18n/LanguageSwitcher';
+import { useLanguage } from '@/context/LanguageContext';
+import { BrandLogo } from '@/components/BrandLogo';
 
 const PARTNER_FULL_NAV = [
   { label: 'Home', href: '/partner/home', icon: Home },
@@ -55,9 +57,9 @@ export function PartnerShell({
 }) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
+  const { lang } = useLanguage();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'WayBasket';
   const isApproved = kycStatus === 'VERIFIED';
   const navItems = isApproved ? PARTNER_FULL_NAV : PARTNER_PENDING_NAV;
   const mobileBottomItems = isApproved
@@ -71,17 +73,12 @@ export function PartnerShell({
     : PARTNER_PENDING_NAV.slice(0, 5);
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900" data-shell="partner">
-      <header className="sticky top-0 z-40 bg-[#0f172a] text-white border-b border-slate-800 shadow-sm">
-        <div className="mx-auto max-w-7xl px-4 py-3 flex items-center justify-between gap-3">
+    <div className="min-h-screen flex flex-col bg-[#FBF9F4] text-[#17251D]" data-shell="partner">
+      <header className="sticky top-0 z-40 bg-[#17251D] text-white border-b border-emerald-950 shadow-sm">
+        <div className="mx-auto max-w-7xl px-4 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Link href="/partner/home" className="flex items-center gap-2 shrink-0">
-              <span className="text-lg font-black italic tracking-tight text-white">
-                {brandName}
-              </span>
-              <span className="rounded-full bg-[#ea580c] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-                Partner
-              </span>
+            <Link href="/partner/home" className="flex items-center shrink-0">
+              <BrandLogo role="partner" lang={lang} size="sm" />
             </Link>
             {localitySummary && (
               <span className="hidden sm:inline truncate text-xs text-slate-300 border-l border-slate-700 pl-3">

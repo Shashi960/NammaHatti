@@ -291,7 +291,7 @@ export default function CartCheckoutPage() {
                   <p className="text-[11px] text-slate-500 truncate max-w-sm sm:max-w-md mt-0.5">
                     {hasCustomLocation
                       ? currentLocation.formattedAddress
-                      : 'Select your delivery location so WayBasket can validate store distance and fulfilment.'}
+                      : 'Select your delivery location so NammaPete can validate store distance and fulfilment.'}
                   </p>
                 </div>
               </div>

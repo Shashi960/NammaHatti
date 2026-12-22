@@ -438,7 +438,7 @@ export default function ShopDetailPage() {
               </button>
             </div>
             <p className="text-[11px] text-slate-500">
-              Your report goes privately to WayBasket Administrators for investigation. Your identity is not shared with the shop owner.
+              Your report goes privately to NammaPete Administrators for investigation. Your identity is not shared with the shop owner.
             </p>
             {reportError && (
               <div className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-700">{reportError}</div>

@@ -72,7 +72,7 @@ export default function MyStoresPage() {
             <span>My Stores</span>
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Manage multiple independent stores under your WayBasket Business owner account. Each store requires independent admin verification.
+            Manage multiple independent stores under your NammaPete Business owner account. Each store requires independent admin verification.
           </p>
         </div>
 

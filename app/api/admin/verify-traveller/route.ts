@@ -225,8 +225,8 @@ export async function POST(req: NextRequest) {
       ADDITIONAL_INFORMATION_REQUIRED: `More information requested before partner approval: ${effectiveReason}`,
       VERIFIED:
         previousStatus === 'SUSPENDED'
-          ? `Your WayBasket delivery partner account has been reinstated (${effectiveReason}). You can resume deliveries.`
-          : 'Your WayBasket delivery partner verification is approved! You can now declare trips and accept route pools.',
+          ? `Your NammaPete delivery partner account has been reinstated (${effectiveReason}). You can resume deliveries.`
+          : 'Your NammaPete delivery partner verification is approved! You can now declare trips and accept route pools.',
       REJECTED: `Your delivery partner application was declined: ${effectiveReason}`,
       SUSPENDED: `Your delivery partner privileges have been suspended: ${effectiveReason}. Historical earnings are preserved while active packages are reviewed.`,
     };

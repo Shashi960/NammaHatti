@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { LanguageSwitcher } from '@/components/i18n/LanguageSwitcher';
+import { BrandLogo } from '@/components/BrandLogo';
 import { useLanguage } from '@/context/LanguageContext';
 
 const ADMIN_NAV = [
@@ -43,21 +44,15 @@ const ADMIN_NAV = [
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'WayBasket';
-
   return (
-    <div className="min-h-screen flex flex-col bg-slate-100 text-slate-900" data-shell="admin">
-      <header className="sticky top-0 z-40 bg-slate-950 text-white border-b border-slate-800 shadow-sm">
-        <div className="mx-auto max-w-[1400px] px-4 py-3 flex items-center justify-between gap-3">
-          <Link href="/admin/dashboard" className="flex items-center gap-2.5">
-            <Shield className="h-5 w-5 text-emerald-400" />
-            <span className="text-lg font-black tracking-tight">{brandName}</span>
-            <span className="rounded-full bg-emerald-600/20 border border-emerald-500/40 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
-              Admin
-            </span>
+    <div className="min-h-screen flex flex-col bg-[#FBF9F4] text-[#17251D]" data-shell="admin">
+      <header className="sticky top-0 z-40 bg-[#0C3B1F] text-white border-b border-emerald-950 shadow-sm">
+        <div className="mx-auto max-w-[1400px] px-4 py-2.5 flex items-center justify-between gap-3">
+          <Link href="/admin/dashboard" className="flex items-center">
+            <BrandLogo role="admin" lang={lang} size="sm" />
           </Link>
 
           {/* Admin session is isolated: NO marketplace RoleSwitcher */}

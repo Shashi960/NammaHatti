@@ -349,7 +349,7 @@ export default function PartnerVerificationPage() {
               Delivery operations become available only after administrator approval.
             </p>
             <p className="leading-relaxed">
-              During pilot onboarding, WayBasket administrators verify identity manually (in-person or via a <strong>LIVE video call only</strong> — nothing is recorded or stored, and no ID screenshots may be uploaded) and call or visit to verify mobile contact. Manual review is an operational trust check and not government-certified KYC.
+              During pilot onboarding, NammaPete administrators verify identity manually (in-person or via a <strong>LIVE video call only</strong> — nothing is recorded or stored, and no ID screenshots may be uploaded) and call or visit to verify mobile contact. Manual review is an operational trust check and not government-certified KYC.
             </p>
             {profile?.additionalInfoRequest && (
               <p className="rounded bg-white border border-amber-300 p-2 font-semibold mt-1">
@@ -589,7 +589,7 @@ export default function PartnerVerificationPage() {
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-[11px] text-slate-600">
           <p className="font-bold text-slate-800">No Document or Vehicle Photo Uploads Required</p>
           <p>
-            Under WayBasket pilot privacy rules, only your profile photograph above may be uploaded. Residence, identity, and any applicable vehicle eligibility are reviewed directly in person or via a LIVE unrecorded call.
+            Under NammaPete pilot privacy rules, only your profile photograph above may be uploaded. Residence, identity, and any applicable vehicle eligibility are reviewed directly in person or via a LIVE unrecorded call.
           </p>
         </div>
 

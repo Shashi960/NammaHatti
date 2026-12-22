@@ -23,6 +23,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useLocation } from '@/context/LocationContext';
 import { useCart } from '@/context/CartContext';
 import { LocationPicker } from '@/components/maps/LocationPicker';
+import { BrandLogo } from '@/components/BrandLogo';
 import { RoleSwitcher } from './RoleSwitcher';
 import { LanguageSwitcher } from '@/components/i18n/LanguageSwitcher';
 import { useLanguage } from '@/context/LanguageContext';
@@ -44,15 +45,15 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
   const { currentLocation, hasCustomLocation, setCurrentLocation } = useLocation();
   const { totalItems } = useCart();
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
 
-  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'WayBasket';
-  const brandTagline = process.env.NEXT_PUBLIC_BRAND_TAGLINE || 'Local Shops. Smarter Routes.';
+  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'NammaPete';
+  const brandTagline = process.env.NEXT_PUBLIC_BRAND_TAGLINE || 'Local Shops. Local Journeys. Local Connections.';
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,16 +65,13 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
     matches.some((m) => (m === '/' ? pathname === '/' : pathname === m || pathname.startsWith(`${m}/`)));
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#f8fafc] text-[#0f172a]" data-shell="customer">
-      <header className="sticky top-0 z-40 bg-[#0f766e] text-white shadow-md">
+    <div className="min-h-screen flex flex-col bg-[#FBF9F4] text-[#17251D]" data-shell="customer">
+      <header className="sticky top-0 z-40 bg-[#14532D] text-white shadow-md">
         <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 py-2.5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <Link href={user ? '/customer/dashboard' : '/'} className="flex flex-col leading-none">
-                <span className="text-xl sm:text-2xl font-black italic tracking-tight text-white">
-                  {brandName}
-                </span>
-                <span className="text-[10px] text-teal-200 font-semibold">{t('brand.tagline', brandTagline)}</span>
+              <Link href={user ? '/customer/dashboard' : '/'} className="flex items-center">
+                <BrandLogo role="customer" lang={lang} showKannada showTagline size="md" />
               </Link>
 
               <button

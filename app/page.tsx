@@ -52,8 +52,8 @@ export default function HomePage() {
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [addedItem, setAddedItem] = useState<string | null>(null);
 
-  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'WayBasket';
-  const brandTagline = process.env.NEXT_PUBLIC_BRAND_TAGLINE || 'Local Shops. Smarter Routes.';
+  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'NammaPete';
+  const brandTagline = process.env.NEXT_PUBLIC_BRAND_TAGLINE || 'Local Shops. Local Journeys. Local Connections.';
   const isCustomerPrefix = pathname.startsWith('/customer');
   const searchBase = isCustomerPrefix ? '/customer/search' : '/search';
   const shopsBase = isCustomerPrefix ? '/customer/shops' : '/shops';

@@ -35,8 +35,8 @@ export function Navbar() {
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'WayBasket';
-  const brandTagline = process.env.NEXT_PUBLIC_BRAND_TAGLINE || 'Local Shops. Smarter Routes.';
+  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'NammaPete';
+  const brandTagline = process.env.NEXT_PUBLIC_BRAND_TAGLINE || 'Local Shops. Local Journeys. Local Connections.';
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,7 +63,7 @@ export function Navbar() {
 
   return (
     <>
-      <header className="sticky top-0 z-40 bg-[#0f766e] text-white shadow-md">
+      <header className="sticky top-0 z-40 bg-[#14532D] text-white shadow-md">
         {/* Main Header Container */}
         <div className="mx-auto max-w-7xl px-3 py-2.5 sm:px-6">
           <div className="flex items-center justify-between gap-2 sm:gap-4">

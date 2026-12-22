@@ -47,7 +47,7 @@ export function LocationPromptBanner({ className = '' }: LocationPromptBannerPro
             </p>
             <p className="mt-0.5 text-[11px] opacity-90">
               {locationError ||
-                'Allow browser & device GPS access so WayBasket centers results on your exact street.'}
+                'Allow browser & device GPS access so NammaPete centers results on your exact street.'}
             </p>
           </div>
         </div>

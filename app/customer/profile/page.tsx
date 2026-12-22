@@ -110,7 +110,7 @@ export default function CustomerProfilePage() {
       <div className="border-b border-slate-200 pb-4">
         <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">My Profile & Addresses</h1>
         <p className="text-xs text-slate-500 mt-1">
-          Manage your WayBasket customer account details, delivery locations, or apply for Merchant / Delivery Partner verification.
+          Manage your NammaPete customer account details, delivery locations, or apply for Merchant / Delivery Partner verification.
         </p>
       </div>
 
@@ -143,7 +143,7 @@ export default function CustomerProfilePage() {
       {/* Role Applications */}
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
         <div>
-          <h3 className="font-bold text-sm text-slate-900">Sell or Deliver with WayBasket</h3>
+          <h3 className="font-bold text-sm text-slate-900">Sell or Deliver with NammaPete</h3>
           <p className="text-xs text-slate-500 mt-0.5">
             Applications always start in <strong>PENDING verification</strong> and require admin approval before public visibility or route acceptance.
           </p>

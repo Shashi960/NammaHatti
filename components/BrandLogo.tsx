@@ -1,0 +1,99 @@
+'use client';
+
+import React from 'react';
+import { BRAND_ASSETS, BRAND_IDENTITY, getBrandName } from '@/lib/brand';
+
+export interface BrandLogoProps {
+  role?: 'customer' | 'business' | 'partner' | 'admin';
+  lang?: 'en' | 'kn';
+  showTagline?: boolean;
+  showKannada?: boolean;
+  size?: 'sm' | 'md' | 'lg';
+  variant?: 'header' | 'light';
+}
+
+export function BrandLogo({
+  role = 'customer',
+  lang = 'en',
+  showTagline = false,
+  showKannada = false,
+  size = 'md',
+  variant = 'header',
+}: BrandLogoProps) {
+  const brandName = getBrandName();
+  const iconDim = size === 'sm' ? 'h-7 w-7' : size === 'lg' ? 'h-11 w-11' : 'h-9 w-9';
+  const textSize = size === 'sm' ? 'text-base' : size === 'lg' ? 'text-2xl' : 'text-lg sm:text-xl';
+  const isLight = variant === 'light';
+
+  const roleBadgeText =
+    role === 'business'
+      ? lang === 'kn'
+        ? 'ವ್ಯಾಪಾರ'
+        : 'Business'
+      : role === 'partner'
+        ? lang === 'kn'
+          ? 'ಪಾಲುದಾರ'
+          : 'Partner'
+        : role === 'admin'
+          ? lang === 'kn'
+            ? 'ನಿರ್ವಹಣೆ'
+            : 'Admin'
+          : null;
+
+  const badgeColors =
+    role === 'business'
+      ? 'bg-[#087F8C] text-white'
+      : role === 'partner'
+        ? 'bg-[#F97316] text-white'
+        : 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-200';
+
+  return (
+    <span className="inline-flex items-center gap-2.5 min-w-0">
+      <span
+        className={`${iconDim} shrink-0 rounded-xl bg-[#FFF8ED] p-0.5 flex items-center justify-center shadow-sm border border-amber-200/60 overflow-hidden`}
+      >
+        <img
+          src={BRAND_ASSETS.icon}
+          alt={brandName}
+          className="h-full w-full object-contain"
+        />
+      </span>
+      <span className="flex flex-col leading-tight min-w-0">
+        <span className="flex items-center gap-2">
+          <span
+            className={`${textSize} font-extrabold tracking-tight ${
+              isLight ? 'text-[#14532D]' : 'text-white'
+            }`}
+          >
+            {lang === 'kn' ? BRAND_IDENTITY.displayNameKn : brandName}
+          </span>
+          {showKannada && lang !== 'kn' && (
+            <span
+              className={`hidden sm:inline text-xs font-semibold ${
+                isLight ? 'text-[#087F8C]' : 'text-amber-200'
+              }`}
+            >
+              {BRAND_IDENTITY.displayNameKn}
+            </span>
+          )}
+          {roleBadgeText && (
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${badgeColors}`}
+            >
+              {roleBadgeText}
+            </span>
+          )}
+        </span>
+        {showTagline && (
+          <span
+            className={`text-[10px] font-medium truncate ${
+              isLight ? 'text-[#4B5E52]' : 'text-emerald-100/90'
+            }`}
+          >
+            {lang === 'kn' ? BRAND_IDENTITY.taglineKn : BRAND_IDENTITY.taglineEn}
+          </span>
+        )}
+      </span>
+    </span>
+  );
+}

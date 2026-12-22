@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           error:
-            `Upload category "${resolvedPurposeRaw}" is disabled under WayBasket pilot policy. Partners may upload a profile photograph only (no document, vehicle/number-plate, or video files).`,
+            `Upload category "${resolvedPurposeRaw}" is disabled under NammaPete pilot policy. Partners may upload a profile photograph only (no document, vehicle/number-plate, or video files).`,
         },
         { status: 400 }
       );

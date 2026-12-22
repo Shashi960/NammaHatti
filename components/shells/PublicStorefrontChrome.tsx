@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { BrandLogo } from '@/components/BrandLogo';
 import { CustomerShell } from './CustomerShell';
 
 const ISOLATED_PREFIXES = [
@@ -22,15 +23,14 @@ export function PublicStorefrontChrome({ children }: { children: React.ReactNode
   }
 
   if (pathname === '/login' || pathname === '/register') {
-    const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'WayBasket';
     return (
-      <div className="min-h-screen flex flex-col bg-[#f8fafc] text-[#0f172a]">
-        <header className="bg-[#0f766e] text-white px-4 py-3 shadow-sm">
+      <div className="min-h-screen flex flex-col bg-[#FBF9F4] text-[#17251D]">
+        <header className="bg-[#14532D] text-white px-4 py-2.5 shadow-sm">
           <div className="mx-auto max-w-7xl flex items-center justify-between">
-            <Link href="/" className="font-black italic text-xl tracking-tight">
-              {brandName}
+            <Link href="/" className="flex items-center">
+              <BrandLogo role="customer" showKannada size="sm" />
             </Link>
-            <Link href="/" className="text-xs font-semibold text-teal-100 hover:text-white">
+            <Link href="/" className="text-xs font-semibold text-emerald-100 hover:text-white">
               Back to Home
             </Link>
           </div>

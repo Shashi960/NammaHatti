@@ -2,21 +2,26 @@ import React from 'react';
 import Link from 'next/link';
 import { Store, Car, Shield, Heart, MapPin } from 'lucide-react';
 
+import { BRAND_ASSETS, BRAND_IDENTITY } from '@/lib/brand';
+
 export function Footer() {
-  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'WayBasket';
-  const brandTagline = process.env.NEXT_PUBLIC_BRAND_TAGLINE || 'Local Shops. Smarter Routes.';
+  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || BRAND_IDENTITY.officialName;
+  const brandTagline = process.env.NEXT_PUBLIC_BRAND_TAGLINE || BRAND_IDENTITY.taglineEn;
 
   return (
-    <footer className="border-t border-slate-200 bg-slate-900 text-slate-300">
+    <footer className="border-t border-[#E2E8DF] bg-[#17251D] text-slate-300">
       <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-8 md:grid-cols-4">
           {/* Brand Info */}
           <div className="space-y-4">
-            <div className="flex items-center space-x-2">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-500 font-bold text-white text-sm">
-                WB
+            <div className="flex items-center space-x-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FFF8ED] p-0.5 shadow-sm overflow-hidden">
+                <img src={BRAND_ASSETS.icon} alt={brandName} className="h-full w-full object-contain" />
               </div>
-              <span className="text-xl font-bold tracking-tight text-white">{brandName}</span>
+              <div>
+                <span className="text-xl font-bold tracking-tight text-white block leading-none">{brandName}</span>
+                <span className="text-[11px] font-medium text-amber-200">{BRAND_IDENTITY.displayNameKn}</span>
+              </div>
             </div>
             <p className="text-xs text-slate-400 leading-relaxed">
               {brandTagline} Route-pooled delivery linking local merchants, travellers, and customers with transparent pricing.
