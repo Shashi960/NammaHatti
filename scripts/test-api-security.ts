@@ -105,6 +105,9 @@ async function run() {
         JWT_SECRET:
           process.env.JWT_SECRET ||
           'waybasket-integration-test-secret-minimum-64-characters-long-123456',
+        PIN_SECRET:
+          process.env.PIN_SECRET ||
+          'waybasket-api-security-pin-secret-minimum-64-chars-xyz987654321',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     }

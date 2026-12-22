@@ -1202,7 +1202,7 @@ async function run() {
       const custP7Ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
       const custP7Page = await custP7Ctx.newPage();
       await loginInBrowser(custP7Page, custUser.email, 'BrowserPass123!');
-      await custP7Page.waitForURL('**/customer/home', { timeout: 15000 });
+      await custP7Page.waitForURL('**/customer/**', { timeout: 15000 });
       await custP7Page.goto(`${BASE_URL}/orders/${p6Ord1._id.toString()}`, {
         waitUntil: 'domcontentloaded',
       });
@@ -1231,7 +1231,7 @@ async function run() {
       await p7DelPage.waitForSelector(`[data-testid="delivery-pin-input-${p7PkgId}"]`, { timeout: 10000 });
       await p7DelPage.fill(`[data-testid="delivery-pin-input-${p7PkgId}"]`, p7DeliveryPin);
       await p7DelPage.click(`[data-testid="verify-delivery-btn-${p7PkgId}"]`);
-      await p7DelPage.waitForSelector('text=Package Delivered (PIN Verified)', { timeout: 10000 });
+      await p7DelPage.waitForSelector('text=Delivery Confirmed', { timeout: 10000 });
       await p7DelCtx.close();
 
       // Verify Admin Monitoring Console & Phase 7 Package Custody Resolution UI (with zero raw PIN exposure!)

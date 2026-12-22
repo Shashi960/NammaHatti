@@ -114,6 +114,7 @@ async function run() {
         ALLOW_HTTP_LOCAL: 'true',
         ALLOW_MOCK_INTEGRATIONS: 'true',
         JWT_SECRET: TEST_JWT_SECRET,
+        PIN_SECRET: 'waybasket-phase3-pin-secret-minimum-64-characters-long-xyz9876',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     }

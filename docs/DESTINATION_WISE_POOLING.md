@@ -1,8 +1,8 @@
-# WayBasket — Destination-Wise Delivery Pooling, Navigation & Live Tracking (Phase 6)
+# WayBasket — Destination-Wise Delivery Pooling, Navigation & Live Tracking (Phase 6 & Phase 7 Pickup Integration)
 
-**Last Updated:** 2026-12-21  
+**Last Updated:** 2026-12-22  
 **Branch:** `feat/waybasket-tier1`  
-**Service Modules:** `services/RouteMatchingService.ts` · `lib/routeCorridor.ts` · `lib/navigation.ts` · `models/PartnerLiveLocation.ts`
+**Service Modules:** `services/RouteMatchingService.ts` · `lib/routeCorridor.ts` · `lib/navigation.ts` · `lib/packageCustody.ts` · `models/PartnerLiveLocation.ts`
 
 ---
 
@@ -15,7 +15,7 @@ Instead of forcing one delivery trip per small order, WayBasket groups compatibl
    - `mapService.getRouteCorridor()` resolves Google Directions polyline/metrics when configured or falls back cleanly to straight-line corridor geometry labeled `routeIsEstimate: true` (never fabricating road ETA).
 2. **Destination-Wise Grouping (`GET /api/partner/opportunities?tripId=...`):**
    - Orders passing corridor, direction, residential locality (`<= 5 km` default / `7 km` cap), capacity, hours, and deadline checks are grouped by validated composite key `buildDestinationLocalityKey(deliveryLocation)` (`slugCity:postalCode:latCell_lngCell`), preventing unrelated places with similar city names from merging.
-   - Displays destination label, approximate destination map link (`quantizeApproximateCoord`), order count, pickup shop count, total package weight, max estimated detour, earliest deadline, and configured payout estimate.
+   - Displays destination label, approximate destination map link (`quantizeApproximateCoord`), order count, pickup shop count, total package weight, distinct lateral corridor deviation (`lateralDeviationKm`) vs road detour (`estimatedRoadDetourKm`, explicitly `null` when straight-line estimated fallback is active with `durationMinutes: null`), earliest deadline, and configured payout estimate.
 3. **Shop-Wise Pickup Grouping & Flexible Selection (`/partner/trips/[id]/matches`):**
    - Inside each destination group, compatible orders are ordered along the route by pickup shop, exposing `✓ Verified Shop` status, public pickup address, opening hours, `"Go to Shop"` Google Maps deep link, shop map pin modal, and selectable order cards.
    - Supports selecting **individual orders**, **one entire shop**, **multiple shops**, or an **entire destination group**, with real-time client weight/package capacity checks (selection never reserves orders prior to acceptance).

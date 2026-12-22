@@ -104,6 +104,10 @@ async function run() {
       process.env.JWT_SECRET && process.env.JWT_SECRET.length >= 32
         ? process.env.JWT_SECRET
         : 'waybasket-phase5-marketplace-test-secret-minimum-64-characters-long',
+    PIN_SECRET:
+      process.env.PIN_SECRET && process.env.PIN_SECRET.length >= 32
+        ? process.env.PIN_SECRET
+        : 'waybasket-phase5-marketplace-pin-secret-minimum-64-chars-xyz987',
   };
 
   const nextBin = require.resolve('next/dist/bin/next');

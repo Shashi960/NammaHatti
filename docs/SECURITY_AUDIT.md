@@ -80,11 +80,11 @@ Each item required by Phase 0 was verified directly against the current source f
 - **[MED-03] Standalone MongoDB Without Replica Set (`transactionsSupported: false`)** — **VERIFIED** (`GET /api/health`). Multi-shop checkout, cancellation, route-pool acceptance, and delivery OTP completion rely on compensating rollbacks locally until MongoDB runs as a replica set (`rs0`) with `REQUIRE_DB_TRANSACTIONS=true`.
 - **[MED-04] Static Dev JWT Secret Fallback Outside Production** — **CONFIRMED NON-BLOCKING IN PHASE 2 (HARDENED FOR PROD)** (`lib/config.ts` lines 31–38). Production runtime throws a fatal error if `JWT_SECRET` is missing, placeholder, or weak; outside `NODE_ENV === 'production'`, a static fallback remains only if `.env.local` omits `JWT_SECRET`. Tracked as an optional dev-hygiene hardening item and does not affect production or Phase 2 isolation.
 - **[MED-05] Moderate Dependency Advisory in `semver` (`6.0.0-6.3.1`)** — **RESOLVED IN PHASE 1** (`npm audit` reports `0 vulnerabilities`).
-- **[MED-06] Legacy Plaintext `deliveryOtp` Read Fallback** — **OPEN — MANDATORY STAGING PREREQUISITE** (`lib/dto.ts`, `app/api/orders/[id]/verify-otp/route.ts`). Retained intentionally until an idempotent OTP migration script backfills/expires legacy plaintext orders; **must be removed prior to the first staging deployment**.
+- **[MED-06] Legacy Plaintext `deliveryOtp` Read Fallback** — **RESOLVED IN PHASE 7** (`scripts/migrations/007-legacy-otp-and-custody-backfill.ts`, `lib/dto.ts`, `app/api/orders/[id]/verify-otp/route.ts`). Migration `007` scrubs plaintext `deliveryOtp` fields and converts active legacy orders to keyed HMAC hashes + AES-256-GCM; runtime plaintext read/verify fallbacks have been completely removed.
 
 ---
 
-## 5. Remediation Status Summary (Through Phase 2)
+## 5. Remediation Status Summary (Through Phase 7)
 
 | ID | Status | Phase Resolved / Notes |
 | :--- | :--- | :--- |
@@ -95,9 +95,9 @@ Each item required by Phase 0 was verified directly against the current source f
 | `HIGH-05` | **Resolved (Phase 4 Stages A & B)** | **Stage A:** 7-status Shop Verification Lifecycle, checklist + consent, `PUBLIC_VERIFIED_SHOP_FILTER`, `pendingChanges` staged re-review, shop risk signals, `reviewVersion` CAS (`409`), manual contact verify, suspension order flagging, private ACL + S3/R2 storage adapter, `Report This Shop`, Migration `003`. **Stage B:** Delivery Partner verification lifecycle + pilot privacy overrides (manual identity/contact/age 18+, no Aadhaar/PAN/DL#/RC#/DOB/emergency contact/ID scans), centralized `authorizeOperationalDeliveryPartner()` across all operational traveller/order endpoints, pending partner isolation gate, staged locality change CAS (`409`), suspension parcel resolution, rate limits (`429`), Migration `004` mock KYC quarantine. |
 | `HIGH-07` | **Resolved** | Phase 6: Corridor geometry matching, direction & detour validation, destination/shop grouping, `toTravellerOrderSummaryDTO` pre-assignment masking, atomic all-or-nothing assignment acceptance, `uniq_active_pool_order` partial unique index, cancellation capacity release, and consent-based live GPS telemetry with automatic post-pickup revocation (`npm run test:phase6`). |
 | `MED-02` | **Resolved** | Phase 5: Replaced in-memory Haversine filtering with indexed MongoDB `2dsphere` `$geoNear` + DB `$facet` pre-pagination counting, coordinate/limit validation (`400`, `limit <= 50`), ReDoS `escapeRegex`, and verified straight-line estimate labels (`npm run test:phase5`). |
-| `MED-04` | **Confirmed (Dev-only)** | Verified in Phase 2: Production fails closed; dev fallback applies only outside production when `JWT_SECRET` is unset locally. |
-| `MED-06` | **Open (Staging Gate)** | Legacy plaintext OTP fallback cannot be removed without a migration; **mandatory prerequisite before first staging deployment**. |
-| `HIGH-03` | **Open (Phase 7)** | Scheduled for Phase 7 (Pickup PIN, unique `packageId`, & append-only package custody ledger). |
+| `HIGH-03` | **Resolved** | Phase 7: Public checkout references (`WB-XXXXX`), child shop order refs (`WB-XXXXX-01`), unique `Package` IDs, offline opaque QR labels, separated `PIN_SECRET` domain keys, scoped 6-digit Pickup PIN verified by Shop Owner (blocking `/status` & `/pickup-stop` bypasses), multi-package Delivery PIN completion rollup, append-only immutable `CustodyEvent` ledger, and controlled Admin exception/PIN-rotation overrides (`npm run test:phase7`). |
+| `MED-06` | **Resolved** | Phase 7: Idempotent Migration `007` purges plaintext `deliveryOtp` without logging raw values; runtime legacy plaintext OTP read/verify fallbacks removed from `lib/dto.ts` and `verify-otp/route.ts`. |
+| `MED-04` | **Confirmed (Dev-only)** | Verified in Phase 2/7: Production fails closed for both `JWT_SECRET` and `PIN_SECRET`; dev fallbacks apply only outside production runtime when unset locally. |
 
 ### LOW
 

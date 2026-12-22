@@ -162,4 +162,35 @@ npx tsx scripts/migrations/006-phase6-pooling-and-tracking.ts --apply
 1. Restore from the pre-Phase 6 snapshot (`db-backup-pre-phase6`) if reverting backfilled trip defaults is desired.
 2. Drop additive Phase 6 indexes cleanly via `db.routepools.dropIndex("uniq_active_pool_order")`, `db.orders.dropIndex("idx_order_pool_eligibility")`, and `db.partnerlivelocations.drop()` (no impact on historical orders).
 
+---
+
+## Migration 007: Legacy Plaintext OTP Purge & Package Custody Backfill (Phase 7)
+
+**Script:** [`scripts/migrations/007-legacy-otp-and-custody-backfill.ts`](../scripts/migrations/007-legacy-otp-and-custody-backfill.ts)  
+**Target Collections:** `checkoutsessions`, `orders`, `packages`, `custodyevents`
+
+### What It Does
+1. **Scrubs Legacy Plaintext `deliveryOtp` Without Logging Raw Secrets:**
+   - Terminal historical orders (`DELIVERED`, `COMPLETED`, `CANCELLED`, `FAILED`, `REFUNDED`): unsets `deliveryOtp` cleanly.
+   - Any active legacy order still containing plaintext `deliveryOtp` without `deliveryOtpHash`: computes keyed HMAC `deliveryOtpHash` + AES-256-GCM `deliveryOtpEncrypted` and `$unset`s plaintext `deliveryOtp`.
+   - Never prints raw OTPs or decrypted PINs to console output.
+2. **Backfills Public Order References & Package Records:**
+   - Assigns unique `checkoutCode` (`WB-XXXXX`) to historical `CheckoutSession` records and `checkoutCode` / `shopOrderCode` (`WB-XXXXX-01`) to legacy `Order` docs without altering `_id` or `orderNumber`.
+   - Creates `Package` documents and append-only `MIGRATION_007` `CustodyEvent` rows mapping historical order states cleanly.
+3. **Synchronizes Phase 7 Indexes:** `uniq_package_id`, `uniq_order_seq`, `uniq_custody_event_id`, `uniq_checkout_code`.
+4. **Observed Local `rs0` Verification:**
+   - Dry-run: `MODE=DRY_RUN`, `PROPOSED_PLAINTEXT_OTP_PURGES=1`, `PROPOSED_SESSIONS=62`, `PROPOSED_ORDER_REFS=1`, `PROPOSED_PACKAGES=1`, `ACTUAL_WRITES=0`.
+   - Apply #1: `PLAINTEXT_OTPS_PURGED=1`, `MODIFIED_SESSIONS=62`, `MODIFIED_ORDERS=1`, `BACKFILLED_PACKAGES=1`, `ACTUAL_WRITES=65`.
+   - Apply #2 (Idempotency): `ACTUAL_WRITES=0`.
+
+### Run Procedure
+```powershell
+npx tsx scripts/migrations/007-legacy-otp-and-custody-backfill.ts
+npx tsx scripts/migrations/007-legacy-otp-and-custody-backfill.ts --apply
+```
+
+### Rollback & Recovery Procedure
+1. Always restore from your pre-Phase 7 backup (`db-backup-pre-phase7`) if reverting legacy documents is required (never re-introduce plaintext OTP fallbacks in production).
+2. Additive `packages` and `custodyevents` collections backfilled solely by Migration `007` can be rolled back from pre-Phase 7 snapshots without disturbing Phase 6 pools or historical orders.
+
 

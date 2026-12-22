@@ -1,7 +1,7 @@
-# LocalMesh — Geographically Dynamic Local-Commerce & Route-Pooled Delivery Platform
+# WayBasket — Geographically Dynamic Local-Commerce & Route-Pooled Delivery Platform
 
-> **Connecting local communities through smart, route-pooled logistics.**  
-> LocalMesh empowers local neighbourhood merchants, customers, and commuters by transforming everyday travel into an efficient, low-cost delivery network.
+> **Local Shops. Smarter Routes.**  
+> WayBasket empowers local neighbourhood merchants, customers, and verified everyday commuters acting as delivery partners by pooling compatible orders across local shops along existing travel routes.
 
 ---
 
@@ -46,16 +46,16 @@ npm install
 ```
 
 ### 3. Environment Configuration
-Create or edit `.env.local`:
+Create or edit `.env.local` (see `.env.example`):
 ```env
-MONGODB_URI=mongodb://localhost:27017/localmesh
-NEXT_PUBLIC_APP_NAME=LocalMesh
-NEXT_PUBLIC_BRAND_COLOR=#059669
-JWT_SECRET=super-secret-localmesh-jwt-key-2026-production-ready
+MONGODB_URI=mongodb://127.0.0.1:27018/localmesh?replicaSet=rs0
+REQUIRE_DB_TRANSACTIONS=true
+JWT_SECRET=CHANGE_ME_TO_A_CRYPTOGRAPHIC_RANDOM_64_CHAR_SECRET
+PIN_SECRET=CHANGE_ME_TO_A_SEPARATE_64_CHAR_PIN_SECRET
 NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=
 GOOGLE_MAPS_API_KEY=
 ```
-*(Note: If Google Maps API keys are empty, LocalMesh automatically operates in its resilient SVG + Haversine fallback mode without crashing).*
+*(Note: If Google Maps API keys are empty, WayBasket automatically operates with OpenStreetMap/Leaflet & Haversine fallback estimates without crashing. `PIN_SECRET` must differ from `JWT_SECRET` in production).*
 
 ### 4. Seed Database
 Populate 10 shops, 35+ products, 10 customers, 5 verified travellers, 22 realistic orders, and route pools:
@@ -73,7 +73,7 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ## 🧪 Automated Testing
 
-Execute the automated unit, Phase 1 HTTP security, Phase 2 multi-role, Phase 3 multi-store, Phase 4 Stage A (shop verification), Phase 4 Stage B (delivery partner verification), Tier 1 acceptance, Phase 5 marketplace/geospatial, and Playwright browser test suites:
+Execute the automated unit, Phase 1–7 HTTP security/functionality, Tier 1 acceptance, and Playwright E2E test suites under MongoDB `rs0` (`REQUIRE_DB_TRANSACTIONS=true`):
 ```bash
 npm run test
 npm run test:api
@@ -84,9 +84,9 @@ npm run test:phase4b
 npm run test:tier1
 npm run test:phase5
 npm run test:phase6
+npm run test:phase7
 npm run test:browser
 ```
-For transaction-sensitive HTTP suites, configure a local MongoDB replica set (`rs0`) with `REQUIRE_DB_TRANSACTIONS=true`.
 
 ---
 
@@ -108,6 +108,9 @@ For detailed step-by-step instructions, see [`docs/demo-guide.md`](file:///c:/Na
 ## 📚 Complete Documentation Index
 
 All core architectural decisions and subsystem guides are located in `/docs`:
+- [Order Identification & QR Labels (Phase 7)](file:///c:/NammaMart/docs/ORDER_IDENTIFICATION.md)
+- [Package Custody Ledger & State Machine (Phase 7)](file:///c:/NammaMart/docs/PACKAGE_CUSTODY.md)
+- [Dual PIN Security & Key Rotation (Phase 7)](file:///c:/NammaMart/docs/PIN_SECURITY.md)
 - [Customer Marketplace Architecture (Phase 5)](file:///c:/NammaMart/docs/CUSTOMER_MARKETPLACE.md)
 - [Geospatial Product Discovery & Benchmarks (Phase 5)](file:///c:/NammaMart/docs/PRODUCT_DISCOVERY.md)
 - [Destination-Wise Pooling, Navigation & Live Tracking (Phase 6)](file:///c:/NammaMart/docs/DESTINATION_WISE_POOLING.md)
