@@ -47,7 +47,7 @@ export function BusinessShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
   const { stores, selectedStore, selectedStoreId, setSelectedStoreId } = useBusinessStore();
-  const { t, lang } = useLanguage();
+  const { t, language } = useLanguage();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const verificationStatus = selectedStore?.verificationStatus;
@@ -63,7 +63,7 @@ export function BusinessShell({ children }: { children: React.ReactNode }) {
         <div className="mx-auto max-w-7xl px-4 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <Link href="/business/dashboard" className="flex items-center shrink-0">
-              <BrandLogo role="business" lang={lang} size="sm" />
+              <BrandLogo role="business" lang={language} size="sm" />
             </Link>
 
             {stores.length > 0 && (

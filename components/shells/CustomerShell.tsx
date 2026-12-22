@@ -45,7 +45,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
   const { currentLocation, hasCustomLocation, setCurrentLocation } = useLocation();
   const { totalItems } = useCart();
-  const { t, lang } = useLanguage();
+  const { t, language } = useLanguage();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [showLocationModal, setShowLocationModal] = useState(false);
@@ -71,7 +71,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <Link href={user ? '/customer/dashboard' : '/'} className="flex items-center">
-                <BrandLogo role="customer" lang={lang} showKannada showTagline size="md" />
+                <BrandLogo role="customer" lang={language} showKannada showTagline size="md" />
               </Link>
 
               <button

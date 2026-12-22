@@ -57,7 +57,7 @@ export function PartnerShell({
 }) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
-  const { lang } = useLanguage();
+  const { language } = useLanguage();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const isApproved = kycStatus === 'VERIFIED';
@@ -78,7 +78,7 @@ export function PartnerShell({
         <div className="mx-auto max-w-7xl px-4 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <Link href="/partner/home" className="flex items-center shrink-0">
-              <BrandLogo role="partner" lang={lang} size="sm" />
+              <BrandLogo role="partner" lang={language} size="sm" />
             </Link>
             {localitySummary && (
               <span className="hidden sm:inline truncate text-xs text-slate-300 border-l border-slate-700 pl-3">
