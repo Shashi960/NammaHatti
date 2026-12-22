@@ -16,6 +16,13 @@ export interface ICheckoutSession extends Document {
   orderIds: string[];
   totalAmount: number;
   totalAmountPaise: number;
+  pricingRuleVersion?: number;
+  originalDeliveryFeePaise?: number;
+  deliveryDiscountPaise?: number;
+  platformSubsidyPaise?: number;
+  promotionApplied?: string;
+  tipPaise?: number;
+  tipAllocationRule?: string;
   createdAt: Date;
 }
 
@@ -44,11 +51,18 @@ const CheckoutSessionSchema = new Schema<ICheckoutSession>(
     idempotencyKey: { type: String },
     items: { type: [CartItemSchema], required: true },
     deliveryLocation: { type: LocationSubSchema, required: true },
-    deliveryType: { type: String, enum: ['STANDARD', 'EXPRESS'], default: 'STANDARD' },
+    deliveryType: { type: String, enum: ['STANDARD', 'EXPRESS', 'URGENT'], default: 'STANDARD' },
     paymentMethod: { type: String, enum: ['COD', 'DEMO_ONLINE'], default: 'COD' },
     orderIds: { type: [String], default: [] },
     totalAmount: { type: Number, required: true },
     totalAmountPaise: { type: Number, default: 0 },
+    pricingRuleVersion: { type: Number, default: 1 },
+    originalDeliveryFeePaise: { type: Number, default: 0 },
+    deliveryDiscountPaise: { type: Number, default: 0 },
+    platformSubsidyPaise: { type: Number, default: 0 },
+    promotionApplied: { type: String, default: 'NONE' },
+    tipPaise: { type: Number, default: 0 },
+    tipAllocationRule: { type: String, default: '' },
   },
   { timestamps: true }
 );

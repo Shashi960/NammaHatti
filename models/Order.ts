@@ -29,6 +29,25 @@ export interface IOrder extends Document {
   travellerEarningsPaise: number;
   total: number;
   totalPaise: number;
+  pricingRuleVersion?: number;
+  pricingRuleSnapshot?: Record<string, any>;
+  originalDeliveryFeePaise?: number;
+  deliveryDiscountPaise?: number;
+  platformSubsidyPaise?: number;
+  shopSubsidyContributionPaise?: number;
+  promotionApplied?: 'NONE' | 'FIRST_ORDER_FREE_DELIVERY' | 'FREE_DELIVERY_ABOVE_THRESHOLD';
+  isUrgentDedicated?: boolean;
+  allowRoutePooling?: boolean;
+  tipPaise?: number;
+  tipAllocationRule?: string;
+  postDeliveryTipPaise?: number;
+  tipPaymentMethod?: string;
+  codStatus?: string;
+  shopNetPayablePaise?: number;
+  earningsRecognizedAt?: Date;
+  earningsReversedAt?: Date;
+  refundRecordedAt?: Date;
+  requiresFinancialReconciliation?: boolean;
   deliveryLocation: Location;
   deliveryType: DeliveryType;
   deliveryDeadlineAt?: Date;
@@ -113,8 +132,42 @@ const OrderSchema = new Schema<IOrder>(
     travellerEarningsPaise: { type: Number, default: 0 },
     total: { type: Number, required: true },
     totalPaise: { type: Number, default: 0 },
+    pricingRuleVersion: { type: Number, default: 1 },
+    pricingRuleSnapshot: { type: Schema.Types.Mixed, default: {} },
+    originalDeliveryFeePaise: { type: Number, default: 0 },
+    deliveryDiscountPaise: { type: Number, default: 0 },
+    platformSubsidyPaise: { type: Number, default: 0 },
+    shopSubsidyContributionPaise: { type: Number, default: 0 },
+    promotionApplied: {
+      type: String,
+      enum: ['NONE', 'FIRST_ORDER_FREE_DELIVERY', 'FREE_DELIVERY_ABOVE_THRESHOLD'],
+      default: 'NONE',
+    },
+    isUrgentDedicated: { type: Boolean, default: false, index: true },
+    allowRoutePooling: { type: Boolean, default: true, index: true },
+    tipPaise: { type: Number, default: 0 },
+    tipAllocationRule: { type: String, default: '' },
+    postDeliveryTipPaise: { type: Number, default: 0 },
+    tipPaymentMethod: { type: String, default: '' },
+    codStatus: {
+      type: String,
+      enum: [
+        'PAYMENT_PENDING',
+        'CASH_COLLECTED',
+        'RECONCILIATION_PENDING',
+        'RECONCILED',
+        'PAYMENT_DISPUTED',
+        'REFUNDED',
+      ],
+      default: 'PAYMENT_PENDING',
+    },
+    shopNetPayablePaise: { type: Number, default: 0 },
+    earningsRecognizedAt: { type: Date },
+    earningsReversedAt: { type: Date },
+    refundRecordedAt: { type: Date },
+    requiresFinancialReconciliation: { type: Boolean, default: false, index: true },
     deliveryLocation: { type: LocationSubSchema, required: true },
-    deliveryType: { type: String, enum: ['STANDARD', 'EXPRESS'], default: 'STANDARD' },
+    deliveryType: { type: String, enum: ['STANDARD', 'EXPRESS', 'URGENT'], default: 'STANDARD' },
     deliveryDeadlineAt: { type: Date, index: true },
     routePoolId: { type: String, index: true },
     travellerTripId: { type: String, index: true },

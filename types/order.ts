@@ -16,7 +16,7 @@ export type OrderStatus =
   | 'REFUNDED'
   | 'DISPUTED';
 
-export type DeliveryType = 'STANDARD' | 'EXPRESS';
+export type DeliveryType = 'STANDARD' | 'EXPRESS' | 'URGENT';
 export type PaymentStatus = 'PENDING' | 'PAID' | 'FAILED' | 'REFUNDED';
 export type PaymentMethod = 'COD' | 'DEMO_ONLINE';
 
@@ -69,6 +69,23 @@ export interface Order {
   travellerEarningsPaise?: number;
   total: number;
   totalPaise?: number;
+  pricingRuleVersion?: number;
+  originalDeliveryFeePaise?: number;
+  deliveryDiscountPaise?: number;
+  platformSubsidyPaise?: number;
+  shopSubsidyContributionPaise?: number;
+  promotionApplied?: string;
+  isUrgentDedicated?: boolean;
+  allowRoutePooling?: boolean;
+  tipPaise?: number;
+  tipAllocationRule?: string;
+  postDeliveryTipPaise?: number;
+  tipPaymentMethod?: string;
+  codStatus?: string;
+  shopNetPayablePaise?: number;
+  earningsRecognizedAt?: Date;
+  earningsReversedAt?: Date;
+  refundRecordedAt?: Date;
   deliveryLocation: Location;
   deliveryType: DeliveryType;
   deliveryDeadlineAt?: Date;
