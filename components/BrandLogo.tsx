@@ -86,7 +86,7 @@ export function BrandLogo({
         </span>
         {showTagline && (
           <span
-            className={`text-[10px] font-medium truncate ${
+            className={`text-[10px] font-medium truncate max-w-[165px] sm:max-w-none ${
               isLight ? 'text-[#4B5E52]' : 'text-emerald-100/90'
             }`}
           >

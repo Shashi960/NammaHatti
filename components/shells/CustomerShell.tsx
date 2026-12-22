@@ -68,9 +68,9 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen flex flex-col bg-[#FBF9F4] text-[#17251D]" data-shell="customer">
       <header className="sticky top-0 z-40 bg-[#14532D] text-white shadow-md">
         <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 py-2.5">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <Link href={user ? '/customer/dashboard' : '/'} className="flex items-center">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+              <Link href={user ? '/customer/dashboard' : '/'} className="flex items-center min-w-0">
                 <BrandLogo role="customer" lang={language} showKannada showTagline size="md" />
               </Link>
 

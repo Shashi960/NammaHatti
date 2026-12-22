@@ -1439,7 +1439,7 @@ async function run() {
       const knText = await p9bCustPage.locator('header').innerText();
       await p9bCustPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'kannada-ui.png') });
       assert(
-        htmlLang === 'kn' && knText.includes('ಸ್ಥಳೀಯ ಅಂಗಡಿಗಳು'),
+        htmlLang === 'kn' && knText.includes('ನಮ್ಮ ಊರು'),
         'Language switcher updates UI to Kannada and sets <html lang="kn">'
       );
       await langToggle.getByRole('button', { name: 'EN' }).click();
