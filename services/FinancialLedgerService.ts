@@ -83,40 +83,45 @@ export function validateBalancedJournalLines(lines: JournalLineInput[], expected
 
 function getOrderNumericFields(order: any) {
   const subtotalPaise =
-    Number.isInteger(order.subtotalPaise) && order.subtotalPaise >= 0
+    Number.isInteger(order.subtotalPaise) && (order.subtotalPaise > 0 || !order.subtotal)
       ? order.subtotalPaise
       : toPaise(order.subtotal || 0);
-  const deliveryFeePaise =
-    Number.isInteger(order.deliveryFeePaise) && order.deliveryFeePaise >= 0
-      ? order.deliveryFeePaise
-      : toPaise(order.deliveryFee || 0);
   const platformSubsidyPaise =
     Number.isInteger(order.platformSubsidyPaise) && order.platformSubsidyPaise >= 0
       ? order.platformSubsidyPaise
       : 0;
+  const deliveryFeePaise =
+    Number.isInteger(order.deliveryFeePaise) &&
+    (order.deliveryFeePaise > 0 || !order.deliveryFee || platformSubsidyPaise > 0)
+      ? order.deliveryFeePaise
+      : toPaise(order.deliveryFee || 0);
   const originalDeliveryFeePaise =
-    Number.isInteger(order.originalDeliveryFeePaise) && order.originalDeliveryFeePaise >= 0
+    Number.isInteger(order.originalDeliveryFeePaise) && order.originalDeliveryFeePaise > 0
       ? order.originalDeliveryFeePaise
       : deliveryFeePaise + platformSubsidyPaise;
   const platformFeePaise =
-    Number.isInteger(order.platformFeePaise) && order.platformFeePaise >= 0
+    Number.isInteger(order.platformFeePaise) && (order.platformFeePaise > 0 || !order.platformFee)
       ? order.platformFeePaise
       : toPaise(order.platformFee || 0);
   const tipPaise = Number.isInteger(order.tipPaise) && order.tipPaise >= 0 ? order.tipPaise : 0;
   const shopCommissionPaise =
-    Number.isInteger(order.shopCommissionPaise) && order.shopCommissionPaise >= 0
+    Number.isInteger(order.shopCommissionPaise) &&
+    (order.shopCommissionPaise > 0 || order.pricingRuleVersion > 1 || subtotalPaise === 0)
       ? order.shopCommissionPaise
       : computePercentagePaise(subtotalPaise, 5);
+  const computedShopNet = Math.max(0, subtotalPaise - shopCommissionPaise);
   const shopNetPayablePaise =
-    Number.isInteger(order.shopNetPayablePaise) && order.shopNetPayablePaise >= 0
+    Number.isInteger(order.shopNetPayablePaise) &&
+    (order.shopNetPayablePaise > 0 || computedShopNet === 0)
       ? order.shopNetPayablePaise
-      : Math.max(0, subtotalPaise - shopCommissionPaise);
+      : computedShopNet;
   const travellerEarningsPaise =
-    Number.isInteger(order.travellerEarningsPaise) && order.travellerEarningsPaise >= 0
+    Number.isInteger(order.travellerEarningsPaise) &&
+    (order.travellerEarningsPaise > 0 || !order.travellerEarnings)
       ? order.travellerEarningsPaise
       : toPaise(order.travellerEarnings || 0);
   const totalPaise =
-    Number.isInteger(order.totalPaise) && order.totalPaise >= 0
+    Number.isInteger(order.totalPaise) && order.totalPaise > 0
       ? order.totalPaise
       : subtotalPaise + deliveryFeePaise + platformFeePaise + tipPaise;
 

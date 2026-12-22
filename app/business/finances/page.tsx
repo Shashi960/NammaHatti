@@ -19,8 +19,15 @@ export default function BusinessFinancesPage() {
       setLoading(false);
       return;
     }
+    if (typeof window !== 'undefined') {
+      const urlStoreId = new URLSearchParams(window.location.search).get('storeId');
+      if (urlStoreId && urlStoreId !== selectedStoreId) {
+        return;
+      }
+    }
     let active = true;
     setLoading(true);
+    setData(null);
     setError('');
     fetch(`/api/business/finances?storeId=${encodeURIComponent(selectedStoreId)}`, {
       headers: { 'x-store-id': selectedStoreId },

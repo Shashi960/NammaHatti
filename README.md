@@ -108,6 +108,12 @@ For detailed step-by-step instructions, see [`docs/demo-guide.md`](file:///c:/Na
 ## 📚 Complete Documentation Index
 
 All core architectural decisions and subsystem guides are located in `/docs`:
+- [Financial Ledger & Account Chart (Phase 8)](file:///c:/NammaMart/docs/FINANCIAL_LEDGER.md)
+- [Pricing, Promotions, Urgent & Tips Rules (Phase 8)](file:///c:/NammaMart/docs/PRICING_RULES.md)
+- [COD Reconciliation Workflow (Phase 8)](file:///c:/NammaMart/docs/COD_RECONCILIATION.md)
+- [Partner & Shop Earnings Accounting (Phase 8)](file:///c:/NammaMart/docs/PARTNER_EARNINGS.md)
+- [Manual Settlement Workflow (Phase 8)](file:///c:/NammaMart/docs/SETTLEMENT_WORKFLOW.md)
+- [Operational Risk Monitoring (Phase 8)](file:///c:/NammaMart/docs/OPERATIONAL_RISK.md)
 - [Order Identification & QR Labels (Phase 7)](file:///c:/NammaMart/docs/ORDER_IDENTIFICATION.md)
 - [Package Custody Ledger & State Machine (Phase 7)](file:///c:/NammaMart/docs/PACKAGE_CUSTODY.md)
 - [Dual PIN Security & Key Rotation (Phase 7)](file:///c:/NammaMart/docs/PIN_SECURITY.md)

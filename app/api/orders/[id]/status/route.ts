@@ -215,13 +215,13 @@ export async function PUT(
                 promotionType: 'FIRST_ORDER_FREE_DELIVERY',
                 status: 'APPLIED',
               },
-              { $set: { status: 'RELEASED', releasedAt: new Date() } },
+              { $set: { status: 'RELEASED_ON_CANCEL' } },
               { returnDocument: 'before', ...opt }
             ).lean();
-            if (releasedPromo && releasedPromo.discountPaise > 0) {
+            if (releasedPromo && releasedPromo.subsidyPaise > 0) {
               await BusinessRulesModel.updateOne(
                 {},
-                { $inc: { promotionSpendPaise: -releasedPromo.discountPaise } },
+                { $inc: { promotionSpendPaise: -releasedPromo.subsidyPaise } },
                 opt
               );
             }

@@ -184,25 +184,24 @@ export class PricingService implements IPricingService {
     sessionOpt: Record<string, any> = {}
   ): Promise<boolean> {
     if (!customerId || !rules.firstOrderFreeDeliveryEnabled) return false;
-    const [existingPromo, nonCancelledOrderCount] = await Promise.all([
-      PromotionRedemptionModel.findOne(
-        {
-          customerId,
-          promotionType: 'FIRST_ORDER_FREE_DELIVERY',
-          status: 'APPLIED',
-        },
-        '_id',
-        sessionOpt
-      ).lean(),
-      OrderModel.countDocuments(
-        {
-          customerId,
-          orderStatus: { $nin: ['CANCELLED', 'FAILED', 'REFUNDED'] },
-        },
-        sessionOpt
-      ),
-    ]);
-    return !existingPromo && nonCancelledOrderCount === 0;
+    const existingPromo = await PromotionRedemptionModel.findOne(
+      {
+        customerId,
+        promotionType: 'FIRST_ORDER_FREE_DELIVERY',
+        status: 'APPLIED',
+      },
+      '_id',
+      sessionOpt
+    ).lean();
+    if (existingPromo) return false;
+    const nonCancelledOrderCount = await OrderModel.countDocuments(
+      {
+        customerId,
+        orderStatus: { $nin: ['CANCELLED', 'FAILED', 'REFUNDED'] },
+      },
+      sessionOpt
+    );
+    return nonCancelledOrderCount === 0;
   }
 
   async calculateFees(

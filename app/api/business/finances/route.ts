@@ -66,9 +66,12 @@ export async function GET(req: NextRequest) {
       const commissionPaise = Number.isInteger(o.shopCommissionPaise)
         ? o.shopCommissionPaise
         : computePercentagePaise(subtotalPaise, 5);
-      const netPaise = Number.isInteger(o.shopNetPayablePaise)
-        ? o.shopNetPayablePaise
-        : Math.max(0, subtotalPaise - commissionPaise);
+      const computedShopNet = Math.max(0, subtotalPaise - commissionPaise);
+      const netPaise =
+        Number.isInteger(o.shopNetPayablePaise) &&
+        (o.shopNetPayablePaise > 0 || computedShopNet === 0)
+          ? o.shopNetPayablePaise
+          : computedShopNet;
 
       if (['CANCELLED', 'REFUNDED', 'FAILED'].includes(o.orderStatus)) {
         cancelledOrRefundedPaise += subtotalPaise;

@@ -246,14 +246,10 @@ export async function POST(req: NextRequest) {
         // 2. Validate URGENT partner locality coverage before modifying inventory
         if (deliveryType === 'URGENT') {
           const candLocalities: any[] = await PartnerLocalityModel.find({
-            verificationStatus: 'VERIFIED',
-            centroid: {
-              $nearSphere: {
-                $geometry: {
-                  type: 'Point',
-                  coordinates: [deliveryLocObj.longitude, deliveryLocObj.latitude],
-                },
-                $maxDistance: 7000,
+            verificationStatus: 'ADMIN_APPROVED',
+            'centroid.geoJSON': {
+              $geoWithin: {
+                $centerSphere: [[deliveryLocObj.longitude, deliveryLocObj.latitude], 7 / 6378.1],
               },
             },
           })
@@ -262,11 +258,18 @@ export async function POST(req: NextRequest) {
 
           const withinLocPartnerIds = candLocalities
             .filter((loc) => {
-              const coords = loc?.centroid?.coordinates;
-              if (!Array.isArray(coords) || coords.length !== 2) return false;
+              const plat =
+                typeof loc?.centroid?.latitude === 'number'
+                  ? loc.centroid.latitude
+                  : loc?.centroid?.geoJSON?.coordinates?.[1];
+              const plng =
+                typeof loc?.centroid?.longitude === 'number'
+                  ? loc.centroid.longitude
+                  : loc?.centroid?.geoJSON?.coordinates?.[0];
+              if (typeof plat !== 'number' || typeof plng !== 'number') return false;
               const d = haversineDistanceKm(
-                coords[1],
-                coords[0],
+                plat,
+                plng,
                 deliveryLocObj.latitude,
                 deliveryLocObj.longitude
               );
@@ -407,7 +410,11 @@ export async function POST(req: NextRequest) {
                   promotionType: 'FIRST_ORDER_FREE_DELIVERY',
                   checkoutSessionId: checkoutSessionIdStr,
                   checkoutCode,
-                  discountPaise: quote.platformSubsidyPaise,
+                  orderIds: loadedShopEntries.map((e) => e.shopId),
+                  qualifyingSubtotalPaise: quote.qualifyingSubtotalPaise,
+                  originalDeliveryFeePaise: quote.originalDeliveryFeePaise,
+                  subsidyPaise: quote.platformSubsidyPaise,
+                  pricingRuleVersion: quote.pricingRuleVersion,
                   status: 'APPLIED',
                 },
               ],

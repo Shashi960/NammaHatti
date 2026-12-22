@@ -73,7 +73,8 @@
 
 ### Tier 3 — Post-Pilot Scale & Compliance
 
-- **Phase 8:** Operations, Finance & Risk Ledger (append-only `FinancialLedger` with idempotency keys, COD reconciliation, admin unit-economics calculator, route-pool anomaly/risk alerts, dispute resolution workflow, least-privilege admin permissions).
+- **Phase 8: Financial Ledger, Configurable Pricing/Promotions/Urgent/Tips, COD, Settlements & Operational Risk — COMPLETED**
+  - Implemented balanced append-only `FinancialLedger` (`FinancialLedgerService`) in integer paise, versioned `BusinessRules` (`ruleVersion`, Urgent `[urgentMinFee, urgentMaxFee]`, distance/weight fees, optional `FIRST_ORDER_FREE_DELIVERY` single-use race lock & `FREE_DELIVERY_ABOVE_THRESHOLD` strict `>`, budget/window caps, tip allocation + post-delivery `/api/orders/[id]/tip`), server quote (`POST /api/pricing/quote`), Urgent non-pooled isolation + verified-partner coverage validation, separate COD collection (`POST /api/partner/cod`) & admin remittance (`POST /api/admin/cod`), manual settlement workflow (`PENDING_SETTLEMENT -> UNDER_REVIEW -> APPROVED -> PAID / FAILED / REVERSED`) with `rs0` snapshot-isolation concurrency lock and manual external voucher requirement, store-scoped `/business/finances`, partner `/partner/earnings`, admin `/admin/finances` + CSV export (`/api/admin/finances/export`), deduplicated informational `RiskMonitoringService` alerts (`/admin/risk-alerts`), and idempotent Migration `008` (`npm run test:phase8`).
 - **Phase 9:** Extras & Real Integrations (product availability requests & quotations, recurring commutes, live adapters for Google Maps / Razorpay / KYC / S3 or R2 / Email-SMS-Push behind strict `DEMO`/`SANDBOX`/`LIVE` separation, PWA service worker without sensitive API caching, English + Kannada localization scaffolding, structured logging).
 
 ---

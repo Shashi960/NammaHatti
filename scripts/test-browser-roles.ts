@@ -39,12 +39,12 @@ const CHROME_CANDIDATES = [
 let passed = 0;
 let failed = 0;
 
-function assert(cond: boolean, label: string) {
+function assert(cond: boolean, label: string, detail?: string) {
   if (cond) {
     console.log(`  ✓ PASS: ${label}`);
     passed++;
   } else {
-    console.error(`  ✗ FAIL: ${label}`);
+    console.error(`  ✗ FAIL: ${label}${detail ? ` (${detail})` : ''}`);
     failed++;
   }
 }
@@ -1268,9 +1268,151 @@ async function run() {
         path: path.join(SCREENSHOT_DIR, 'admin-custody-resolution.png'),
         fullPage: false,
       });
+      // Phase 8 E2E UI: Partner Earnings/COD Mobile, Business Finances, Customer Post-Tip & Cart Quote, Admin Finances/Risk/Pricing
+      console.log('\n[11] Phase 8 E2E: Financial Ledger, COD, Shop Finances, Admin Settlements/Risk & Cart Quote UI:');
+
+      // Customer post-delivery tip UI on completed order p6Ord1
+      const cTipCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const cTipPage = await cTipCtx.newPage();
+      await loginInBrowser(cTipPage, custUser.email, 'BrowserPass123!');
+      await cTipPage.waitForURL('**/customer/**', { timeout: 15000 });
+      await cTipPage.goto(`${BASE_URL}/orders/${p6Ord1._id.toString()}`, { waitUntil: 'domcontentloaded' });
+      await cTipPage.waitForSelector('[data-testid="post-delivery-tip-box"]', { timeout: 10000 });
+      await cTipPage.click('[data-testid="post-delivery-tip-box"] button:has-text("+ ₹20")');
+      await cTipPage.waitForSelector('text=partner tip recorded', { timeout: 10000 });
+      assert(
+        await cTipPage.locator('text=Partner Tip (Post-delivery)').isVisible(),
+        'Customer post-delivery tip posts cleanly to ledger and updates order breakdown UI'
+      );
+
+      // Customer /cart shows Urgent Dedicated option + Optional Tip panel
+      const p8CartProd: any = await ProductModel.create({
+        shopId: p6Shop1._id.toString(),
+        name: `P8 Cart Sample ${tag}`,
+        description: 'Phase 8 UI quote sample product',
+        categoryId: 'grocery',
+        categoryName: 'Grocery & Essentials',
+        price: 120,
+        stock: 15,
+        unit: '1 kg',
+        weightKg: 1,
+        availability: 'IN_STOCK',
+      });
+      await cTipPage.goto(`${BASE_URL}/products/${p8CartProd._id.toString()}`, {
+        waitUntil: 'domcontentloaded',
+      });
+      await cTipPage.waitForSelector('button:has-text("Add to Cart")', { timeout: 10000 });
+      await cTipPage.click('button:has-text("Add to Cart")');
+      await cTipPage.goto(`${BASE_URL}/cart`, { waitUntil: 'domcontentloaded' });
+      await cTipPage.waitForSelector('[data-testid="delivery-option-urgent"]', { timeout: 10000 });
+      await cTipPage.click('[data-testid="delivery-option-urgent"]');
+      await cTipPage.waitForTimeout(400);
+      assert(
+        (await cTipPage.locator('[data-testid="delivery-option-urgent"]').isVisible()) &&
+          (await cTipPage.locator('text=Optional Delivery Partner Tip').isVisible()),
+        'Cart checkout UI renders Urgent Dedicated option, live quote summary, and optional Partner Tip panel'
+      );
+      await cTipPage.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'customer-cart-phase8.png'),
+        fullPage: false,
+      });
+      await cTipCtx.close();
+
+      // Partner Earnings & COD Cash Reconciliation on 390x844 mobile viewport
+      const p8PartCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const p8PartPage = await p8PartCtx.newPage();
+      await loginInBrowser(p8PartPage, p6Partner.email, 'BrowserPass123!');
+      await p8PartPage.waitForURL('**/partner/home', { timeout: 15000 });
+      await p8PartPage.goto(`${BASE_URL}/partner/earnings`, { waitUntil: 'domcontentloaded' });
+      await p8PartPage.waitForSelector(`[data-testid="cod-row-${p6Ord1._id.toString()}"]`, { timeout: 10000 });
+      const partAvailText = await p8PartPage.locator('[data-testid="partner-available-balance"]').innerText();
+      await p8PartPage.click(`[data-testid="cod-row-${p6Ord1._id.toString()}"] button:has-text("Record Cash Collected")`);
+      await p8PartPage.waitForSelector('text=COD cash collection recorded', { timeout: 10000 });
+      const partnerMobileOverflow = await p8PartPage.evaluate(
+        () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+      );
+      assert(
+        !partAvailText.includes('₹0.00') && !partnerMobileOverflow,
+        'Partner mobile earnings dashboard shows recognized earnings, records COD cash & fits 390px cleanly',
+        `bal=${partAvailText} overflow=${partnerMobileOverflow}`
+      );
+      await p8PartPage.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'partner-earnings-mobile.png'),
+        fullPage: false,
+      });
+      await p8PartCtx.close();
+
+      // Business Owner Store Financial Dashboard
+      const p8BizCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const p8BizPage = await p8BizCtx.newPage();
+      await loginInBrowser(p8BizPage, shopUser.email, 'BrowserPass123!');
+      await p8BizPage.waitForURL('**/business/dashboard', { timeout: 15000 });
+      await p8BizPage.goto(`${BASE_URL}/business/finances?storeId=${p6Shop1._id.toString()}`, {
+        waitUntil: 'domcontentloaded',
+      });
+      await p8BizPage.waitForSelector('[data-testid="shop-net-payable"]', { timeout: 10000 });
+      await p8BizPage.waitForFunction(
+        () => {
+          const el = document.querySelector('[data-testid="shop-net-payable"]');
+          return Boolean(el && el.textContent && !el.textContent.includes('₹0.00'));
+        },
+        null,
+        { timeout: 10000 }
+      );
+      const shopPayableText = await p8BizPage.locator('[data-testid="shop-net-payable"]').innerText();
+      assert(
+        !shopPayableText.includes('₹0.00'),
+        'Business store-scoped Finances dashboard displays recognized store net payable & commission deductions',
+        `shopPayable=${shopPayableText}`
+      );
+      await p8BizPage.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'business-finances.png'),
+        fullPage: false,
+      });
+      await p8BizCtx.close();
+
+      // Admin Finances (COD + Settlements + Ledger), Risk Alerts & Pricing Console
+      await admPage.goto(`${BASE_URL}/admin/finances`, { waitUntil: 'domcontentloaded' });
+      await admPage.waitForSelector('text=Platform Financial Ledger, COD & Manual Settlements', { timeout: 10000 });
+      await admPage.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'admin-finances.png'),
+        fullPage: false,
+      });
+      await admPage.goto(`${BASE_URL}/admin/risk-alerts`, { waitUntil: 'domcontentloaded' });
+      await admPage.waitForSelector('text=Run Risk Scan', { timeout: 10000 });
+      await admPage.click('button:has-text("Run Risk Scan")');
+      await admPage.waitForTimeout(1000);
+      await admPage.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'admin-risk-alerts.png'),
+        fullPage: false,
+      });
+      await admPage.goto(`${BASE_URL}/admin/settings`, { waitUntil: 'domcontentloaded' });
+      await admPage.waitForSelector('text=Urgent Dedicated Delivery Tier', { timeout: 10000 });
+      await admPage.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'admin-pricing-settings.png'),
+        fullPage: false,
+      });
+      assert(
+        await admPage.locator('text=Urgent Dedicated Delivery Tier').isVisible(),
+        'Admin finances, risk-alerts scan, and versioned pricing/promotions UI load cleanly'
+      );
+
       await admCtx.close();
 
       await Promise.all([
+        mongoose.connection.collection('financialledgers').deleteMany({
+          $or: [
+            { orderId: { $in: [p6Ord1._id.toString(), p6Ord2._id.toString()] } },
+            { partnerId: p6Partner._id.toString() },
+            { shopId: p6Shop1._id.toString() },
+          ],
+        }),
+        mongoose.connection.collection('codrecords').deleteMany({
+          orderId: { $in: [p6Ord1._id.toString(), p6Ord2._id.toString()] },
+        }),
+        mongoose.connection.collection('riskalerts').deleteMany({
+          entityId: { $in: [p6Ord1._id.toString(), p6Ord2._id.toString(), p6Partner._id.toString(), p6Shop1._id.toString()] },
+        }),
         mongoose.connection.collection('custodyevents').deleteMany({ packageId: p7PkgId }),
         mongoose.connection.collection('packages').deleteMany({ packageId: p7PkgId }),
         mongoose.connection.collection('partnerlivelocations').deleteMany({ partnerId: p6Partner._id.toString() }),

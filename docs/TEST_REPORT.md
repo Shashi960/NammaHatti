@@ -1,4 +1,4 @@
-# WayBasket — Automated Verification & Test Report (Phase 7)
+# WayBasket — Automated Verification & Test Report (Phase 8)
 
 **Last Updated:** 2026-12-22  
 **Branch:** `feat/waybasket-tier1`  
@@ -8,19 +8,21 @@
 
 ## 1. Failing-First Evidence
 
-### Phase 2–6 Baselines
+### Phase 2–7 Baselines
 - **Phase 2:** `16 PASSED, 0 FAILED` (failing baseline `2 PASSED, 14 FAILED`).
 - **Phase 3:** `24 PASSED, 0 FAILED` (failing baseline `1 PASSED, 21 FAILED`).
 - **Phase 4 Stage A:** `21 PASSED, 0 FAILED` (failing baseline `3 PASSED, 18 FAILED`).
 - **Phase 4 Stage B:** `24 PASSED, 0 FAILED` (failing baseline blocked unverified applicants from 11 endpoints).
 - **Phase 5 (`0dd51e3`):** `6 PASSED, 0 FAILED` (failing baseline `2 PASSED, 4 FAILED`).
-- **Phase 6 Acceptance (`2a4d0bf`):** `6 PASSED, 0 FAILED` (`checkpoint-phase6`; acceptance additions confirmed lateral vs road detour separation, concurrent capacity lock, consent withdrawal via `DELETE /api/partner/location`, and deadline feasibility).
+- **Phase 6 Acceptance (`2a4d0bf`):** `6 PASSED, 0 FAILED`.
+- **Phase 7 Acceptance (`checkpoint-phase7`):** `8 PASSED, 0 FAILED`.
 
-### Phase 7 Failing-First Baseline
-- **Failing-Before (`9c025f4`):** `npm run test:phase7` exited `1` (`[1] PASSED` on new model/crypto guards, `[2]`–`[4]` FAILED with `CheckoutSession validation failed: checkoutCode: Path checkoutCode is required`, missing `/api/packages/lookup`, `/api/business/orders/[id]/packages`, `/api/business/packages/[packageId]/verify-pickup`, `/api/partner/packages/[packageId]/verify-delivery`, `/api/admin/packages/[packageId]/resolve`, and runtime legacy plaintext `deliveryOtp` fallback still active).
-- **Passing-After (`rs0`):** `npm run test:phase7` exits `0` (**`7 PASSED, 0 FAILED`**).
+### Phase 8 Failing-First Findings Caught & Fixed During Verification
+1. **Concurrent Settlement Snapshot-Isolation Race:** Initial concurrent `POST /api/admin/settlements` requests for `shopEligiblePaise` under `rs0` both succeeded (`201`) under WiredTiger snapshot isolation until an atomic `$inc: { settlementConcurrencySeq: 1 }` lock on the parent `Shop`/`User` record was added inside `runWithTransaction`, producing clean `201` + `409 Conflict`.
+2. **Parallel MongoDB Session Error & Schema Alignment in Promos:** Initial `npm run test:phase8` failed on `[2]` (`500`) because `PricingService.isFirstOrderFreeDeliveryEligible` executed `Promise.all` sharing a single `ClientSession` and `PromotionRedemptionModel` required `qualifyingSubtotalPaise`/`originalDeliveryFeePaise`/`subsidyPaise`/`pricingRuleVersion`. Sequentializing session reads and aligning fields brought `[1]`–`[8]` to `9 PASSED, 0 FAILED`.
+3. **Shop Net Payable Zero-Default Shadowing:** Visual inspection of `business-finances.png` + `test-browser-roles.ts` `[11]` caught `Order.shopNetPayablePaise: { default: 0 }` shadowing `subtotalPaise - shopCommissionPaise` on non-checkout orders (`₹0.00` instead of `₹142.00`). Removed unsafe defaults and fixed fallback guards across `Order.ts`, `FinancialLedgerService.ts`, and `app/api/business/finances/route.ts`, bringing `npm run test:browser` to `45 PASSED, 0 FAILED`.
 
-> **PIN Secret & Pickup Security Alignment Note:** After Phase 7 introduced `getPinSecretString()` fail-closed checks in `NODE_ENV=production`, pre-existing `next start` test runners (`test-api-security`, `test-phase3-stores`, `test-phase4-shops`, `test-phase4b-partners`, `test-phase5-marketplace`, `test-phase6-pooling`, `test-tier1-acceptance`, `test-browser-roles`) supply a distinct `PIN_SECRET` env var, and legacy test calls that previously jumped straight to `/pickup-stop` were updated to follow genuine Shop Pickup PIN verification (asserting direct `/pickup-stop` bypass returns `403`).
+> **PIN Secret & Pickup Security Alignment Note:** Pre-existing `next start` test runners supply a distinct `PIN_SECRET` env var, and pickup tests follow genuine Shop Pickup PIN verification (asserting direct `/pickup-stop` bypass returns `403`).
 
 ---
 
@@ -28,20 +30,21 @@
 
 | Check / Suite | Command | Exit / Counts | Coverage Summary |
 | :--- | :--- | :---: | :--- |
-| ESLint | `npm run lint` | Exit `0` | Zero errors (pre-existing unused-var warnings only) |
+| ESLint | `npm run lint` | Exit `0` | Zero errors (`81` pre-existing unused-var/hook warnings) |
 | TypeScript Check | `npx tsc --noEmit` | Exit `0` | Zero compiler errors across App Router, services, schemas, models, tests |
-| Production Build | `npm run build` | Exit `0` | All static/dynamic pages and API handlers compiled cleanly |
-| Unit & Domain Suite | `npm test` | `37 PASSED, 0 FAILED` (Exit `0`) | Auth, MapService fallback, integer paise pricing, state machine, KYC/locality cap, route matching, OTP |
+| Production Build | `npm run build` | Exit `0` | `39/39` static pages + dynamic/API routes compiled cleanly |
+| Unit & Domain Suite | `npm test` | `43 PASSED, 0 FAILED` (Exit `0`) | Auth, MapService fallback, integer paise pricing, state machine, KYC/locality cap, route matching, OTP, balanced ledger invariants, Phase 8 `> ₹100` & Urgent quote math |
 | HTTP Security & Concurrency (`rs0`) | `npm run test:api` | `40 PASSED, 0 FAILED` (Exit `0`) | RBAC, CSRF, immediate suspension, multi-shop ACID transactions & concurrency, Shop Pickup PIN handover & `/pickup-stop` bypass guard, OTP privacy, review DTOs |
 | Multi-Role, Redirect & Migration 001 | `npm run test:phase2` | `16 PASSED, 0 FAILED` (Exit `0`) | Migration 001 dry-run/apply/idempotency, switch-role guards, admin isolation, legacy redirects |
 | Multi-Store, Spoofing, Upload, Apply & Migration 002 | `npm run test:phase3` | `24 PASSED, 0 FAILED` (Exit `0`) | Multi-store registration, verification independence, `storeId` spoofing defense, staged sensitive edits, archive, magic-byte uploads, Migration 002 |
 | Shop Verification, Trust & Migration 003 | `npm run test:phase4` | `21 PASSED, 0 FAILED` (Exit `0`) | Legal drafts, `ConsentRecord`, 7-status transitions, `reviewVersion` `409`, risk indicators, `pendingChanges`, S3/R2 SigV4 adapter, Migration 003 |
 | Delivery Partner Onboarding & Migration 004 | `npm run test:phase4b` | `24 PASSED, 0 FAILED` (Exit `0`) | Operational gate (`403`), manual identity/contact/18+ checks, staged locality change, Shop Pickup PIN handover, rate limits (`429`), Migration 004 |
-| Tier 1 Acceptance Review (`NODE_ENV=production`) | `npm run test:tier1` | `7 PASSED, 0 FAILED` (Exit `0`) | Zero-KYC prod manual approval vs MockKYC block (`403`), route inventory guard, cross-partner & `activeRole` isolation, strict upload allowlist, audit immutability |
+| Tier 1 Acceptance Review (`NODE_ENV=production`) | `npm run test:tier1` | `7 PASSED, 0 FAILED` (Exit `0`) | Zero-KYC prod manual approval vs MockKYC block (`403`), route inventory guard (`24` routes), cross-partner & `activeRole` isolation, strict upload allowlist, audit immutability |
 | Phase 5 Product-First Marketplace (`$geoNear`) | `npm run test:phase5` | `6 PASSED, 0 FAILED` (Exit `0`) | Verified-only visibility, `$geoNear` + `$facet` pagination, ReDoS defense, filters/sorting, honest availability & ACID multi-store checkout, Migration 005 |
 | Phase 6 Destination-Wise Pooling & Live GPS | `npm run test:phase6` | `6 PASSED, 0 FAILED` (Exit `0`) | Eligibility, corridor matching, `lateralDeviationKm` vs `estimatedRoadDetourKm`, pre/post-assign masking, concurrent acceptance/capacity protection (`409`/`400`), consent GPS + Shop Pickup PIN revocation, Migration 006 |
-| Phase 7 Order IDs, Dual PINs & Custody (`NODE_ENV=production`) | `npm run test:phase7` | `7 PASSED, 0 FAILED` (Exit `0`) | `PIN_SECRET` fail-closed/rotation, `CustodyEvent` immutability, QR SVG, `WB-XXXXX` & `PK-...` multi-package split & lookup ACLs, scoped Pickup/Delivery PIN separation, concurrent pickup scan & replay locks, 5-attempt locking, multi-package completion rollup, Admin custody overrides, Migration 007 & plaintext OTP removal |
-| Playwright Browser E2E Suite | `npm run test:browser` | `40 PASSED, 0 FAILED` (Exit `0`) | Role shell isolation, multi-store, verification, Phase 5 discovery & mobile, Phase 6 grouping/tracking/monitor, Phase 7 Partner Pickup PIN + Shop QR Label + Shop Pickup Verify + Customer Delivery PIN/Timeline + Admin Custody Console (`0px` mobile overflow) |
+| Phase 7 Order IDs, Dual PINs & Custody (`NODE_ENV=production`) | `npm run test:phase7` | `8 PASSED, 0 FAILED` (Exit `0`) | `PIN_SECRET` fail-closed/rotation, `CustodyEvent` immutability, independent RS QR decoding, `WB-XXXXX` & `PK-...` split capacity protection, scoped Pickup/Delivery PINs, multi-package completion rollup, Admin custody overrides, Migration 007 |
+| Phase 8 Finance, Promos, Urgent, Tips, COD & Risk (`rs0`) | `npm run test:phase8` | `9 PASSED, 0 FAILED` (Exit `0`) | Versioned pricing rules (`ruleVersion`), concurrent first-order promo lock & pre-pickup release, strict `> ₹100` excluding tips, multi-shop 101p tip remainder, Urgent partner coverage & non-pooling lock, clean PIN earnings vs damaged exclusion, separated COD & discrepancy risk alerts, concurrent manual settlements & external ref guard, CSV export, Migration 008 |
+| Playwright Browser E2E Suite | `npm run test:browser` | `45 PASSED, 0 FAILED` (Exit `0`) | Role shell isolation, multi-store, verification, Phase 5 discovery & mobile, Phase 6 grouping/tracking/monitor, Phase 7 Partner Pickup PIN + Shop QR Label + Customer Delivery PIN/Timeline + Admin Custody Console, Phase 8 Post-Tip + Cart Urgent/Tips + Partner Mobile Earnings/COD (`390x844`, `0px` overflow) + Business Store Finances (`₹142.00`) + Admin Finances/Risk/Settings |
 | Dependency Audit | `npm audit` | `0 vulnerabilities` (Exit `0`) | Zero known security advisories |
 
 ---
@@ -74,3 +77,16 @@ Real headless Chromium screenshots saved in `C:\Users\ADMIN\.gemini\antigravity\
 - `shop-verify-pickup.png` — Business Orders showing verified Pickup PIN handover confirmation (`PICKED_UP` package & order state).
 - `customer-package-tracking.png` — Customer order tracking (`WB-...`) showing physical Package ID, per-package 6-digit Delivery PIN, and append-only custody timeline.
 - `admin-custody-resolution.png` — Admin Orders & Package Custody workspace showing `PIN SECRECY: Strictly Redacted`, attempt counters, append-only 4-event ledger, and controlled exception/PIN rotation form.
+
+---
+
+## 5. Captured Phase 8 Screenshots
+
+Real headless Chromium screenshots saved in `C:\Users\ADMIN\.gemini\antigravity\brain\cf84eee1-c8e1-4483-8786-d1fd6fae9352\screenshots\`:
+- `customer-cart-phase8.png` — Customer `/cart` showing Standard / Express / Urgent Dedicated delivery tier (`₹50–₹100 / store`), non-pooled notice, Optional Delivery Partner Tip selector, and server-quoted price summary without fabricated taxes.
+- `partner-earnings-mobile.png` — Mobile (`390x844`, `0px` horizontal overflow) Partner `/partner/earnings` dashboard showing recognized earnings (`₹48.00 = ₹28.00 base + ₹20.00 tips`), `COD CASH HELD / OWED (₹213.00)`, and recorded `CASH_COLLECTED` reconciliation row.
+- `business-finances.png` — Store-scoped `/business/finances` dashboard showing `GROSS ORDER SALES (₹300.00)`, `COMMISSION DEDUCTED (₹8.00)`, `NET PAYABLE BALANCE (₹142.00)`, and order financial table.
+- `admin-finances.png` — Admin `/admin/finances` workspace displaying GMV, Platform Revenue, Payables Remaining (Shops vs. Partners & Tips), Pending COD Held, Manual Settlement Batch creator, COD Reconciliation tab, Append-Only Ledger tab, and Export Ledger CSV.
+- `admin-risk-alerts.png` — Admin `/admin/risk-alerts` informational signal scanner and review workflow.
+- `admin-pricing-settings.png` — Admin `/admin/settings` versioned pricing (`v1`), Urgent delivery bounds, promotion toggles/budget caps, and tip suggestions console.
+

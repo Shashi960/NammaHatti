@@ -193,4 +193,31 @@ npx tsx scripts/migrations/007-legacy-otp-and-custody-backfill.ts --apply
 1. Always restore from your pre-Phase 7 backup (`db-backup-pre-phase7`) if reverting legacy documents is required (never re-introduce plaintext OTP fallbacks in production).
 2. Additive `packages` and `custodyevents` collections backfilled solely by Migration `007` can be rolled back from pre-Phase 7 snapshots without disturbing Phase 6 pools or historical orders.
 
+---
+
+## Migration 008: Financial Ledger, Rule Versioning, Promotions & Historical Markers (Phase 8)
+
+**Script:** [`scripts/migrations/008-phase8-finance-and-promotions.ts`](../scripts/migrations/008-phase8-finance-and-promotions.ts)  
+**Target Collections:** `businessrules`, `orders`, `financialledgers`, `promotionredemptions`, `codrecords`, `settlementrecords`, `riskalerts`
+
+### What It Does
+1. **Backfills `BusinessRules` Defaults Without Altering Existing Fees:** Sets `ruleVersion: 1`, `urgentMinFee: 50`, `urgentMaxFee: 100`, `urgentPerKmFee: 10`, `urgentPartnerSharePercent: 85`, `firstOrderFreeDeliveryEnabled: false`, `freeDeliveryAboveSubtotalEnabled: false`, `freeDeliveryThresholdRupees: 100`, `tipSuggestionsRupees: [10, 20, 30, 50]`, `maxOrderTotalPaise: 10000000`, `settlementMinEligibleHours: 0` where missing.
+2. **Flags Historical Orders:** Marks pre-Phase-8 `DELIVERED` / `COMPLETED` orders that lack `pricingRuleVersion` with `requiresFinancialReconciliation: true` rather than fabricating historical ledger entries, commissions, or payouts.
+3. **Synchronizes Phase 8 Unique Indexes:** Creates indexes on `financialledgers`, `promotionredemptions` (`uniq_first_order_promo_per_customer`), `codrecords`, `settlementrecords`, and `riskalerts` (`uniq_open_risk_alert_dedupe`).
+4. **Observed Local `rs0` Verification:**
+   - Dry-run: `MODE=DRY_RUN`, `ACTUAL_WRITES=0`.
+   - Apply #1: `MODIFIED_RULES=1`, `MODIFIED_ORDERS=1`, `CREATED_INDEXES=9`, `ACTUAL_WRITES=11`.
+   - Apply #2 (Idempotency): `ACTUAL_WRITES=0`.
+
+### Run Procedure
+```powershell
+npx tsx scripts/migrations/008-phase8-finance-and-promotions.ts
+npx tsx scripts/migrations/008-phase8-finance-and-promotions.ts --apply
+```
+
+### Rollback & Recovery Procedure
+1. Restore from the pre-Phase-8 snapshot (`db-backup-pre-phase8`) if reverting Phase 8 schemas or backfilled flags.
+2. Additive Phase 8 collections (`financialledgers`, `promotionredemptions`, `codrecords`, `settlementrecords`, `riskalerts`) may be dropped safely on rollback without disturbing Phase 7 orders or custody history.
+
+
 

@@ -124,7 +124,11 @@ export async function POST(req: NextRequest) {
       let totalPayablePaise = 0;
 
       if (recipientType === 'SHOP') {
-        const shop: any = await ShopModel.findById(recipientId, 'businessName', opt).lean();
+        const shop: any = await ShopModel.findOneAndUpdate(
+          { _id: recipientId },
+          { $inc: { settlementConcurrencySeq: 1 } },
+          { returnDocument: 'after', projection: { businessName: 1 }, ...opt }
+        ).lean();
         if (!shop) {
           return { errorStatus: 404, errorMsg: 'Shop not found' };
         }
@@ -137,20 +141,27 @@ export async function POST(req: NextRequest) {
           opt
         );
       } else {
-        const usr: any = await UserModel.findById(recipientId, 'name', opt).lean();
+        const usr: any = await UserModel.findOneAndUpdate(
+          { _id: recipientId },
+          { $inc: { settlementConcurrencySeq: 1 } },
+          { returnDocument: 'after', projection: { name: 1 }, ...opt }
+        ).lean();
         if (!usr) {
           return { errorStatus: 404, errorMsg: 'Delivery partner not found' };
         }
         recipientName = usr.name;
-        const [baseBal, tipBal] = await Promise.all([
-          financialLedgerService.getAccountBalance('PARTNER_PAYABLE', 'PARTNER', recipientId, opt),
-          financialLedgerService.getAccountBalance(
-            'PARTNER_TIP_PAYABLE',
-            'PARTNER',
-            recipientId,
-            opt
-          ),
-        ]);
+        const baseBal = await financialLedgerService.getAccountBalance(
+          'PARTNER_PAYABLE',
+          'PARTNER',
+          recipientId,
+          opt
+        );
+        const tipBal = await financialLedgerService.getAccountBalance(
+          'PARTNER_TIP_PAYABLE',
+          'PARTNER',
+          recipientId,
+          opt
+        );
         totalPayablePaise = baseBal + tipBal;
       }
 
