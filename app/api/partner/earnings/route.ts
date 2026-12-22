@@ -126,6 +126,14 @@ export async function GET(req: NextRequest) {
 
     const payableBasePaise = balances.PARTNER_PAYABLE;
     const payableTipsPaise = balances.PARTNER_TIP_PAYABLE;
+    const uncollectedTipsPaise = partnerOrders
+      .filter(
+        (o: any) =>
+          o.paymentMethod === 'COD' &&
+          o.paymentStatus !== 'PAID' &&
+          !['RECONCILED'].includes(o.codStatus)
+      )
+      .reduce((s: number, o: any) => s + (o.tipPaise || 0) + (o.postDeliveryTipPaise || 0), 0);
     const totalPayablePaise = payableBasePaise + payableTipsPaise;
     const availableSettlementBalancePaise = Math.max(
       0,
@@ -182,6 +190,7 @@ export async function GET(req: NextRequest) {
         pendingInFlightPaise,
         payableBasePaise,
         payableTipsPaise,
+        uncollectedTipsPaise,
         totalPayablePaise,
         pendingSettlementReservedPaise,
         availableSettlementBalancePaise,

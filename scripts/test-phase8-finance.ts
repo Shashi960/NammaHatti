@@ -692,6 +692,18 @@ async function run() {
       cookie: custBCookie,
       body: { tipRupees: 25 },
     });
+    const pEarnBeforeCod = await httpReq('/api/partner/earnings', { cookie: partnerCookie });
+    const trySettleUnpaidTip = await httpReq('/api/admin/settlements', {
+      method: 'POST',
+      cookie: adminCookie,
+      body: {
+        recipientType: 'PARTNER',
+        recipientId: partner1._id.toString(),
+        amountPaise: (pEarnBeforeCod.data?.summary?.payableBasePaise || 0) + 2500,
+        paymentMode: 'MANUAL_BANK_TRANSFER',
+        auditReason: 'Verify unpaid COD tip cannot be settled prematurely',
+      },
+    });
 
     assert(
       shopPickupOk.status === 200 &&
@@ -701,9 +713,12 @@ async function run() {
         Boolean(earnLedgerDoc) &&
         directUpdateBlocked &&
         tipOk.status === 200 &&
-        tipDup.status === 409,
-      'Pickup + Delivery PIN recognize earnings atomically once, preserve COD PAYMENT_PENDING, block ledger mutation, and record single post-delivery tip',
-      `pick=${shopPickupOk.status} del=${partnerDelivOk.status} pay=${orderAfterPin?.paymentStatus} cod=${orderAfterPin?.codStatus} tip1=${tipOk.status} tip2=${tipDup.status}`
+        tipDup.status === 409 &&
+        pEarnBeforeCod.data?.summary?.payableTipsPaise === 0 &&
+        (pEarnBeforeCod.data?.summary?.uncollectedTipsPaise || 0) >= 2500 &&
+        trySettleUnpaidTip.status === 409,
+      'Pickup + Delivery PIN recognize earnings atomically once, block unpaid COD tips from settlement eligibility, block ledger mutation, and record single post-delivery tip',
+      `pick=${shopPickupOk.status} del=${partnerDelivOk.status} pay=${orderAfterPin?.paymentStatus} cod=${orderAfterPin?.codStatus} tip1=${tipOk.status} tip2=${tipDup.status} pTips=${pEarnBeforeCod.data?.summary?.payableTipsPaise} uncol=${pEarnBeforeCod.data?.summary?.uncollectedTipsPaise} stl=${trySettleUnpaidTip.status}`
     );
 
     console.log('\n[5] COD Cash Collection, Discrepancy Risk Alert & Admin Remittance:');
@@ -949,6 +964,67 @@ async function run() {
         app2Out.includes('ACTUAL_WRITES=0'),
       'Migration 008 dry-run performs 0 writes, backfills accurately once, and is repeat-idempotent',
       `dry=${dryOut.trim()} app1=${app1Out.trim()} app2=${app2Out.trim()}`
+    );
+
+    console.log('\n[9] Concurrent Promotion Budget Cap & Historical Pricing Snapshot Immutability:');
+    const rulesNow: any = await BusinessRulesModel.findOne().lean();
+    const curSpendPaise = rulesNow?.promotionSpendPaise || 0;
+    const tightCapRupees = Math.ceil((curSpendPaise + 3500) / 100);
+    await httpReq('/api/admin/business-rules', {
+      method: 'PUT',
+      cookie: adminCookie,
+      body: {
+        baseDeliveryFee: 35,
+        firstOrderFreeDeliveryEnabled: false,
+        freeDeliveryAboveSubtotalEnabled: true,
+        freeDeliveryThresholdRupees: 100,
+        promotionBudgetRupees: tightCapRupees,
+      },
+    });
+    const [bRace1, bRace2] = await Promise.all([
+      httpReq('/api/checkout', {
+        method: 'POST',
+        cookie: custBCookie,
+        body: {
+          deliveryLocation: destLoc,
+          deliveryType: 'STANDARD',
+          paymentMethod: 'COD',
+          items: [{ productId: prodExact100._id.toString(), quantity: 2 }],
+        },
+      }),
+      httpReq('/api/checkout', {
+        method: 'POST',
+        cookie: custBCookie,
+        body: {
+          deliveryLocation: destLoc,
+          deliveryType: 'STANDARD',
+          paymentMethod: 'COD',
+          items: [{ productId: prodExact100._id.toString(), quantity: 2 }],
+        },
+      }),
+    ]);
+    await httpReq('/api/admin/business-rules', {
+      method: 'PUT',
+      cookie: adminCookie,
+      body: { baseDeliveryFee: 55 },
+    });
+    for (const r of [bRace1, bRace2]) {
+      for (const o of r.data?.orders || []) createdOrderIds.push(o._id);
+      if (r.data?.checkoutSessionId) createdSessionIds.push(r.data.checkoutSessionId);
+    }
+    const rulesAfterBudgetRace: any = await BusinessRulesModel.findOne().lean();
+    const promoWinners = [bRace1, bRace2].filter(
+      (r) => r.status === 200 && (r.data?.orders?.[0]?.platformSubsidyPaise || 0) > 0
+    );
+    const histOrderCheck: any = await OrderModel.findById(ordA3Id).lean();
+    assert(
+      promoWinners.length <= 1 &&
+        (rulesAfterBudgetRace?.promotionSpendPaise || 0) <= tightCapRupees * 100 &&
+        histOrderCheck?.pricingRuleVersion === updatedVersion &&
+        histOrderCheck?.pricingRuleSnapshot?.baseDeliveryFee === 35 &&
+        histOrderCheck?.deliveryFeePaise === 3500,
+      'Concurrent checkouts never exceed promotionBudgetRupees and admin rule changes leave historical order snapshots intact',
+      `winners=${promoWinners.length} spend=${rulesAfterBudgetRace?.promotionSpendPaise}/${tightCapRupees * 100} histVer=${histOrderCheck?.pricingRuleVersion} histFee=${histOrderCheck?.pricingRuleSnapshot?.baseDeliveryFee}`
     );
 
     console.log('\n================================================================');

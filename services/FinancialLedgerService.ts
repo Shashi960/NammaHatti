@@ -417,7 +417,12 @@ export class FinancialLedgerService {
         amountPaise: nums.travellerEarningsPaise,
       });
     }
-    if (nums.tipPaise > 0 && partnerId !== 'platform') {
+    const tipIsPaidOrCollected =
+      order.paymentMethod === 'DEMO_ONLINE'
+        ? order.paymentStatus === 'PAID'
+        : ['CASH_COLLECTED', 'RECONCILED'].includes(order.codStatus);
+
+    if (nums.tipPaise > 0 && partnerId !== 'platform' && tipIsPaidOrCollected) {
       creditLines.push({
         account: 'PARTNER_TIP_PAYABLE',
         entityType: 'PARTNER',
@@ -428,7 +433,11 @@ export class FinancialLedgerService {
     }
 
     const allocatedSoFar = creditLines.reduce((sum, l) => sum + l.amountPaise, 0);
-    const remainderPlatformPaise = totalClearingPaise - allocatedSoFar;
+    // Keep unpaid pre-checkout tips parked in UNEARNED_ORDER_CLEARING instead of recognizing
+    // them into PLATFORM_REVENUE or PARTNER_TIP_PAYABLE before payment confirmation.
+    const unpaidHeldTipPaise =
+      nums.tipPaise > 0 && partnerId !== 'platform' && !tipIsPaidOrCollected ? nums.tipPaise : 0;
+    const remainderPlatformPaise = totalClearingPaise - allocatedSoFar - unpaidHeldTipPaise;
     if (remainderPlatformPaise > 0) {
       creditLines.push({
         account: 'PLATFORM_REVENUE',
@@ -503,8 +512,15 @@ export class FinancialLedgerService {
       throw new LedgerError('Cannot record tip: order has no assigned delivery partner', 400);
     }
     const orderId = params.order._id.toString();
+    const isConfirmedPaid =
+      params.order.paymentMethod === 'DEMO_ONLINE'
+        ? params.order.paymentStatus === 'PAID'
+        : ['CASH_COLLECTED', 'RECONCILED'].includes(params.order.codStatus);
     const debitAccount: LedgerAccount =
       params.order.paymentMethod === 'DEMO_ONLINE' ? 'PLATFORM_CASH_CLEARING' : 'CUSTOMER_RECEIVABLE';
+    const creditAccount: LedgerAccount = isConfirmedPaid
+      ? 'PARTNER_TIP_PAYABLE'
+      : 'UNEARNED_ORDER_CLEARING';
 
     return this.recordBalancedTransaction(
       {
@@ -520,9 +536,10 @@ export class FinancialLedgerService {
             amountPaise: params.tipPaise,
           },
           {
-            account: 'PARTNER_TIP_PAYABLE',
-            entityType: 'PARTNER',
-            entityId: params.order.travellerId,
+            account: creditAccount,
+            entityType: creditAccount === 'PARTNER_TIP_PAYABLE' ? 'PARTNER' : 'ORDER',
+            entityId:
+              creditAccount === 'PARTNER_TIP_PAYABLE' ? params.order.travellerId : orderId,
             direction: 'CREDIT',
             amountPaise: params.tipPaise,
           },
@@ -535,10 +552,85 @@ export class FinancialLedgerService {
         partnerId: params.order.travellerId,
         actorId: params.actorId,
         actorRole: 'CUSTOMER',
-        reason: `Post-delivery tip of ₹${(params.tipPaise / 100).toFixed(2)} for partner`,
+        reason: isConfirmedPaid
+          ? `Confirmed post-delivery tip of ₹${(params.tipPaise / 100).toFixed(2)} for partner`
+          : `Unpaid post-delivery tip of ₹${(params.tipPaise / 100).toFixed(2)} parked in clearing until payment/COD reconciliation`,
       },
       opt
     );
+  }
+
+  /**
+   * Releases previously parked unpaid pre/post-delivery tips from UNEARNED_ORDER_CLEARING
+   * into settlement-eligible PARTNER_TIP_PAYABLE once COD cash or online payment is confirmed.
+   */
+  async releaseConfirmedOrderTips(
+    params: {
+      orderId: string;
+      actorId: string;
+      actorRole: string;
+    },
+    opt: Record<string, any> = {}
+  ) {
+    const order: any = await OrderModel.findById(params.orderId, null, opt).lean();
+    if (!order || !order.travellerId) return { releasedPaise: 0 };
+
+    const tipSum = (order.tipPaise || 0) + (order.postDeliveryTipPaise || 0);
+    if (tipSum <= 0) return { releasedPaise: 0 };
+
+    // Compute how much of this order's tips was already credited to PARTNER_TIP_PAYABLE
+    const existingCreditedAgg = FinancialLedgerModel.aggregate([
+      { $match: { orderId: params.orderId } },
+      { $unwind: '$lines' },
+      {
+        $match: {
+          'lines.account': 'PARTNER_TIP_PAYABLE',
+          'lines.direction': 'CREDIT',
+        },
+      },
+      { $group: { _id: null, total: { $sum: '$lines.amountPaise' } } },
+    ]);
+    if (opt?.session) existingCreditedAgg.session(opt.session);
+    const rows = await existingCreditedAgg;
+    const alreadyCredited = rows[0]?.total || 0;
+    const toRelease = Math.max(0, tipSum - alreadyCredited);
+    if (toRelease <= 0) return { releasedPaise: 0 };
+
+    await this.recordBalancedTransaction(
+      {
+        idempotencyKey: `TIP_RELEASE:${params.orderId}`,
+        transactionType: 'MANUAL_ADJUSTMENT',
+        amountPaise: toRelease,
+        lines: [
+          {
+            account: 'UNEARNED_ORDER_CLEARING',
+            entityType: 'ORDER',
+            entityId: params.orderId,
+            direction: 'DEBIT',
+            amountPaise: toRelease,
+          },
+          {
+            account: 'PARTNER_TIP_PAYABLE',
+            entityType: 'PARTNER',
+            entityId: order.travellerId,
+            direction: 'CREDIT',
+            amountPaise: toRelease,
+          },
+        ],
+        checkoutSessionId: order.checkoutSessionId,
+        checkoutCode: order.checkoutCode,
+        orderId: params.orderId,
+        shopOrderCode: order.shopOrderCode,
+        shopId: order.shopId,
+        partnerId: order.travellerId,
+        actorId: params.actorId,
+        actorRole: params.actorRole,
+        reason: `Released confirmed tip of ₹${(toRelease / 100).toFixed(2)} to partner payable upon reconciliation`,
+      },
+      opt
+    );
+
+    return { releasedPaise: toRelease };
   }
 
   /**

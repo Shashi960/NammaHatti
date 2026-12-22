@@ -157,6 +157,15 @@ export async function POST(req: NextRequest) {
           { $set: { codStatus: 'RECONCILED', paymentStatus: 'PAID' } },
           opt
         );
+
+        await financialLedgerService.releaseConfirmedOrderTips(
+          {
+            orderId: rec.orderId,
+            actorId: session.userId,
+            actorRole: 'ADMIN',
+          },
+          opt
+        );
       } else if (action === 'DISPUTE') {
         rec.status = 'PAYMENT_DISPUTED';
         rec.cashHolder = 'DISPUTED';
