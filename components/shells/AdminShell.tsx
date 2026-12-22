@@ -19,6 +19,7 @@ import {
   Shield,
   IndianRupee,
   ShieldAlert,
+  Bell,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { LanguageSwitcher } from '@/components/i18n/LanguageSwitcher';
@@ -35,6 +36,7 @@ const ADMIN_NAV = [
   { label: 'Risk Alerts', href: '/admin/risk-alerts', icon: ShieldAlert },
   { label: 'Disputes', href: '/admin/disputes', icon: AlertTriangle },
   { label: 'Audit Logs', href: '/admin/audit-logs', icon: FileText },
+  { label: 'Notifications', href: '/notifications', icon: Bell },
   { label: 'Settings', href: '/admin/settings', icon: Settings },
 ];
 

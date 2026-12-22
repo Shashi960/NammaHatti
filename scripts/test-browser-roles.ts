@@ -1420,6 +1420,88 @@ async function run() {
         TravellerTripModel.deleteMany({ _id: p6Trip._id }),
         OrderModel.deleteMany({ _id: { $in: [p6Ord1._id, p6Ord2._id] } }),
       ]);
+
+      // =========================================================================
+      // 12. Phase 9 Stage B E2E: Recurring Schedules, Product Requests,
+      //     Notification Centre, PWA & English/Kannada Localization
+      // =========================================================================
+      console.log('\n[12] Phase 9 Stage B E2E: Schedules, Product Requests, Notifications, PWA & Kannada UI...');
+      const p9bCustCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const p9bCustPage = await p9bCustCtx.newPage();
+      await loginInBrowser(p9bCustPage, custUser.email, 'BrowserPass123!');
+      await p9bCustPage.waitForURL('**/customer/dashboard', { timeout: 15000 });
+
+      // Language switcher to Kannada & back to English
+      const langToggle = p9bCustPage.getByTestId('language-switcher');
+      await langToggle.getByRole('button', { name: 'ಕನ್ನಡ' }).click();
+      await p9bCustPage.waitForTimeout(300);
+      const htmlLang = await p9bCustPage.evaluate(() => document.documentElement.lang);
+      const knText = await p9bCustPage.locator('header').innerText();
+      await p9bCustPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'kannada-ui.png') });
+      assert(
+        htmlLang === 'kn' && knText.includes('ಸ್ಥಳೀಯ ಅಂಗಡಿಗಳು'),
+        'Language switcher updates UI to Kannada and sets <html lang="kn">'
+      );
+      await langToggle.getByRole('button', { name: 'EN' }).click();
+      await p9bCustPage.waitForTimeout(200);
+
+      // Customer Product Requests (mobile 390px)
+      await p9bCustPage.goto(`${BASE_URL}/customer/requests`, { waitUntil: 'networkidle' });
+      const reqMobileOverflow = await p9bCustPage.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth
+      );
+      await p9bCustPage.locator('input[placeholder*="Coconut Oil"]').fill(`Browser Jaggery ${tag}`);
+      await p9bCustPage.locator('input[placeholder*="neighbourhood"]').fill('Central Town');
+      await p9bCustPage.getByRole('button', { name: /Notify Verified Nearby Shops/i }).click();
+      await p9bCustPage.getByText(`Browser Jaggery ${tag}`).first().waitFor({ timeout: 10000 });
+      await p9bCustPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'customer-requests-mobile.png') });
+      assert(
+        reqMobileOverflow <= 2,
+        `Customer product requests fits 390px mobile cleanly (overflow=${reqMobileOverflow}px)`
+      );
+
+      // Unified Notification Centre
+      await p9bCustPage.goto(`${BASE_URL}/notifications`, { waitUntil: 'networkidle' });
+      await p9bCustPage.getByText(/Notification Centre/i).waitFor({ timeout: 10000 });
+      await p9bCustPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'notifications-centre.png') });
+
+      // PWA manifest & offline fallback check in browser
+      const pwaCheck = await p9bCustPage.evaluate(async () => {
+        const [mRes, oRes] = await Promise.all([fetch('/manifest.json'), fetch('/offline.html')]);
+        const m = await mRes.json();
+        const oText = await oRes.text();
+        return {
+          manifestOk: mRes.ok && m.display === 'standalone',
+          offlineOk: oRes.ok && /never cached/i.test(oText),
+        };
+      });
+      assert(
+        pwaCheck.manifestOk && pwaCheck.offlineOk,
+        'Browser serves valid standalone PWA manifest and security-safe offline fallback'
+      );
+      await p9bCustCtx.close();
+
+      // Partner Recurring Schedules UI (desktop + mobile overflow)
+      const p9bPartnerCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const p9bPartnerPage = await p9bPartnerCtx.newPage();
+      await loginInBrowser(p9bPartnerPage, p6Partner.email, 'BrowserPass123!');
+      await p9bPartnerPage.waitForURL('**/partner/home', { timeout: 15000 });
+      await p9bPartnerPage.goto(`${BASE_URL}/partner/schedules`, { waitUntil: 'networkidle' });
+      await p9bPartnerPage.getByText(/Recurring Commute Schedules/i).waitFor({ timeout: 10000 });
+      await p9bPartnerPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'partner-schedules.png') });
+      await p9bPartnerPage.setViewportSize({ width: 390, height: 844 });
+      const schedOverflow = await p9bPartnerPage.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth
+      );
+      assert(
+        schedOverflow <= 2,
+        `Partner recurring schedules page fits 390px mobile cleanly (overflow=${schedOverflow}px)`
+      );
+      await p9bPartnerCtx.close();
+
+      await mongoose.connection.collection('productrequests').deleteMany({
+        customerId: custUser._id.toString(),
+      });
     }
 
     console.log('\n================================================================');

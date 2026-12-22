@@ -46,7 +46,7 @@
 | Phase 8 Finance, Promos, Urgent, Tips, COD & Risk (`rs0`) | `npm run test:phase8` | `10 PASSED, 0 FAILED` (Exit `0`) | Versioned pricing rules (`ruleVersion`), concurrent first-order promo lock, budget race cap & pre-pickup release, strict `> ₹100` excluding tips, multi-shop 101p tip remainder, Urgent partner coverage & non-pooling lock, clean PIN earnings vs unpaid COD tips (`409`), separated COD & discrepancy risk alerts, concurrent manual settlements & historical snapshots, CSV export, Migration 008 |
 | Phase 9 Stage A Production Readiness (`rs0`) | `npm run test:phase9a` | `40 PASSED, 0 FAILED` (Exit `0`) | Strict prod secrets/mock/S3/Redis/`rs0` startup guards, Redis fail-closed outage behavior, cross-process RESP2 Redis rate limiting & Maps quota cap across 2 Node child processes, AES-256-GCM encrypted EJSON backup/isolated restore/tamper guard, `/api/health/{live,ready}` probes, CSP/nosniff/XFO headers, structured redacting logger, private upload ACL & orphan cleanup, admin pilot caps + dynamic `serviceableZones`, DTO privacy, draft legal disclaimers |
 | Phase 9 Stage B Final Product Improvements (`rs0`) | `npm run test:phase9b` | `20 PASSED, 0 FAILED` (Exit `0`) | Recurring commute templates & explicit activation (`409` duplicate/overlap, `403` suspended/unverified, `400` paused), Product Requests privacy & verified offer handoff into ACID checkout (no auto-payment), abuse report, Notification dedupe/unread/prefs/PIN redaction, English & Kannada parity & DB persistence, strict PWA SW allowlist & offline fallback, Migration 009 dry-run/apply/idempotency |
-| Playwright Browser E2E Suite | `npm run test:browser` | `45 PASSED, 0 FAILED` (Exit `0`) | Role shell isolation, multi-store, verification, Phase 5 discovery & mobile, Phase 6 grouping/tracking/monitor, Phase 7 Partner Pickup PIN + Shop QR Label + Customer Delivery PIN/Timeline + Admin Custody Console, Phase 8 Post-Tip + Cart Urgent/Tips + Partner Mobile Earnings/COD (`390x844`, `0px` overflow) + Business Store Finances (`₹142.00`) + Admin Finances/Risk/Settings |
+| Playwright Browser E2E Suite | `npm run test:browser` | `49 PASSED, 0 FAILED` (Exit `0`) | Role shell isolation, multi-store, verification, Phase 5 discovery & mobile, Phase 6 grouping/tracking/monitor, Phase 7 Partner Pickup PIN + Shop QR Label + Customer Delivery PIN/Timeline + Admin Custody Console, Phase 8 Post-Tip + Cart Urgent/Tips + Partner Mobile Earnings/COD (`390x844`, `0px` overflow) + Business Store Finances (`₹142.00`) + Admin Finances/Risk/Settings, Phase 9 Stage B Kannada switcher + Customer Product Requests (`390x844`, `0px` overflow) + Notification Centre + PWA Manifest/Offline Fallback + Partner Recurring Schedules (`390x844`, `0px` overflow) |
 | Dependency Audit | `npm audit` | `0 vulnerabilities` (Exit `0`) | Zero known security advisories |
 
 ---
@@ -92,8 +92,25 @@ Real headless Chromium screenshots saved in `C:\Users\ADMIN\.gemini\antigravity\
 - `admin-risk-alerts.png` — Admin `/admin/risk-alerts` informational signal scanner and review workflow.
 - `admin-pricing-settings.png` — Admin `/admin/settings` versioned pricing (`v1`), Urgent delivery bounds, promotion toggles/budget caps, and tip suggestions console.
 
+### Phase 9 Stage B Scenario-to-Test Coverage Matrix
+| Scenario | Automated Test Coverage |
+| :--- | :--- |
+| Verified partner recurring schedule creation (`autoAcceptEnabled=false`) | `test-phase9b-stageb.ts` `[1]` & `test-browser-roles.ts` `[12]` (`partner-schedules.png`) |
+| Unauthorized schedule creation (Customer / Pending partner blocked `403`) | `test-phase9b-stageb.ts` `[2]` |
+| Duplicate trip (`409`) & overlapping time-window (`409`) prevention | `test-phase9b-stageb.ts` `[3a]`, `[3b]` |
+| Schedule pause/expiry (`400`) & suspended partner activation rejection (`403`) | `test-phase9b-stageb.ts` `[1b]`, `[4]` |
+| Product request creation & customer PII masking in shop view | `test-phase9b-stageb.ts` `[5a]`, `[5b]` & `test-browser-roles.ts` `[12]` (`customer-requests-mobile.png`) |
+| Verified shop offer creation (`201`) & unverified offer rejection (`403`) | `test-phase9b-stageb.ts` `[6]` |
+| Expired offer rejection (`400`) & cart handoff without auto-payment | `test-phase9b-stageb.ts` `[7]`, `[8]`, `[9]` |
+| Request cancellation & abuse reporting (`ProblemReport`) | `test-phase9b-stageb.ts` `[10]` |
+| Notification unread count, deduplication, preferences & PIN redaction | `test-phase9b-stageb.ts` `[11]`, `[12]` & `test-browser-roles.ts` `[12]` (`notifications-centre.png`) |
+| English & Kannada dictionary parity, persistence & `<html lang="kn">` UI | `test-phase9b-stageb.ts` `[13a]`, `[13b]` & `test-browser-roles.ts` `[12]` (`kannada-ui.png`) |
+| PWA standalone manifest, strict SW allowlist & offline financial/PIN block | `test-phase9b-stageb.ts` `[14]`, `[15]` & `test-browser-roles.ts` `[12]` |
+| Migration 009 dry-run (`0` writes), apply & repeat idempotency | `test-phase9b-stageb.ts` `[16]` |
+
 ### Phase 9 Stage A Failing-First Fixes Caught During Verification
 1. **Production Compatibility & Optional `PIN_SECRET` Alignment:** Added `instrumentation.ts` startup hook and aligned `validateProductionEnvironment()` so strict `https://` non-local production enforces separated `PIN_SECRET` (`>= 32` chars, distinct from `JWT_SECRET`), `STORAGE_DRIVER=s3`, `REQUIRE_DB_TRANSACTIONS=true`, and `REDIS_URL`, while local `NODE_ENV=production` + `ALLOW_HTTP_LOCAL=true` test harnesses cleanly continue to operate.
 2. **Orphan Cleanup Mongoose `timestamps: true` Discovery:** Backdating `UploadAsset.createdAt` via Mongoose `updateOne` left `createdAt` unchanged due to schema immutable timestamps; verified using native `.collection.updateOne` and proved dry-run vs `--apply` cleanup deletes orphan files and records (`freedBytes` logged).
 3. **RESP2 Argument & Backup CLI Flag Alignment:** Fixed cross-process `tsx -e` argv slicing, `db-restore.ts --from=` argument alignment in `test-phase9a-readiness.ts`, and Mongoose `connectDB()` fast-path reuse of an active existing connection in unit tests.
+
 

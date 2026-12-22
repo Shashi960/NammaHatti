@@ -31,6 +31,7 @@ const PARTNER_FULL_NAV = [
   { label: 'Delivery History', href: '/partner/history', icon: History },
   { label: 'Earnings', href: '/partner/earnings', icon: IndianRupee },
   { label: 'Verification', href: '/partner/verification', icon: ShieldCheck },
+  { label: 'Notifications', href: '/notifications', icon: Bell },
   { label: 'Profile', href: '/partner/profile', icon: User },
   { label: 'Support', href: '/partner/support', icon: HelpCircle },
 ];
