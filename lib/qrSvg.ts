@@ -57,7 +57,7 @@ function computeRsEcc(data: number[], eccCount: number): number[] {
  * Encodes payload into a 29x29 QR boolean matrix (Version 3-M: 44 data + 26 ECC codewords).
  */
 export function buildQrMatrix(payload: string): boolean[][] {
-  const bytes = Array.from(Buffer.from(payload, 'utf8')).slice(0, 42);
+  const bytes = Array.from(new TextEncoder().encode(payload)).slice(0, 42);
   const bits: number[] = [];
   const pushBits = (val: number, count: number) => {
     for (let i = count - 1; i >= 0; i--) {

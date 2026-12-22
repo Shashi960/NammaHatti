@@ -861,11 +861,21 @@ async function run() {
       (p: any) => p.partnerId === raceWinner.partner._id.toString()
     );
 
-    const pickupShop1Res = await httpReq(`/api/partner/route-pools/${winningPoolId}/pickup-stop`, {
-      method: 'POST',
+    const winnerOrd1View = await httpReq(`/api/orders/${ordG1S1a._id}`, {
       cookie: raceWinner.cookie,
-      body: { shopId: shopMid1._id.toString() },
     });
+    const winnerPkg1 = winnerOrd1View.data?.packages?.[0];
+    const pickupShop1Res =
+      winnerPkg1?.packageId && winnerPkg1?.pickupPin
+        ? await httpReq(
+            `/api/business/packages/${winnerPkg1.packageId}/verify-pickup?storeId=${shopMid1._id}`,
+            {
+              method: 'POST',
+              cookie: ownerACookie,
+              body: { pickupPin: winnerPkg1.pickupPin },
+            }
+          )
+        : { status: 0 };
     const ownerATrackAfterPickup = await httpReq(`/api/business/partner-tracking?storeId=${shopMid1._id}`, {
       cookie: ownerACookie,
     });

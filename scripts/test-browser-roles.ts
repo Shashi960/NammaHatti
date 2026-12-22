@@ -97,6 +97,9 @@ async function run() {
         JWT_SECRET:
           process.env.JWT_SECRET ||
           'waybasket-phase2-browser-secret-minimum-64-characters-1234567890',
+        PIN_SECRET:
+          process.env.PIN_SECRET ||
+          'waybasket-browser-dedicated-pin-secret-minimum-64-chars-xyz987654',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     }
@@ -1116,6 +1119,22 @@ async function run() {
         fullPage: false,
       });
 
+      // Phase 7: Verify Partner Pickup PIN badge is visible for assigned package
+      const p6PoolUrl = p6Page.url();
+      const pickupPinEl = p6Page.locator('[data-testid^="partner-pickup-pin-"]').first();
+      await pickupPinEl.waitFor({ state: 'visible', timeout: 10000 });
+      const p7PickupPinText = (await pickupPinEl.innerText()).trim();
+      const p7PkgTestId = (await pickupPinEl.getAttribute('data-testid')) || '';
+      const p7PkgId = p7PkgTestId.replace('partner-pickup-pin-', '');
+      assert(
+        /^\d{6}$/.test(p7PickupPinText) && Boolean(p7PkgId),
+        'Assigned Partner route pool displays 6-digit Pickup PIN for physical package handover'
+      );
+      await p6Page.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'partner-pickup-pin.png'),
+        fullPage: false,
+      });
+
       // Mobile view responsiveness (390x844)
       await p6Page.setViewportSize({ width: 390, height: 844 });
       const p6MobileOverflow = await p6Page.evaluate(
@@ -1124,6 +1143,10 @@ async function run() {
       assert(!p6MobileOverflow, 'Mobile partner accepted delivery route view has 0px horizontal overflow');
       await p6Page.screenshot({
         path: path.join(SCREENSHOT_DIR, 'partner-mobile-pooling.png'),
+        fullPage: false,
+      });
+      await p6Page.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'partner-mobile-phase7.png'),
         fullPage: false,
       });
       await p6Ctx.close();
@@ -1148,9 +1171,70 @@ async function run() {
         path: path.join(SCREENSHOT_DIR, 'business-partner-tracking.png'),
         fullPage: false,
       });
+
+      // Phase 7: Shop opens packages drawer, inspects QR label (no PINs leaked!), then verifies Pickup PIN
+      console.log('\n[10] Phase 7 E2E: QR Labels, Shop Pickup PIN, Customer Delivery PIN & Admin Custody:');
+      await shopTrackPage.click(`[data-testid="manage-packages-btn-${p6Ord1._id.toString()}"]`);
+      await shopTrackPage.waitForSelector(`[data-testid="print-label-${p7PkgId}"]`, { timeout: 10000 });
+      await shopTrackPage.click(`[data-testid="print-label-${p7PkgId}"]`);
+      await shopTrackPage.waitForSelector('[data-testid="package-qr-svg"]', { timeout: 10000 });
+      const labelHtml = await shopTrackPage.locator('[data-testid="package-label-modal"]').innerText();
+      assert(
+        labelHtml.includes(p7PkgId) && !labelHtml.includes(p7PickupPinText),
+        'Printable QR label displays opaque Package ID & locality without revealing Pickup PINs or street addresses'
+      );
+      await shopTrackPage.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'shop-qr-label.png'),
+        fullPage: false,
+      });
+      await shopTrackPage.click('button[aria-label="Close label modal"]');
+
+      await shopTrackPage.fill(`[data-testid="pickup-pin-input-${p7PkgId}"]`, p7PickupPinText);
+      await shopTrackPage.click(`[data-testid="verify-pickup-btn-${p7PkgId}"]`);
+      await shopTrackPage.waitForSelector(`text=Pickup verified for ${p7PkgId}`, { timeout: 10000 });
+      await shopTrackPage.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'shop-verify-pickup.png'),
+        fullPage: false,
+      });
       await shopTrackCtx.close();
 
-      // Verify Admin Monitoring Console displays accepted route pool & active trip counts
+      // Phase 7: Customer inspects Package & Custody Timeline + 6-digit Delivery PIN
+      const custP7Ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const custP7Page = await custP7Ctx.newPage();
+      await loginInBrowser(custP7Page, custUser.email, 'BrowserPass123!');
+      await custP7Page.waitForURL('**/customer/home', { timeout: 15000 });
+      await custP7Page.goto(`${BASE_URL}/orders/${p6Ord1._id.toString()}`, {
+        waitUntil: 'domcontentloaded',
+      });
+      await custP7Page.waitForSelector(`[data-testid="customer-delivery-pin-${p7PkgId}"]`, {
+        timeout: 10000,
+      });
+      const p7DeliveryPin = (
+        await custP7Page.locator(`[data-testid="customer-delivery-pin-${p7PkgId}"]`).innerText()
+      ).trim();
+      assert(
+        /^\d{6}$/.test(p7DeliveryPin) && p7DeliveryPin !== p7PickupPinText,
+        'Customer tracking page reveals scoped 6-digit Delivery PIN & append-only custody events'
+      );
+      await custP7Page.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'customer-package-tracking.png'),
+        fullPage: false,
+      });
+      await custP7Ctx.close();
+
+      // Phase 7: Partner verifies Delivery PIN for the physical package
+      const p7DelCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const p7DelPage = await p7DelCtx.newPage();
+      await loginInBrowser(p7DelPage, p6Partner.email, 'BrowserPass123!');
+      await p7DelPage.waitForURL('**/partner/home', { timeout: 15000 });
+      await p7DelPage.goto(p6PoolUrl, { waitUntil: 'domcontentloaded' });
+      await p7DelPage.waitForSelector(`[data-testid="delivery-pin-input-${p7PkgId}"]`, { timeout: 10000 });
+      await p7DelPage.fill(`[data-testid="delivery-pin-input-${p7PkgId}"]`, p7DeliveryPin);
+      await p7DelPage.click(`[data-testid="verify-delivery-btn-${p7PkgId}"]`);
+      await p7DelPage.waitForSelector('text=Package Delivered (PIN Verified)', { timeout: 10000 });
+      await p7DelCtx.close();
+
+      // Verify Admin Monitoring Console & Phase 7 Package Custody Resolution UI (with zero raw PIN exposure!)
       const admCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
       const admPage = await admCtx.newPage();
       await loginInBrowser(admPage, adminUser.email, 'BrowserPass123!');
@@ -1165,9 +1249,30 @@ async function run() {
         path: path.join(SCREENSHOT_DIR, 'admin-monitoring.png'),
         fullPage: false,
       });
+
+      await admPage.goto(`${BASE_URL}/admin/orders`, { waitUntil: 'domcontentloaded' });
+      await admPage.waitForSelector('[data-testid="admin-package-lookup-input"]', { timeout: 10000 });
+      await admPage.fill('[data-testid="admin-package-lookup-input"]', p7PkgId);
+      await admPage.click('[data-testid="admin-package-lookup-btn"]');
+      await admPage.waitForSelector('[data-testid="admin-custody-panel"]', { timeout: 10000 });
+      const admCustodyText = await admPage.locator('[data-testid="admin-custody-panel"]').innerText();
+      assert(
+        admCustodyText.includes('DELIVERED') &&
+          admCustodyText.includes('PICKUP_PIN') &&
+          admCustodyText.includes('DELIVERY_PIN') &&
+          !admCustodyText.includes(p7PickupPinText) &&
+          !admCustodyText.includes(p7DeliveryPin),
+        'Admin custody console displays complete append-only audit trail while strictly redacting raw PINs'
+      );
+      await admPage.screenshot({
+        path: path.join(SCREENSHOT_DIR, 'admin-custody-resolution.png'),
+        fullPage: false,
+      });
       await admCtx.close();
 
       await Promise.all([
+        mongoose.connection.collection('custodyevents').deleteMany({ packageId: p7PkgId }),
+        mongoose.connection.collection('packages').deleteMany({ packageId: p7PkgId }),
         mongoose.connection.collection('partnerlivelocations').deleteMany({ partnerId: p6Partner._id.toString() }),
         RoutePoolModel.deleteMany({ travellerId: p6Partner._id.toString() }),
         TravellerTripModel.deleteMany({ _id: p6Trip._id }),

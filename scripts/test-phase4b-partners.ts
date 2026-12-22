@@ -858,14 +858,19 @@ async function run() {
       : { status: 0 };
     const p1OrderView = orderId
       ? await httpReq(`/api/orders/${orderId}`, { cookie: p1Cookie })
-      : { status: 0 };
-    const p1Pickup = p1PoolId
-      ? await httpReq(`/api/traveller/route-pools/${p1PoolId}/pickup-stop`, {
-          method: 'POST',
-          cookie: p1Cookie,
-          body: { shopId },
-        })
-      : { status: 0 };
+      : { status: 0, data: {} };
+    const p1Pkg = p1OrderView.data?.packages?.[0];
+    const p1Pickup =
+      p1Pkg?.packageId && p1Pkg?.pickupPin
+        ? await httpReq(
+            `/api/business/packages/${p1Pkg.packageId}/verify-pickup?storeId=${shopId}`,
+            {
+              method: 'POST',
+              cookie: ownerCookie,
+              body: { pickupPin: p1Pkg.pickupPin },
+            }
+          )
+        : { status: 0 };
 
     assert(
       p1TripRes.status === 200 &&

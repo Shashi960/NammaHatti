@@ -729,11 +729,18 @@ async function run() {
       method: 'POST',
       cookie: pNoKycCookie,
     });
-    await httpReq(`/api/traveller/route-pools/${p1PoolId}/pickup-stop`, {
-      method: 'POST',
-      cookie: pNoKycCookie,
-      body: { shopId },
-    });
+    const p1OrdDet = await httpReq(`/api/orders/${order1Id}`, { cookie: pNoKycCookie });
+    const p1Pkg = p1OrdDet.data?.packages?.[0];
+    if (p1Pkg?.packageId && p1Pkg?.pickupPin) {
+      await httpReq(
+        `/api/business/packages/${p1Pkg.packageId}/verify-pickup?storeId=${shopId}`,
+        {
+          method: 'POST',
+          cookie: ownerCookie,
+          body: { pickupPin: p1Pkg.pickupPin },
+        }
+      );
+    }
 
     // Now Verified Partner B (pMultiCookie, activeRole=TRAVELLER, legacy role=CUSTOMER) attempts to access Partner A's resources!
     const [

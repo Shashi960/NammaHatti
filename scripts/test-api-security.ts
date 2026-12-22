@@ -749,8 +749,12 @@ async function run() {
     });
     assert(cancelledOtpRes.status === 400, 'Cancelled order OTP verification rejected');
 
-    // Pickup stop -> PICKED_UP
-    const pickupRes = await httpReq(
+    // Pickup handover via Phase 7 Shop Pickup PIN verification (direct pickup-stop bypass blocked)
+    const winnerOrdView = await httpReq(`/api/orders/${readyOrderId}`, {
+      cookie: acceptedWinner.t.cookie,
+    });
+    const winnerPkg = winnerOrdView.data?.packages?.[0];
+    const bypassPickupRes = await httpReq(
       `/api/traveller/route-pools/${acceptedWinner.poolId}/pickup-stop`,
       {
         method: 'POST',
@@ -758,7 +762,18 @@ async function run() {
         body: { shopId: shopAId },
       }
     );
-    assert(pickupRes.status === 200, 'Traveller marks shop pickup stop complete');
+    const pickupRes = await httpReq(
+      `/api/business/packages/${winnerPkg?.packageId}/verify-pickup?storeId=${shopAId}`,
+      {
+        method: 'POST',
+        cookie: shopCookie,
+        body: { pickupPin: winnerPkg?.pickupPin },
+      }
+    );
+    assert(
+      bypassPickupRes.status === 403 && pickupRes.status === 200,
+      'Direct pickup-stop bypass rejected (403) while Shop Pickup PIN handover marks package & order PICKED_UP'
+    );
 
     // Wrong OTP attempt
     const wrongOtpRes = await httpReq(`/api/orders/${readyOrderId}/verify-otp`, {

@@ -23,9 +23,9 @@ export default function RoutePoolDetailPage() {
   const { user } = useAuth();
   const [pool, setPool] = useState<any>(null);
   const [orders, setOrders] = useState<any[]>([]);
+  const [packages, setPackages] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [accepting, setAccepting] = useState(false);
-  const [updatingStop, setUpdatingStop] = useState<string | null>(null);
 
   const [otpInputs, setOtpInputs] = useState<Record<string, string>>({});
   const [otpErrors, setOtpErrors] = useState<Record<string, string>>({});
@@ -49,6 +49,7 @@ export default function RoutePoolDetailPage() {
       if (current) {
         setPool(current);
         setOrders(current.orders || []);
+        setPackages(current.packages || []);
       } else if (data.error) {
         setError(data.error);
       }
@@ -190,21 +191,31 @@ export default function RoutePoolDetailPage() {
     }
   };
 
-  const handleMarkStopPickedUp = async (shopId: string) => {
-    setUpdatingStop(shopId);
+  const handleVerifyPackageDelivery = async (packageId: string) => {
+    const code = (otpInputs[packageId] || '').trim();
+    if (!/^\d{6}$/.test(code)) {
+      setOtpErrors((prev) => ({ ...prev, [packageId]: 'Enter the 6-digit Delivery PIN from customer' }));
+      return;
+    }
+    setVerifyingOrder(packageId);
+    setOtpErrors((prev) => ({ ...prev, [packageId]: '' }));
     try {
-      const res = await fetch(`/api/partner/route-pools/${poolId}/pickup-stop`, {
+      const res = await fetch(`/api/partner/packages/${encodeURIComponent(packageId)}/verify-delivery`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ shopId }),
+        body: JSON.stringify({ deliveryPin: code }),
       });
-      if (res.ok) {
+      const data = await res.json();
+      if (!res.ok) {
+        setOtpErrors((prev) => ({ ...prev, [packageId]: data.error || 'Incorrect Delivery PIN' }));
+      } else {
+        setOtpInputs((prev) => ({ ...prev, [packageId]: '' }));
         await loadPool();
       }
     } catch {
-      // handled in UI reload
+      setOtpErrors((prev) => ({ ...prev, [packageId]: 'Verification request failed' }));
     } finally {
-      setUpdatingStop(null);
+      setVerifyingOrder(null);
     }
   };
 
@@ -451,14 +462,28 @@ export default function RoutePoolDetailPage() {
                   </a>
                 )}
                 {isAccepted && !stop.isPickedUp && (
-                  <button
-                    type="button"
-                    onClick={() => void handleMarkStopPickedUp(stop.shopId)}
-                    disabled={updatingStop === stop.shopId}
-                    className="rounded-full bg-[#0f766e] px-4 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-teal-800 disabled:opacity-50"
-                  >
-                    {updatingStop === stop.shopId ? 'Updating...' : 'Mark Picked Up'}
-                  </button>
+                  <div className="flex flex-col gap-1.5">
+                    {packages
+                      .filter((pk) => pk.shopId === stop.shopId && pk.custodyState === 'ASSIGNED')
+                      .map((pk) => (
+                        <div
+                          key={pk.packageId}
+                          className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs"
+                        >
+                          <span className="font-bold text-slate-800">{pk.packageId}:</span>{' '}
+                          <span className="text-amber-900">Pickup PIN </span>
+                          <span
+                            data-testid={`partner-pickup-pin-${pk.packageId}`}
+                            className="font-black tracking-widest text-amber-950"
+                          >
+                            {pk.pickupPin || 'Issued'}
+                          </span>
+                          <span className="block text-[10px] text-amber-800">
+                            Present this PIN to {stop.shopName} for handover verification
+                          </span>
+                        </div>
+                      ))}
+                  </div>
                 )}
               </div>
             </div>
@@ -548,38 +573,118 @@ export default function RoutePoolDetailPage() {
                         </div>
                       )}
 
-                      <div className="flex items-center gap-1.5 text-xs text-slate-700 font-semibold">
-                        <KeyRound className="h-4 w-4 text-[#0f766e]" />
-                        <span>Enter Customer&apos;s 6-Digit Delivery OTP:</span>
-                      </div>
+                      {(() => {
+                        const orderPkgs = packages.filter((pk) => pk.orderId === ord._id);
+                        if (orderPkgs.length > 0) {
+                          return (
+                            <div className="space-y-2">
+                              <p className="text-[11px] font-bold text-slate-600">
+                                Packages ({orderPkgs.filter((p) => p.custodyState === 'DELIVERED').length}/
+                                {orderPkgs.length} delivered)
+                              </p>
+                              {orderPkgs.map((pk) => (
+                                <div
+                                  key={pk.packageId}
+                                  data-testid={`partner-pkg-delivery-${pk.packageId}`}
+                                  className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 space-y-2"
+                                >
+                                  <div className="flex items-center justify-between text-xs">
+                                    <span className="font-bold text-slate-900">
+                                      {pk.packageId} (Pkg {pk.sequenceNumber}/{pk.totalOrderPackages})
+                                    </span>
+                                    <span className="rounded bg-white border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                                      {pk.custodyState}
+                                    </span>
+                                  </div>
+                                  {pk.custodyState === 'DELIVERED' ? (
+                                    <p className="text-[11px] font-bold text-emerald-700">
+                                      ✓ Package Delivered (PIN Verified)
+                                    </p>
+                                  ) : ['PICKED_UP', 'OUT_FOR_DELIVERY', 'FAILED_DELIVERY'].includes(
+                                      pk.custodyState
+                                    ) ? (
+                                    <>
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <input
+                                          type="text"
+                                          maxLength={6}
+                                          value={otpInputs[pk.packageId] || ''}
+                                          onChange={(e) =>
+                                            setOtpInputs((prev) => ({
+                                              ...prev,
+                                              [pk.packageId]: e.target.value.replace(/\D/g, ''),
+                                            }))
+                                          }
+                                          data-testid={`delivery-pin-input-${pk.packageId}`}
+                                          placeholder="Delivery PIN"
+                                          className="w-32 rounded-lg border border-slate-300 bg-white p-1.5 text-center text-sm font-black tracking-widest text-slate-900"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => void handleVerifyPackageDelivery(pk.packageId)}
+                                          disabled={verifyingOrder === pk.packageId}
+                                          data-testid={`verify-delivery-btn-${pk.packageId}`}
+                                          className="rounded-full bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white shadow hover:bg-emerald-700 disabled:opacity-50"
+                                        >
+                                          {verifyingOrder === pk.packageId
+                                            ? 'Verifying...'
+                                            : 'Verify Package Delivery'}
+                                        </button>
+                                      </div>
+                                      {otpErrors[pk.packageId] && (
+                                        <p className="text-[11px] font-semibold text-rose-600">
+                                          {otpErrors[pk.packageId]}
+                                        </p>
+                                      )}
+                                    </>
+                                  ) : (
+                                    <p className="text-[11px] text-amber-800">
+                                      Awaiting shop Pickup PIN verification before delivery.
+                                    </p>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        }
 
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          maxLength={6}
-                          value={otpInputs[ord._id] || ''}
-                          onChange={(e) =>
-                            setOtpInputs((prev) => ({
-                              ...prev,
-                              [ord._id]: e.target.value.replace(/\D/g, ''),
-                            }))
-                          }
-                          placeholder="••••••"
-                          className="w-36 rounded-lg border border-slate-300 p-2 text-center text-sm font-black tracking-widest text-slate-900"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => void handleVerifyOtp(ord._id)}
-                          disabled={verifyingOrder === ord._id}
-                          className="rounded-full bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow hover:bg-emerald-700 disabled:opacity-50"
-                        >
-                          {verifyingOrder === ord._id ? 'Verifying...' : 'Verify & Complete Delivery'}
-                        </button>
-                      </div>
+                        return (
+                          <>
+                            <div className="flex items-center gap-1.5 text-xs text-slate-700 font-semibold">
+                              <KeyRound className="h-4 w-4 text-[#0f766e]" />
+                              <span>Enter Customer&apos;s 6-Digit Delivery PIN:</span>
+                            </div>
 
-                      {otpErrors[ord._id] && (
-                        <p className="text-[11px] font-semibold text-rose-600">{otpErrors[ord._id]}</p>
-                      )}
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="text"
+                                maxLength={6}
+                                value={otpInputs[ord._id] || ''}
+                                onChange={(e) =>
+                                  setOtpInputs((prev) => ({
+                                    ...prev,
+                                    [ord._id]: e.target.value.replace(/\D/g, ''),
+                                  }))
+                                }
+                                placeholder="••••••"
+                                className="w-36 rounded-lg border border-slate-300 p-2 text-center text-sm font-black tracking-widest text-slate-900"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => void handleVerifyOtp(ord._id)}
+                                disabled={verifyingOrder === ord._id}
+                                className="rounded-full bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow hover:bg-emerald-700 disabled:opacity-50"
+                              >
+                                {verifyingOrder === ord._id ? 'Verifying...' : 'Verify & Complete Delivery'}
+                              </button>
+                            </div>
+
+                            {otpErrors[ord._id] && (
+                              <p className="text-[11px] font-semibold text-rose-600">{otpErrors[ord._id]}</p>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
                   ) : (
                     <div className="flex items-center gap-2 text-xs font-bold text-emerald-800 bg-emerald-100/70 p-2.5 rounded-lg">

@@ -89,7 +89,14 @@ export default function OrdersListPage() {
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
-                <span className="text-xs font-bold text-slate-900">{order.orderNumber}</span>
+                <span className="text-xs font-bold text-slate-900">
+                  {order.shopOrderCode || order.orderNumber}
+                </span>
+                {order.checkoutCode && (
+                  <span className="ml-2 rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-bold text-[#0f766e]">
+                    Ref: {order.checkoutCode}
+                  </span>
+                )}
                 <span className="text-xs text-slate-400 ml-2">
                   Placed on {new Date(order.createdAt).toLocaleDateString()}
                 </span>

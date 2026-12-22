@@ -38,6 +38,7 @@ export default function OrderTrackingPage() {
   const orderId = params?.id;
   const { user } = useAuth();
   const [order, setOrder] = useState<Order | null>(null);
+  const [packages, setPackages] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [cancelling, setCancelling] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -50,6 +51,9 @@ export default function OrderTrackingPage() {
       const data = await res.json();
       if (data.order) {
         setOrder(data.order);
+      }
+      if (Array.isArray(data.packages)) {
+        setPackages(data.packages);
       }
     } catch (err) {
       console.error('Failed to load order:', err);
@@ -106,10 +110,11 @@ export default function OrderTrackingPage() {
             <span>Back to Orders</span>
           </Link>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-            Order #{order.orderNumber}
+            {order.shopOrderCode || `Order #${order.orderNumber}`}
           </h1>
           <p className="text-xs text-slate-500">
-            Placed on {new Date(order.createdAt).toLocaleString()} · {order.deliveryType} Delivery
+            {order.checkoutCode ? `Checkout Ref: ${order.checkoutCode} · ` : ''}
+            Internal Order #{order.orderNumber} · Placed on {new Date(order.createdAt).toLocaleString()} · {order.deliveryType} Delivery
           </p>
         </div>
 
@@ -128,7 +133,7 @@ export default function OrderTrackingPage() {
       )}
 
       {/* DELIVERY OTP CALLOUT (CRITICAL SECURITY FEATURE) */}
-      {order.deliveryOtp && order.orderStatus !== 'COMPLETED' && order.orderStatus !== 'CANCELLED' && (
+      {order.deliveryOtp && order.orderStatus !== 'COMPLETED' && order.orderStatus !== 'DELIVERED' && order.orderStatus !== 'CANCELLED' && (
         <div className="rounded-2xl border-2 border-amber-300 bg-amber-50 p-6 shadow-md text-center space-y-2">
           <div className="flex items-center justify-center space-x-2 text-amber-800 font-bold text-xs uppercase tracking-wider">
             <KeyRound className="h-4 w-4" />
@@ -140,6 +145,78 @@ export default function OrderTrackingPage() {
           <p className="text-xs text-amber-800 max-w-md mx-auto">
             Provide this 6-digit code to the verified traveller in person upon receiving your package to confirm delivery.
           </p>
+        </div>
+      )}
+
+      {/* PHYSICAL PACKAGES, PER-PACKAGE DELIVERY PINS & CUSTODY TIMELINE */}
+      {packages.length > 0 && (
+        <div
+          className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4"
+          data-testid="customer-packages-section"
+        >
+          <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+            <h3 className="font-bold text-sm text-slate-900">
+              Packages &amp; Append-Only Custody Timeline ({packages.length})
+            </h3>
+            <span className="text-[11px] font-semibold text-slate-500">
+              {packages.filter((p) => p.custodyState === 'DELIVERED').length}/{packages.length} delivered
+            </span>
+          </div>
+          <div className="space-y-4">
+            {packages.map((pkg) => (
+              <div
+                key={pkg.packageId}
+                data-testid={`customer-package-${pkg.packageId}`}
+                className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-black text-slate-900">{pkg.packageId}</span>
+                    <span className="ml-2 text-[11px] font-semibold text-slate-500">
+                      Pkg {pkg.sequenceNumber} of {pkg.totalOrderPackages} · {pkg.weightKg} kg
+                    </span>
+                  </div>
+                  <span className="rounded-full bg-[#0f766e]/10 px-2.5 py-0.5 text-[10px] font-bold text-[#0f766e]">
+                    {String(pkg.custodyState).replace(/_/g, ' ')}
+                  </span>
+                </div>
+
+                {pkg.deliveryPin && pkg.custodyState !== 'DELIVERED' && (
+                  <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-amber-900">
+                      Package Delivery PIN (give to partner in person):
+                    </span>
+                    <span
+                      data-testid={`customer-delivery-pin-${pkg.packageId}`}
+                      className="text-lg font-black tracking-widest text-amber-950"
+                    >
+                      {pkg.deliveryPin}
+                    </span>
+                  </div>
+                )}
+
+                {Array.isArray(pkg.custodyEvents) && pkg.custodyEvents.length > 0 && (
+                  <div className="space-y-1 border-t border-slate-200 pt-2">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Custody Events
+                    </p>
+                    <ul className="space-y-1 text-[11px] text-slate-600">
+                      {pkg.custodyEvents.map((ev: any) => (
+                        <li key={ev.eventId} className="flex flex-wrap items-center justify-between gap-2">
+                          <span>
+                            <strong className="text-slate-800">{ev.newState}</strong> ({ev.verificationMethod}) — {ev.reason}
+                          </span>
+                          <span className="text-[10px] text-slate-400">
+                            {new Date(ev.timestamp).toLocaleString()}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
