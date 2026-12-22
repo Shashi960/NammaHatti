@@ -18,6 +18,7 @@ import {
   Menu,
   X,
   Building2,
+  IndianRupee,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useBusinessStore } from '@/context/BusinessStoreContext';
@@ -32,6 +33,7 @@ const BUSINESS_NAV = [
   { label: 'Products', href: '/business/products', icon: Package },
   { label: 'Inventory', href: '/business/inventory', icon: Boxes },
   { label: 'Orders', href: '/business/orders', icon: ClipboardList },
+  { label: 'Finances', href: '/business/finances', icon: IndianRupee },
   { label: 'Settings', href: '/business/settings', icon: Settings },
   { label: 'Notifications', href: '/business/notifications', icon: Bell },
   { label: 'Support', href: '/business/support', icon: HelpCircle },
