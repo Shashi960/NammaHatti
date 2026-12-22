@@ -13,6 +13,15 @@ export interface IUser extends Document {
   shopId?: string;
   tokenVersion: number;
   savedAddresses?: any[];
+  preferredLanguage?: 'en' | 'kn';
+  notificationPreferences?: {
+    inAppEnabled: boolean;
+    orderUpdates: boolean;
+    productRequests: boolean;
+    commuteReminders: boolean;
+    financeUpdates: boolean;
+    browserPushConsent: boolean;
+  };
   createdAt: Date;
   updatedAt: Date;
 }
@@ -53,6 +62,15 @@ const UserSchema = new Schema<IUser>(
     shopId: { type: String, index: true },
     tokenVersion: { type: Number, default: 0 },
     savedAddresses: { type: Array, default: [] },
+    preferredLanguage: { type: String, enum: ['en', 'kn'], default: 'en' },
+    notificationPreferences: {
+      inAppEnabled: { type: Boolean, default: true },
+      orderUpdates: { type: Boolean, default: true },
+      productRequests: { type: Boolean, default: true },
+      commuteReminders: { type: Boolean, default: true },
+      financeUpdates: { type: Boolean, default: true },
+      browserPushConsent: { type: Boolean, default: false },
+    },
   },
   { timestamps: true }
 );

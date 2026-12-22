@@ -12,9 +12,13 @@ export async function GET(req: NextRequest) {
     if (auth.errorResponse) return auth.errorResponse;
 
     await connectDB();
-    const notifications = await notificationService.getUserNotifications(auth.session.userId);
+    const [notifications, unreadCount] = await Promise.all([
+      notificationService.getUserNotifications(auth.session.userId, 50),
+      notificationService.getUnreadCount(auth.session.userId),
+    ]);
     return NextResponse.json({
       success: true,
+      unreadCount,
       notifications: notifications.map((n: any) => toNotificationDTO(n)),
     });
   } catch (err: any) {
