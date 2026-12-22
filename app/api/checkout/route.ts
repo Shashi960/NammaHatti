@@ -5,6 +5,8 @@ import { ShopModel } from '@/models/Shop';
 import { ProductModel } from '@/models/Product';
 import { CheckoutSessionModel } from '@/models/CheckoutSession';
 import { InventoryReservationModel } from '@/models/InventoryReservation';
+import { PackageModel } from '@/models/Package';
+import { CustodyEventModel } from '@/models/CustodyEvent';
 import { checkoutSchema } from '@/schemas/index';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { pricingService } from '@/services/PricingService';
@@ -14,7 +16,13 @@ import { createLocation } from '@/types/location';
 import { haversineDistanceKm } from '@/services/MapService';
 import { checkRateLimit, getClientIp } from '@/lib/security';
 import { toPaise, fromPaise } from '@/lib/money';
-import { encryptOtp, generatePackageId, generateSecureOtp, hashOtp } from '@/lib/crypto';
+import {
+  allocateUniqueCheckoutReference,
+  encryptOtp,
+  generateSecureOtp,
+  hashOtp,
+} from '@/lib/crypto';
+import { createPackagesForOrder } from '@/lib/packageCustody';
 import { toCustomerOrderDTO } from '@/lib/dto';
 import { isStorePubliclyOrderable } from '@/lib/shopVerification';
 import crypto from 'crypto';
@@ -73,6 +81,7 @@ export async function POST(req: NextRequest) {
           success: true,
           idempotentReplay: true,
           checkoutSessionId: existingSession._id.toString(),
+          checkoutCode: existingSession.checkoutCode,
           orders: existingOrders.map((o) => toCustomerOrderDTO(o)),
           totalAmount: existingSession.totalAmount,
           totalAmountPaise: existingSession.totalAmountPaise,
@@ -112,6 +121,7 @@ export async function POST(req: NextRequest) {
 
     const decrementedRollbackLog: Array<{ productId: string; quantity: number; prevAvailability: string }> = [];
     const createdOrderIdsRollback: string[] = [];
+    const createdPackageIdsRollback: string[] = [];
     const createdReservationIdsRollback: string[] = [];
     const pendingNotifications: Array<{
       userId: string;
@@ -220,6 +230,14 @@ export async function POST(req: NextRequest) {
         let grandTotalPaise = 0;
         const authoritativeCartSnapshot: any[] = [];
 
+        const checkoutCode = await allocateUniqueCheckoutReference(async (code) => {
+          const exists = await CheckoutSessionModel.exists({ checkoutCode: code });
+          return Boolean(exists);
+        });
+        const checkoutSessionObjectId = new (CheckoutSessionModel as any)()._id;
+        const checkoutSessionIdStr = checkoutSessionObjectId.toString();
+        let shopSeq = 0;
+
         for (const [shopId, lineItems] of shopGroups.entries()) {
           const shop: any = await ShopModel.findById(shopId, null, opt).lean();
           if (!shop) {
@@ -305,6 +323,8 @@ export async function POST(req: NextRequest) {
             customerEmail: session.email,
           });
 
+          shopSeq += 1;
+          const shopOrderCode = `${checkoutCode}-${String(shopSeq).padStart(2, '0')}`;
           const orderObjectId = new (OrderModel as any)()._id;
           const orderIdStr = orderObjectId.toString();
           const plainOtp = generateSecureOtp();
@@ -312,7 +332,6 @@ export async function POST(req: NextRequest) {
           const deliveryOtpEncrypted = encryptOtp(plainOtp);
           const deliveryOtpExpiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
           const orderNumber = `ORD-${Date.now().toString().slice(-6)}-${crypto.randomInt(100, 999)}`;
-          const packageId = generatePackageId();
 
           const orderItemsPayload = lineItems.map((line) => ({
             productId: line.dbProduct._id.toString(),
@@ -329,12 +348,42 @@ export async function POST(req: NextRequest) {
             imageUrl: line.dbProduct.images?.[0],
           }));
 
+          const createdPkgDocs = await createPackagesForOrder(
+            {
+              orderId: orderIdStr,
+              orderNumber,
+              checkoutSessionId: checkoutSessionIdStr,
+              checkoutCode,
+              shopOrderCode,
+              shopId: shop._id.toString(),
+              shopName: shop.businessName,
+              customerId: session.userId,
+              deliveryLocation: deliveryLocObj,
+              items: orderItemsPayload,
+              packageCount: 1,
+              actorId: session.userId,
+              actorRole: 'CUSTOMER',
+              initialState: 'CREATED',
+              primaryPin: plainOtp,
+              expiresAt: deliveryOtpExpiresAt,
+            },
+            opt
+          );
+          const packageIds = createdPkgDocs.map((p: any) => p.packageId);
+          createdPackageIdsRollback.push(...packageIds);
+          const packageId = packageIds[0];
+
           const [createdOrder] = await OrderModel.create(
             [
               {
                 _id: orderObjectId,
                 orderNumber,
+                checkoutCode,
+                shopOrderCode,
                 packageId,
+                packageIds,
+                packageCountExpected: packageIds.length,
+                checkoutSessionId: checkoutSessionIdStr,
                 customerId: session.userId,
                 customerName: session.name,
                 customerPhone: session.phone || '',
@@ -427,6 +476,8 @@ export async function POST(req: NextRequest) {
         const [sessionDoc] = await CheckoutSessionModel.create(
           [
             {
+              _id: checkoutSessionObjectId,
+              checkoutCode,
               customerId: session.userId,
               customerName: session.name,
               customerPhone: session.phone || '',
@@ -443,12 +494,6 @@ export async function POST(req: NextRequest) {
           opt
         );
 
-        await OrderModel.updateMany(
-          { _id: { $in: createdOrderIds } },
-          { $set: { checkoutSessionId: sessionDoc._id.toString() } },
-          opt
-        );
-
         await InventoryReservationModel.updateMany(
           { orderId: { $in: createdOrderIds } },
           { $set: { checkoutSessionId: sessionDoc._id.toString() } },
@@ -457,6 +502,7 @@ export async function POST(req: NextRequest) {
 
         return {
           checkoutSessionId: sessionDoc._id.toString(),
+          checkoutCode,
           orders: createdOrderDocs,
           totalAmount: fromPaise(grandTotalPaise),
           totalAmountPaise: grandTotalPaise,
@@ -472,6 +518,12 @@ export async function POST(req: NextRequest) {
                 $set: { availability: dec.prevAvailability },
               }
             );
+          }
+          if (createdPackageIdsRollback.length > 0) {
+            await PackageModel.deleteMany({ packageId: { $in: createdPackageIdsRollback } });
+            await CustodyEventModel.collection.deleteMany({
+              packageId: { $in: createdPackageIdsRollback },
+            });
           }
           if (createdOrderIdsRollback.length > 0) {
             await OrderModel.deleteMany({ _id: { $in: createdOrderIdsRollback } });
@@ -503,6 +555,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       checkoutSessionId: result.checkoutSessionId,
+      checkoutCode: result.checkoutCode,
       orders: result.orders.map((o) => toCustomerOrderDTO(o)),
       totalAmount: result.totalAmount,
       totalAmountPaise: result.totalAmountPaise,

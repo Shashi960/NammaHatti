@@ -37,7 +37,7 @@ const CartItemSchema = new Schema(
 
 const CheckoutSessionSchema = new Schema<ICheckoutSession>(
   {
-    checkoutCode: { type: String, required: true, unique: true, index: true },
+    checkoutCode: { type: String, required: true },
     customerId: { type: String, required: true, index: true },
     customerName: { type: String, required: true },
     customerPhone: { type: String, default: '' },
@@ -53,6 +53,13 @@ const CheckoutSessionSchema = new Schema<ICheckoutSession>(
   { timestamps: true }
 );
 
+CheckoutSessionSchema.index(
+  { checkoutCode: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { checkoutCode: { $type: 'string' } },
+  }
+);
 CheckoutSessionSchema.index(
   { customerId: 1, idempotencyKey: 1 },
   {

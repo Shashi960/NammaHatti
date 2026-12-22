@@ -1,12 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { runWithTransaction } from '@/lib/mongodb';
 import { OrderModel } from '@/models/Order';
+import { PackageModel } from '@/models/Package';
 import { RoutePoolModel } from '@/models/RoutePool';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { verifyOtpSchema } from '@/schemas/index';
 import { notificationService } from '@/services/NotificationService';
 import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
-import { verifyOtpHash } from '@/lib/crypto';
+import { verifyOtpHash, verifyScopedPinHash } from '@/lib/crypto';
+import { recordCustodyEvent } from '@/lib/packageCustody';
 import { checkRateLimit, getClientIp } from '@/lib/security';
 import { toAdminOrderDTO, toTravellerOrderDTO } from '@/lib/dto';
 
@@ -109,10 +111,33 @@ export async function POST(
         };
       }
 
+      // Phase 7 multi-package guard & legacy plaintext OTP fallback REMOVED (post Migration 007)
+      const orderPkgs: any[] = await PackageModel.find({ orderId: id }, null, opt).sort({
+        sequenceNumber: 1,
+      });
+      if (orderPkgs.length > 1) {
+        return {
+          errorStatus: 400,
+          errorMsg:
+            'Multi-package order requires individual package Delivery PIN verification via /api/partner/packages/[packageId]/verify-delivery',
+        };
+      }
+
+      const singlePkg = orderPkgs[0];
       const candidateOtp = parsed.data.otp.trim();
-      const otpValid = order.deliveryOtpHash
+      const hashedOrderMatch = order.deliveryOtpHash
         ? verifyOtpHash(order._id.toString(), candidateOtp, order.deliveryOtpHash)
-        : Boolean(order.deliveryOtp && order.deliveryOtp.trim() === candidateOtp);
+        : false;
+      const hashedPkgMatch =
+        !hashedOrderMatch && singlePkg?.deliveryPinHash
+          ? verifyScopedPinHash(
+              'DELIVERY',
+              `${singlePkg.packageId}:${order._id.toString()}`,
+              candidateOtp,
+              singlePkg.deliveryPinHash
+            )
+          : false;
+      const otpValid = hashedOrderMatch || hashedPkgMatch;
 
       if (!otpValid) {
         const incremented: any = await OrderModel.findOneAndUpdate(
@@ -178,6 +203,38 @@ export async function POST(
           errorStatus: 409,
           errorBody: { error: 'Delivery already verified concurrently' },
         };
+      }
+
+      if (singlePkg && singlePkg.custodyState !== 'DELIVERED') {
+        const prevPkgState = singlePkg.custodyState;
+        await PackageModel.updateOne(
+          { _id: singlePkg._id },
+          {
+            $set: {
+              custodyState: 'DELIVERED',
+              deliveryPinVerifiedAt: now,
+              deliveredAt: now,
+            },
+            $unset: { deliveryPinEncrypted: '' },
+          },
+          opt
+        );
+        await recordCustodyEvent(
+          {
+            packageId: singlePkg.packageId,
+            orderId: completedOrder._id.toString(),
+            orderReference: singlePkg.shopOrderCode || completedOrder.orderNumber,
+            checkoutCode: singlePkg.checkoutCode,
+            previousState: prevPkgState,
+            newState: 'DELIVERED',
+            actorId: session.userId,
+            actorRole: session.activeRole,
+            assignmentId: singlePkg.routePoolId || singlePkg.assignmentNonce,
+            verificationMethod: 'DELIVERY_PIN',
+            reason: 'Order delivery OTP verified and package custody finalized',
+          },
+          opt
+        );
       }
 
       if (completedOrder.routePoolId) {

@@ -407,15 +407,15 @@ export function toAdminActionDTO(log: any) {
 }
 
 /**
- * Legacy plaintext `order.deliveryOtp` read fallback is intentionally preserved
- * until a dedicated OTP data migration script backfills/purges legacy orders.
+ * Decrypts AES-256-GCM order OTP for authorized Customer display.
+ * Legacy plaintext `order.deliveryOtp` read fallback removed in Phase 7 following Migration 007.
  */
 export function resolveOrderOtpForAuthorizedRole(order: any): string | undefined {
   if (order.deliveryOtpEncrypted) {
     const dec = decryptOtp(order.deliveryOtpEncrypted);
     if (dec) return dec;
   }
-  return order.deliveryOtp || undefined;
+  return undefined;
 }
 
 function stripSensitiveOrderFields(order: any) {

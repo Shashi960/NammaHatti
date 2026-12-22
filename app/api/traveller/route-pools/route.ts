@@ -3,10 +3,18 @@ import { connectDB } from '@/lib/mongodb';
 import { RoutePoolModel } from '@/models/RoutePool';
 import { TravellerTripModel } from '@/models/TravellerTrip';
 import { OrderModel } from '@/models/Order';
+import { PackageModel } from '@/models/Package';
+import { CustodyEventModel } from '@/models/CustodyEvent';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
 import { routeMatchingService } from '@/services/RouteMatchingService';
-import { toAdminOrderDTO, toRoutePoolDTO, toTravellerOrderDTO } from '@/lib/dto';
+import {
+  toAdminOrderDTO,
+  toAdminPackageDTO,
+  toPartnerPackageDTO,
+  toRoutePoolDTO,
+  toTravellerOrderDTO,
+} from '@/lib/dto';
 
 export async function GET(req: NextRequest) {
   try {
@@ -36,13 +44,38 @@ export async function GET(req: NextRequest) {
 
     const enriched = await Promise.all(
       pools.map(async (p: any) => {
-        const orders: any[] = await OrderModel.find({ _id: { $in: p.orderIds } }).lean();
-        return toRoutePoolDTO(
+        const [orders, pkgs]: [any[], any[]] = await Promise.all([
+          OrderModel.find({ _id: { $in: p.orderIds } }).lean(),
+          PackageModel.find({ orderId: { $in: p.orderIds } }).sort({ sequenceNumber: 1 }).lean(),
+        ]);
+        const pkgIds = pkgs.map((pk) => pk.packageId);
+        const evs: any[] = pkgIds.length
+          ? await CustodyEventModel.find({ packageId: { $in: pkgIds } }).sort({ timestamp: 1 }).lean()
+          : [];
+        const evMap = new Map<string, any[]>();
+        for (const ev of evs) {
+          const l = evMap.get(ev.packageId) || [];
+          l.push(ev);
+          evMap.set(ev.packageId, l);
+        }
+
+        const poolDto = toRoutePoolDTO(
           p,
           orders.map((o: any) =>
             session.activeRole === 'ADMIN' ? toAdminOrderDTO(o) : toTravellerOrderDTO(o)
           )
         );
+        return {
+          ...poolDto,
+          packages: pkgs.map((pk) =>
+            session.activeRole === 'ADMIN'
+              ? toAdminPackageDTO(pk, evMap.get(pk.packageId) || [])
+              : toPartnerPackageDTO(pk, evMap.get(pk.packageId) || [], {
+                  currentPartnerId: session.userId,
+                  includePickupPin: true,
+                })
+          ),
+        };
       })
     );
 

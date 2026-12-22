@@ -31,6 +31,10 @@ import { RoutePool, PickupStop } from '@/types/routePool';
 import { mapService } from './MapService';
 import { DEFAULT_BUSINESS_RULES } from '@/types/businessRules';
 import { runWithTransaction } from '@/lib/mongodb';
+import {
+  assignPickupPinsToOrderPackages,
+  invalidateOrderPickupPins,
+} from '@/lib/packageCustody';
 
 export interface RouteMatchExplanation {
   orderId: string;
@@ -729,6 +733,24 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
         opt
       );
 
+      const claimedOrdersRaw: any[] = await OrderModel.find(
+        { _id: { $in: uniqueOrderIds } },
+        null,
+        opt
+      );
+      for (const ord of claimedOrdersRaw) {
+        await assignPickupPinsToOrderPackages(
+          {
+            order: ord,
+            partnerId: travellerId,
+            partnerName: travellerName,
+            routePoolId: createdPool._id.toString(),
+            travellerTripId: tripId,
+          },
+          opt
+        );
+      }
+
       const claimedOrders = await OrderModel.find({ _id: { $in: uniqueOrderIds } }, null, opt).lean();
       return {
         routePool: createdPool.toObject() as RoutePool,
@@ -1013,6 +1035,24 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
         opt
       );
 
+      const claimedPoolOrders: any[] = await OrderModel.find(
+        { _id: { $in: targetOrderIds } },
+        null,
+        opt
+      );
+      for (const ord of claimedPoolOrders) {
+        await assignPickupPinsToOrderPackages(
+          {
+            order: ord,
+            partnerId: travellerId,
+            partnerName: travellerName,
+            routePoolId: lockedPool._id.toString(),
+            travellerTripId: lockedPool.travellerTripId || undefined,
+          },
+          opt
+        );
+      }
+
       return lockedPool.toObject() as RoutePool;
     });
 
@@ -1031,6 +1071,16 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
     const cap = analyzeOrderCapacity(order);
     const releasePkgs = cap.packageCount > 0 ? cap.packageCount : 1;
     const releaseWt = cap.weightKg > 0 ? cap.weightKg : 0;
+
+    await invalidateOrderPickupPins(
+      {
+        orderId,
+        actorId: order.travellerId || 'SYSTEM',
+        actorRole: 'SYSTEM',
+        reason: 'Pre-pickup cancellation released assignment and invalidated prior Pickup PIN',
+      },
+      opt
+    );
 
     if (order.travellerTripId) {
       const trip: any = await TravellerTripModel.findById(order.travellerTripId, null, opt);

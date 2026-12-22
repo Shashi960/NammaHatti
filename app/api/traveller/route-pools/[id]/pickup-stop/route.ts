@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { runWithTransaction } from '@/lib/mongodb';
 import { RoutePoolModel } from '@/models/RoutePool';
 import { OrderModel } from '@/models/Order';
+import { PackageModel } from '@/models/Package';
 import { PartnerLiveLocationModel } from '@/models/PartnerLiveLocation';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
@@ -31,6 +32,36 @@ export async function POST(
 
     const { result } = await runWithTransaction(async (dbSession) => {
       const opt = dbSession ? { session: dbSession } : {};
+
+      const existingPool: any = await RoutePoolModel.findById(id, null, opt).lean();
+      if (!existingPool) return { errorStatus: 404, errorMsg: 'Route pool not found' };
+      if (existingPool.travellerId !== session.userId && session.activeRole !== 'ADMIN') {
+        return { errorStatus: 403, errorMsg: 'Forbidden: You are not assigned to this pool' };
+      }
+      const targetStop = existingPool.pickupStops?.find((s: any) => s.shopId === shopId);
+      if (!targetStop) return { errorStatus: 404, errorMsg: 'Pickup stop not found in this pool' };
+      if (targetStop.isPickedUp) {
+        return { errorStatus: 409, errorMsg: 'Pickup stop has already been scanned/picked up' };
+      }
+
+      // Phase 7 Pickup PIN Gate: NEVER permit bypassing Shop Pickup PIN verification!
+      const stopPackages: any[] = await PackageModel.find(
+        { orderId: { $in: targetStop.orderIds || [] } },
+        'packageId custodyState pickupPinVerifiedAt',
+        opt
+      ).lean();
+      const unverifiedPackages = stopPackages.filter(
+        (pk) =>
+          !pk.pickupPinVerifiedAt ||
+          ['CREATED', 'PACKED', 'READY_FOR_PICKUP', 'ASSIGNED'].includes(pk.custodyState)
+      );
+      if (stopPackages.length === 0 || unverifiedPackages.length > 0) {
+        return {
+          errorStatus: 403,
+          errorMsg:
+            'Pickup stop cannot be completed without shop verification of each package 6-digit Pickup PIN.',
+        };
+      }
 
       // Atomically mark this stop picked up only if it has not already been picked up
       const pool = await RoutePoolModel.findOneAndUpdate(

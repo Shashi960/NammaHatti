@@ -2,13 +2,19 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { OrderModel } from '@/models/Order';
 import { ShopModel } from '@/models/Shop';
+import { PackageModel } from '@/models/Package';
+import { CustodyEventModel } from '@/models/CustodyEvent';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
 import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
 import {
   toAdminOrderDTO,
+  toAdminPackageDTO,
   toCustomerOrderDTO,
+  toCustomerPackageDTO,
+  toPartnerPackageDTO,
   toShopOrderDTO,
+  toShopPackageDTO,
   toTravellerOrderDTO,
 } from '@/lib/dto';
 
@@ -55,6 +61,17 @@ export async function GET(
       return NextResponse.json({ error: 'Forbidden: Access denied to this order' }, { status: 403 });
     }
 
+    const [pkgDocs, custodyDocs]: [any[], any[]] = await Promise.all([
+      PackageModel.find({ orderId: id }).sort({ sequenceNumber: 1 }).lean(),
+      CustodyEventModel.find({ orderId: id }).sort({ timestamp: 1 }).lean(),
+    ]);
+    const eventsByPkg = new Map<string, any[]>();
+    for (const ev of custodyDocs) {
+      const l = eventsByPkg.get(ev.packageId) || [];
+      l.push(ev);
+      eventsByPkg.set(ev.packageId, l);
+    }
+
     const dto = isAdmin
       ? toAdminOrderDTO(order)
       : isShop
@@ -63,9 +80,21 @@ export async function GET(
       ? toCustomerOrderDTO(order)
       : toTravellerOrderDTO(order);
 
+    const packagesDto = pkgDocs.map((pkg) => {
+      const evs = eventsByPkg.get(pkg.packageId) || [];
+      if (isAdmin) return toAdminPackageDTO(pkg, evs);
+      if (isShop) return toShopPackageDTO(pkg, evs);
+      if (isOwner) return toCustomerPackageDTO(pkg, evs);
+      return toPartnerPackageDTO(pkg, evs, {
+        currentPartnerId: session.userId,
+        includePickupPin: true,
+      });
+    });
+
     return NextResponse.json({
       success: true,
       order: dto,
+      packages: packagesDto,
     });
   } catch (err: any) {
     console.error('Get order detail error:', err);

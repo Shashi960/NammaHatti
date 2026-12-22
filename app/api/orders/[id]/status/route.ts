@@ -76,11 +76,18 @@ export async function PUT(
           };
         }
       } else if (isAssignedTraveller) {
-        if (!['PICKED_UP', 'OUT_FOR_DELIVERY'].includes(nextStatus)) {
+        if (nextStatus === 'PICKED_UP') {
           return {
             errorStatus: 403,
             errorMsg:
-              'Travellers can only mark Picked Up or Out for Delivery directly. Delivery requires OTP verification.',
+              'Direct pickup status changes cannot bypass Pickup PIN verification. Present your 6-digit Pickup PIN to the shop owner.',
+          };
+        }
+        if (nextStatus !== 'OUT_FOR_DELIVERY') {
+          return {
+            errorStatus: 403,
+            errorMsg:
+              'Travellers can only mark Out for Delivery after Pickup PIN verification. Delivery requires customer Delivery PIN verification.',
           };
         }
       } else if (isCustomer) {

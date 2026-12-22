@@ -134,6 +134,7 @@ const EXPECTED_ROUTE_MATRIX: Record<
   'app/api/partner/dashboard/route.ts': { kind: 'OPERATIONAL', mustUseCentralHelper: true },
   'app/api/partner/location/route.ts': { kind: 'OPERATIONAL', mustUseCentralHelper: true },
   'app/api/partner/opportunities/route.ts': { kind: 'OPERATIONAL', mustUseCentralHelper: true },
+  'app/api/partner/packages/[packageId]/verify-delivery/route.ts': { kind: 'OPERATIONAL', mustUseCentralHelper: true },
   'app/api/partner/route-pools/[id]/accept/route.ts': { kind: 'OPERATIONAL', mustUseCentralHelper: true },
   'app/api/partner/route-pools/[id]/pickup-stop/route.ts': { kind: 'OPERATIONAL', mustUseCentralHelper: true },
   'app/api/partner/trips/[id]/matches/route.ts': { kind: 'OPERATIONAL', mustUseCentralHelper: true },
