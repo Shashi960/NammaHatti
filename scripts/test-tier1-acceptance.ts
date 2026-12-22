@@ -183,6 +183,7 @@ async function run() {
     ALLOW_HTTP_LOCAL: 'true',
     ALLOW_MOCK_INTEGRATIONS: 'false',
     JWT_SECRET: PROD_JWT_SECRET,
+    PIN_SECRET: 'tier1-acceptance-dedicated-pin-secret-at-least-48-chars-xyz',
   };
 
   const nextBin = require.resolve('next/dist/bin/next');

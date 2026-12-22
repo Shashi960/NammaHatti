@@ -45,7 +45,11 @@ export interface StatusHistoryEntry {
 export interface Order {
   _id: string;
   orderNumber: string; // e.g. ORD-2026-9281
+  checkoutCode?: string; // e.g. WB-K7M3P
+  shopOrderCode?: string; // e.g. WB-K7M3P-01
   packageId?: string;
+  packageIds?: string[];
+  packageCountExpected?: number;
   checkoutSessionId: string;
   customerId: string;
   customerName: string;

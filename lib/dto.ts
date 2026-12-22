@@ -1,4 +1,5 @@
-import { decryptOtp } from './crypto';
+import { decryptOtp, decryptScopedPin } from './crypto';
+import { toPackageLabelDTO } from './packageLabels';
 import {
   buildGoogleMapsMultiStopUrl,
   buildGoogleMapsNavigationUrl,
@@ -538,5 +539,138 @@ export function toTravellerOrderDTO(order: any) {
       order?.deliveryLocation?.latitude,
       order?.deliveryLocation?.longitude
     ),
+  };
+}
+
+export function toCustodyEventDTO(evt: any) {
+  if (!evt) return null;
+  return {
+    eventId: evt.eventId,
+    packageId: evt.packageId,
+    orderId: evt.orderId,
+    orderReference: evt.orderReference,
+    checkoutCode: evt.checkoutCode || '',
+    previousState: evt.previousState,
+    newState: evt.newState,
+    actorId: evt.actorId,
+    actorRole: evt.actorRole,
+    assignmentId: evt.assignmentId || '',
+    verificationMethod: evt.verificationMethod,
+    reason: evt.reason || '',
+    timestamp: evt.timestamp,
+  };
+}
+
+function basePackageDTO(pkg: any, events: any[] = []) {
+  return {
+    _id: stringifyId(pkg._id),
+    packageId: pkg.packageId,
+    checkoutSessionId: pkg.checkoutSessionId,
+    checkoutCode: pkg.checkoutCode,
+    orderId: pkg.orderId,
+    shopOrderCode: pkg.shopOrderCode,
+    orderNumber: pkg.orderNumber,
+    sequenceNumber: pkg.sequenceNumber,
+    totalOrderPackages: pkg.totalOrderPackages,
+    shopId: pkg.shopId,
+    shopName: pkg.shopName,
+    destinationLocality: pkg.destinationLocality || {
+      city: 'Destination Area',
+      district: '',
+      state: '',
+      postalCode: '',
+    },
+    assignedPartnerId: pkg.assignedPartnerId || undefined,
+    assignedPartnerName: pkg.assignedPartnerName || undefined,
+    routePoolId: pkg.routePoolId || undefined,
+    weightKg: pkg.weightKg,
+    custodyState: pkg.custodyState,
+    itemSummary: Array.isArray(pkg.itemSummary) ? pkg.itemSummary : [],
+    exceptionReason: pkg.exceptionReason || '',
+    packedAt: pkg.packedAt || null,
+    readyAt: pkg.readyAt || null,
+    assignedAt: pkg.assignedAt || null,
+    pickedUpAt: pkg.pickedUpAt || null,
+    outForDeliveryAt: pkg.outForDeliveryAt || null,
+    deliveredAt: pkg.deliveredAt || null,
+    pickupPinVerified: Boolean(pkg.pickupPinVerifiedAt),
+    deliveryPinVerified: Boolean(pkg.deliveryPinVerifiedAt),
+    custodyEvents: events.map((e) => toCustodyEventDTO(e)),
+  };
+}
+
+/**
+ * Customer view: reveals Delivery PIN (when active), NEVER Pickup PINs or hashes.
+ */
+export function toCustomerPackageDTO(pkg: any, events: any[] = []) {
+  const canRevealDeliveryPin =
+    Boolean(pkg.deliveryPinEncrypted) &&
+    !pkg.deliveryPinVerifiedAt &&
+    !['DELIVERED', 'RETURNED_TO_SHOP', 'ADMIN_RESOLVED'].includes(pkg.custodyState);
+  return {
+    ...basePackageDTO(pkg, events),
+    deliveryPin: canRevealDeliveryPin
+      ? decryptScopedPin('DELIVERY', pkg.deliveryPinEncrypted) || undefined
+      : undefined,
+    deliveryPinExpiresAt: pkg.deliveryPinExpiresAt || null,
+  };
+}
+
+/**
+ * Shop Owner view: includes printable label data (QR payload has opaque ID only),
+ * NEVER reveals expected Pickup PIN, Delivery PIN, hashes, customer phone, or street address.
+ */
+export function toShopPackageDTO(pkg: any, events: any[] = []) {
+  return {
+    ...basePackageDTO(pkg, events),
+    label: toPackageLabelDTO(pkg),
+  };
+}
+
+/**
+ * Delivery Partner view: reveals Pickup PIN ONLY to the currently assigned operational partner
+ * while the package is in ASSIGNED state awaiting pickup. NEVER exposes Delivery PIN.
+ */
+export function toPartnerPackageDTO(
+  pkg: any,
+  events: any[] = [],
+  options: { currentPartnerId?: string; includePickupPin?: boolean } = {}
+) {
+  const canRevealPickupPin =
+    Boolean(options.includePickupPin) &&
+    Boolean(options.currentPartnerId) &&
+    pkg.assignedPartnerId === options.currentPartnerId &&
+    pkg.custodyState === 'ASSIGNED' &&
+    !pkg.pickupPinVerifiedAt &&
+    Boolean(pkg.pickupPinEncrypted);
+
+  return {
+    ...basePackageDTO(pkg, events),
+    pickupPin: canRevealPickupPin
+      ? decryptScopedPin('PICKUP', pkg.pickupPinEncrypted) || undefined
+      : undefined,
+    pickupPinExpiresAt: pkg.pickupPinExpiresAt || null,
+    label: toPackageLabelDTO(pkg),
+  };
+}
+
+/**
+ * Admin view: full custody history & attempt metadata, STRICTLY zero raw Pickup/Delivery PINs,
+ * hashes, or assignment nonces (`AGENTS.md` Admin Privacy non-negotiable).
+ */
+export function toAdminPackageDTO(pkg: any, events: any[] = []) {
+  return {
+    ...basePackageDTO(pkg, events),
+    pickupPinAttempts: pkg.pickupPinAttempts ?? 0,
+    pickupPinMaxAttempts: pkg.pickupPinMaxAttempts ?? 5,
+    pickupPinLockedUntil: pkg.pickupPinLockedUntil || null,
+    pickupPinVerifiedAt: pkg.pickupPinVerifiedAt || null,
+    pickupPinExpiresAt: pkg.pickupPinExpiresAt || null,
+    deliveryPinAttempts: pkg.deliveryPinAttempts ?? 0,
+    deliveryPinMaxAttempts: pkg.deliveryPinMaxAttempts ?? 5,
+    deliveryPinLockedUntil: pkg.deliveryPinLockedUntil || null,
+    deliveryPinVerifiedAt: pkg.deliveryPinVerifiedAt || null,
+    deliveryPinExpiresAt: pkg.deliveryPinExpiresAt || null,
+    label: toPackageLabelDTO(pkg),
   };
 }

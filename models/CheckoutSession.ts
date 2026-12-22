@@ -4,6 +4,7 @@ import { Location } from '@/types/location';
 import { CartItem, DeliveryType, PaymentMethod } from '@/types/order';
 
 export interface ICheckoutSession extends Document {
+  checkoutCode: string;
   customerId: string;
   customerName: string;
   customerPhone: string;
@@ -36,6 +37,7 @@ const CartItemSchema = new Schema(
 
 const CheckoutSessionSchema = new Schema<ICheckoutSession>(
   {
+    checkoutCode: { type: String, required: true, unique: true, index: true },
     customerId: { type: String, required: true, index: true },
     customerName: { type: String, required: true },
     customerPhone: { type: String, default: '' },

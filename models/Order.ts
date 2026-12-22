@@ -5,7 +5,11 @@ import { OrderStatus, DeliveryType, PaymentStatus, PaymentMethod, OrderItem, Sta
 
 export interface IOrder extends Document {
   orderNumber: string;
+  checkoutCode?: string;
+  shopOrderCode?: string;
   packageId?: string;
+  packageIds?: string[];
+  packageCountExpected?: number;
   checkoutSessionId?: string;
   customerId: string;
   customerName: string;
@@ -85,7 +89,11 @@ const StatusHistorySchema = new Schema(
 const OrderSchema = new Schema<IOrder>(
   {
     orderNumber: { type: String, required: true, unique: true, index: true },
+    checkoutCode: { type: String, index: true },
+    shopOrderCode: { type: String, unique: true, sparse: true, index: true },
     packageId: { type: String, index: true },
+    packageIds: { type: [String], default: [] },
+    packageCountExpected: { type: Number, default: 1 },
     checkoutSessionId: { type: String, index: true },
     customerId: { type: String, required: true, index: true },
     customerName: { type: String, required: true },

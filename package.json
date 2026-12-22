@@ -19,6 +19,7 @@
     "test:tier1": "tsx scripts/test-tier1-acceptance.ts",
     "test:phase5": "tsx scripts/test-phase5-marketplace.ts",
     "test:phase6": "tsx scripts/test-phase6-pooling.ts",
+    "test:phase7": "tsx scripts/test-phase7-custody.ts",
     "test:browser": "tsx scripts/test-browser-roles.ts"
   },
   "dependencies": {
