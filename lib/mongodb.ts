@@ -1,7 +1,9 @@
 import mongoose, { ClientSession } from 'mongoose';
-import { requireDbTransactions } from './config';
-
-const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://localhost:27017/localmesh';
+import {
+  getDatabasePoolConfig,
+  requireDbTransactions,
+  validateProductionEnvironment,
+} from './config';
 
 interface MongooseCache {
   conn: typeof mongoose | null;
@@ -25,17 +27,25 @@ if (!global.mongooseCache) {
 }
 
 export async function connectDB(): Promise<typeof mongoose> {
+  validateProductionEnvironment();
+
   if (cached.conn) {
     return cached.conn;
   }
 
+  const mongoUri = process.env.MONGODB_URI || 'mongodb://localhost:27017/localmesh';
+  const pool = getDatabasePoolConfig();
+
   if (!cached.promise) {
     const opts = {
       bufferCommands: false,
-      maxPoolSize: 10,
+      maxPoolSize: pool.maxPoolSize,
+      minPoolSize: pool.minPoolSize,
+      serverSelectionTimeoutMS: pool.serverSelectionTimeoutMS,
+      socketTimeoutMS: pool.socketTimeoutMS,
     };
 
-    cached.promise = mongoose.connect(MONGODB_URI, opts).then((mongooseInstance) => {
+    cached.promise = mongoose.connect(mongoUri, opts).then((mongooseInstance) => {
       return mongooseInstance;
     });
   }
@@ -93,11 +103,11 @@ export async function runWithTransaction<T>(
 
   const session = await mongoose.startSession();
   try {
-    let output!: T;
+    let txResult!: T;
     await session.withTransaction(async () => {
-      output = await work(session);
+      txResult = await work(session);
     });
-    return { result: output, transactional: true };
+    return { result: txResult, transactional: true };
   } finally {
     await session.endSession();
   }
