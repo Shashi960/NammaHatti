@@ -265,3 +265,49 @@ export const reviewSchema = z.object({
   rating: z.number().min(1).max(5),
   comment: z.string().optional().default(''),
 });
+
+export const recurringCommuteSchema = z
+  .object({
+    title: z.string().trim().max(120).optional().default(''),
+    origin: locationInputSchema,
+    destination: locationInputSchema,
+    weekdays: z.array(z.number().int().min(0).max(6)).min(1, 'Select at least one weekday').max(7),
+    departureTime: z.string().regex(/^\d{2}:\d{2}$/, 'Departure time must be HH:MM'),
+    estimatedArrivalTime: z.string().regex(/^\d{2}:\d{2}$/, 'Arrival time must be HH:MM'),
+    vehicleType: z
+      .enum(['WALKING', 'BICYCLE', 'TWO_WHEELER', 'FOUR_WHEELER', 'PUBLIC_TRANSIT'])
+      .default('TWO_WHEELER'),
+    maxPackageCapacity: z.number().int().min(1).max(25).default(5),
+    maxWeightKg: z.number().min(1).max(100).default(10),
+    maxDetourKm: z.number().min(1).max(20).default(5),
+    startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Start date must be YYYY-MM-DD'),
+    endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'End date must be YYYY-MM-DD'),
+    notes: z.string().trim().max(300).optional().default(''),
+  })
+  .refine((d) => d.estimatedArrivalTime > d.departureTime, {
+    message: 'Expected arrival time must be after departure time',
+  })
+  .refine((d) => d.endDate >= d.startDate, {
+    message: 'Schedule end date must be on or after start date',
+  });
+
+export const recurringCommutePatchSchema = z.object({
+  action: z.enum(['PAUSE', 'RESUME', 'EDIT']).default('EDIT'),
+  title: z.string().trim().max(120).optional(),
+  weekdays: z.array(z.number().int().min(0).max(6)).min(1).max(7).optional(),
+  departureTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  estimatedArrivalTime: z.string().regex(/^\d{2}:\d{2}$/).optional(),
+  vehicleType: z
+    .enum(['WALKING', 'BICYCLE', 'TWO_WHEELER', 'FOUR_WHEELER', 'PUBLIC_TRANSIT'])
+    .optional(),
+  maxPackageCapacity: z.number().int().min(1).max(25).optional(),
+  maxWeightKg: z.number().min(1).max(100).optional(),
+  maxDetourKm: z.number().min(1).max(20).optional(),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  notes: z.string().trim().max(300).optional(),
+});
+
+export const activateRecurringCommuteSchema = z.object({
+  travelDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'travelDate must be YYYY-MM-DD'),
+});

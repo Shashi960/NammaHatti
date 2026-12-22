@@ -25,6 +25,7 @@ const PARTNER_FULL_NAV = [
   { label: 'Home', href: '/partner/home', icon: Home },
   { label: 'Available Routes', href: '/partner/routes', icon: Compass },
   { label: 'My Trips', href: '/partner/trips', icon: Navigation },
+  { label: 'Recurring Schedules', href: '/partner/schedules', icon: History },
   { label: 'Active Deliveries', href: '/partner/deliveries', icon: Truck },
   { label: 'Delivery History', href: '/partner/history', icon: History },
   { label: 'Earnings', href: '/partner/earnings', icon: IndianRupee },

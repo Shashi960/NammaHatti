@@ -718,3 +718,38 @@ export function toAdminPackageDTO(pkg: any, events: any[] = []) {
     label: toPackageLabelDTO(pkg),
   };
 }
+
+export function toRecurringCommuteDTO(doc: any) {
+  if (!doc) return null;
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const computedStatus =
+    doc.status === 'ACTIVE' && doc.endDate && doc.endDate < todayStr ? 'EXPIRED' : doc.status;
+  return {
+    _id: stringifyId(doc._id),
+    partnerId: doc.partnerId,
+    partnerName: doc.partnerName || '',
+    title: doc.title || '',
+    origin: doc.origin,
+    destination: doc.destination,
+    routeGeometryPoints: Array.isArray(doc.routeGeometryPoints) ? doc.routeGeometryPoints : [],
+    routeDistanceKm: doc.routeDistanceKm ?? null,
+    routeDurationMinutes: doc.routeDurationMinutes ?? null,
+    routeIsEstimate: doc.routeIsEstimate ?? true,
+    weekdays: Array.isArray(doc.weekdays) ? doc.weekdays : [],
+    departureTime: doc.departureTime,
+    estimatedArrivalTime: doc.estimatedArrivalTime,
+    vehicleType: doc.vehicleType || 'TWO_WHEELER',
+    maxPackageCapacity: doc.maxPackageCapacity,
+    maxWeightKg: doc.maxWeightKg,
+    maxDetourKm: doc.maxDetourKm,
+    startDate: doc.startDate,
+    endDate: doc.endDate,
+    status: computedStatus,
+    autoAcceptEnabled: false,
+    lastActivatedDate: doc.lastActivatedDate || '',
+    activatedTripsCount: doc.activatedTripsCount || 0,
+    notes: doc.notes || '',
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  };
+}

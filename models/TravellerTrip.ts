@@ -22,6 +22,8 @@ export interface ITravellerTrip extends Document {
   routeDurationMinutes?: number;
   routeIsEstimate?: boolean;
   status: TripStatus;
+  sourceScheduleId?: string;
+  sourceScheduleDate?: string;
   notes?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -52,6 +54,8 @@ const TravellerTripSchema = new Schema<ITravellerTrip>(
       default: 'PLANNED',
       index: true,
     },
+    sourceScheduleId: { type: String, index: true },
+    sourceScheduleDate: { type: String },
     notes: { type: String, default: '' },
   },
   { timestamps: true }
@@ -59,6 +63,17 @@ const TravellerTripSchema = new Schema<ITravellerTrip>(
 
 TravellerTripSchema.index({ 'origin.geoJSON': '2dsphere' });
 TravellerTripSchema.index({ 'destination.geoJSON': '2dsphere' });
+TravellerTripSchema.index(
+  { travellerId: 1, sourceScheduleId: 1, sourceScheduleDate: 1 },
+  {
+    name: 'uniq_schedule_trip_per_day',
+    unique: true,
+    partialFilterExpression: {
+      sourceScheduleId: { $exists: true, $type: 'string', $gt: '' },
+      status: { $in: ['PLANNED', 'ACTIVE'] },
+    },
+  }
+);
 
 export const TravellerTripModel =
   mongoose.models.TravellerTrip || mongoose.model<ITravellerTrip>('TravellerTrip', TravellerTripSchema);

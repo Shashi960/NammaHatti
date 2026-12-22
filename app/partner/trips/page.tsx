@@ -45,13 +45,21 @@ export default function PartnerTripsListPage() {
           </h1>
           <p className="text-xs text-slate-500 mt-1">Manage upcoming commute routes and capacities.</p>
         </div>
-        <Link
-          href="/partner/trips/new"
-          className="inline-flex items-center gap-1.5 rounded-full bg-[#ea580c] px-4 py-2 text-xs font-bold text-white"
-        >
-          <Plus className="h-4 w-4" />
-          <span>Declare Trip</span>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/partner/schedules"
+            className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50"
+          >
+            <span>Recurring Schedules</span>
+          </Link>
+          <Link
+            href="/partner/trips/new"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#ea580c] px-4 py-2 text-xs font-bold text-white"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Declare Trip</span>
+          </Link>
+        </div>
       </div>
 
       {loading ? (
