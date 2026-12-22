@@ -471,6 +471,8 @@ export function toTravellerOrderSummaryDTO(
   order: any,
   extras?: {
     estimatedDetourKm?: number;
+    lateralDeviationKm?: number;
+    estimatedRoadDetourKm?: number | null;
     pickupDistanceFromOriginKm?: number;
     deliveryLocalityDistanceKm?: number;
     routeIsEstimate?: boolean;
@@ -506,6 +508,10 @@ export function toTravellerOrderSummaryDTO(
       approximateLng: quantizeApproximateCoord(loc.longitude),
     },
     ...(extras?.estimatedDetourKm !== undefined ? { estimatedDetourKm: extras.estimatedDetourKm } : {}),
+    ...(extras?.lateralDeviationKm !== undefined ? { lateralDeviationKm: extras.lateralDeviationKm } : {}),
+    ...(extras?.estimatedRoadDetourKm !== undefined
+      ? { estimatedRoadDetourKm: extras.estimatedRoadDetourKm }
+      : {}),
     ...(extras?.pickupDistanceFromOriginKm !== undefined
       ? { pickupDistanceFromOriginKm: extras.pickupDistanceFromOriginKm }
       : {}),

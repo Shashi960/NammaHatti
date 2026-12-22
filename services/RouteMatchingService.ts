@@ -41,6 +41,8 @@ export interface RouteMatchExplanation {
   destinationDistanceKm?: number;
   localityDistanceKm?: number;
   detourKm?: number;
+  lateralDeviationKm?: number;
+  estimatedRoadDetourKm?: number | null;
   pickupProgress?: number;
   deliveryProgress?: number;
   routeIsEstimate?: boolean;
@@ -56,6 +58,8 @@ export interface ShopPickupGroupDTO {
   closingTime: string;
   distanceFromOriginKm: number;
   estimatedDetourKm: number;
+  lateralDeviationKm: number;
+  estimatedRoadDetourKm: number | null;
   googleMapsNavigationUrl: string | null;
   orderCount: number;
   packageCount: number;
@@ -79,6 +83,8 @@ export interface DestinationDeliveryGroupDTO {
   totalPackages: number;
   totalWeightKg: number;
   estimatedMaxDetourKm: number;
+  maxLateralDeviationKm: number;
+  estimatedRoadDetourKm: number | null;
   routeIsEstimate: boolean;
   earliestDeadlineAt: string | null;
   estimatedEarningsTotal: number;
@@ -234,6 +240,8 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
         destinationDistanceKm: evalRes.incrementalDetourKm,
         localityDistanceKm: evalRes.deliveryLocalityDistanceKm,
         detourKm: evalRes.incrementalDetourKm,
+        lateralDeviationKm: evalRes.pickupDetourFromCorridorKm,
+        estimatedRoadDetourKm: evalRes.routeIsEstimate ? null : evalRes.incrementalDetourKm,
         pickupProgress: evalRes.pickupProgress,
         deliveryProgress: evalRes.deliveryProgress,
         routeIsEstimate: evalRes.routeIsEstimate,
@@ -290,6 +298,7 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
         lngSum: number;
         coordCount: number;
         maxDetourKm: number;
+        maxLateralDeviationKm: number;
         earliestDeadlineMs: number | null;
         estimatedEarningsTotal: number;
         shopGroupsMap: Map<
@@ -299,6 +308,7 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
             orderList: any[];
             minOriginKm: number;
             maxDetourKm: number;
+            maxLateralDeviationKm: number;
             pickupProgress: number;
             packageCount: number;
             totalWeightKg: number;
@@ -327,6 +337,7 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
           lngSum: 0,
           coordCount: 0,
           maxDetourKm: 0,
+          maxLateralDeviationKm: 0,
           earliestDeadlineMs: null,
           estimatedEarningsTotal: 0,
           shopGroupsMap: new Map(),
@@ -339,6 +350,7 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
         dGrp.coordCount++;
       }
       dGrp.maxDetourKm = Math.max(dGrp.maxDetourKm, exp?.detourKm || 0);
+      dGrp.maxLateralDeviationKm = Math.max(dGrp.maxLateralDeviationKm, exp?.lateralDeviationKm || 0);
       dGrp.estimatedEarningsTotal += Number(order.travellerEarnings || 0);
 
       const dlMs = order.deliveryDeadlineAt ? new Date(order.deliveryDeadlineAt).getTime() : null;
@@ -354,6 +366,7 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
           orderList: [],
           minOriginKm: exp?.originDistanceKm ?? 0,
           maxDetourKm: exp?.detourKm ?? 0,
+          maxLateralDeviationKm: exp?.lateralDeviationKm ?? 0,
           pickupProgress: exp?.pickupProgress ?? 0,
           packageCount: 0,
           totalWeightKg: 0,
@@ -365,6 +378,8 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
       sGrp.orderList.push(
         toTravellerOrderSummaryDTO(order, {
           estimatedDetourKm: exp?.detourKm,
+          lateralDeviationKm: exp?.lateralDeviationKm,
+          estimatedRoadDetourKm: corridor.isEstimate ? null : (exp?.detourKm ?? 0),
           pickupDistanceFromOriginKm: exp?.originDistanceKm,
           deliveryLocalityDistanceKm: exp?.localityDistanceKm,
           routeIsEstimate: corridor.isEstimate,
@@ -372,6 +387,7 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
       );
       sGrp.minOriginKm = Math.min(sGrp.minOriginKm, exp?.originDistanceKm ?? sGrp.minOriginKm);
       sGrp.maxDetourKm = Math.max(sGrp.maxDetourKm, exp?.detourKm ?? 0);
+      sGrp.maxLateralDeviationKm = Math.max(sGrp.maxLateralDeviationKm, exp?.lateralDeviationKm ?? 0);
       sGrp.packageCount += cap.packageCount;
       sGrp.totalWeightKg = Math.round((sGrp.totalWeightKg + cap.weightKg) * 100) / 100;
       sGrp.estimatedEarningsTotal += Number(order.travellerEarnings || 0);
@@ -399,6 +415,8 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
           closingTime: sg.shop.closingTime || '',
           distanceFromOriginKm: Math.round(sg.minOriginKm * 100) / 100,
           estimatedDetourKm: Math.round(sg.maxDetourKm * 100) / 100,
+          lateralDeviationKm: Math.round(sg.maxLateralDeviationKm * 100) / 100,
+          estimatedRoadDetourKm: corridor.isEstimate ? null : Math.round(sg.maxDetourKm * 100) / 100,
           googleMapsNavigationUrl: buildGoogleMapsNavigationUrl(
             sg.shop.location?.latitude,
             sg.shop.location?.longitude,
@@ -427,6 +445,8 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
         totalPackages,
         totalWeightKg,
         estimatedMaxDetourKm: Math.round(d.maxDetourKm * 100) / 100,
+        maxLateralDeviationKm: Math.round(d.maxLateralDeviationKm * 100) / 100,
+        estimatedRoadDetourKm: corridor.isEstimate ? null : Math.round(d.maxDetourKm * 100) / 100,
         routeIsEstimate: corridor.isEstimate,
         earliestDeadlineAt: d.earliestDeadlineMs ? new Date(d.earliestDeadlineMs).toISOString() : null,
         estimatedEarningsTotal: d.estimatedEarningsTotal,

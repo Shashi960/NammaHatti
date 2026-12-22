@@ -433,7 +433,7 @@ async function run() {
       return { doc, otp };
     };
 
-    const futureDeadline = new Date(Date.now() + 12 * 3600 * 1000);
+    const futureDeadline = new Date(Date.now() + 36 * 3600 * 1000);
     const expiredDeadline = new Date(Date.now() - 2 * 3600 * 1000);
 
     const [
@@ -451,6 +451,8 @@ async function run() {
       { doc: ordManyPkgs },
       { doc: ordMissingWeight },
       { doc: ordSuspShop },
+      { doc: ordCapRace1 },
+      { doc: ordCapRace2 },
     ] = await Promise.all([
       // Compatible along corridor -> Dest Group 1 (Town Beta East, postal 581002)
       makeOrder(shopMid1, 'G1S1A', 14.202, 75.702, 'Town Beta', '581002', {
@@ -517,6 +519,17 @@ async function run() {
       makeOrder(shopSusp, 'SUSP', 14.202, 75.702, 'Town Beta', '581002', {
         qty: 1,
         weightKg: 1,
+      }),
+      // Capacity race orders (2 separate orders competing concurrently for a 1-slot trip)
+      makeOrder(shopMid1, 'CAPR1', 14.202, 75.702, 'Town Beta', '581002', {
+        qty: 1,
+        weightKg: 1,
+        deadline: futureDeadline,
+      }),
+      makeOrder(shopMid2, 'CAPR2', 14.202, 75.703, 'Town Beta', '581002', {
+        qty: 1,
+        weightKg: 1,
+        deadline: futureDeadline,
       }),
     ]);
 
@@ -649,9 +662,12 @@ async function run() {
         !rawOppJson.includes('HOUSE-SECRET-77A') &&
         !rawOppJson.includes(cust.phone) &&
         shop1NavUrl.includes('google.com/maps') &&
-        oppRes.data?.routeSummary?.isEstimate === true,
-      'Groups distinct localities & multi-shop corridor stops (incl. pickups outside residential radius), enforces exclusions/direction/missing-weight, exposes Google Maps shop nav, and masks street address/phone before assignment',
-      `opp=${oppRes.status} grps=${groups.length} g1Shops=${g1Shops.length} diffKey=${g1?.destinationLocalityKey !== g2?.destinationLocalityKey} hasG1=${groupedOrderIds.has(ordG1S1a._id.toString())} leak=${rawOppJson.includes('HOUSE-SECRET-77A')} nav=${shop1NavUrl}`
+        oppRes.data?.routeSummary?.isEstimate === true &&
+        oppRes.data?.routeSummary?.durationMinutes === null &&
+        typeof g1Shops[0]?.orders?.[0]?.lateralDeviationKm === 'number' &&
+        g1Shops[0]?.orders?.[0]?.estimatedRoadDetourKm === null,
+      'Groups distinct localities & multi-shop corridor stops, distinguishes lateral deviation from road detour (null when estimated route & durationMinutes=null), enforces exclusions/direction/missing-weight, exposes Google Maps shop nav, and masks street address/phone before assignment',
+      `opp=${oppRes.status} grps=${groups.length} g1Shops=${g1Shops.length} diffKey=${g1?.destinationLocalityKey !== g2?.destinationLocalityKey} hasG1=${groupedOrderIds.has(ordG1S1a._id.toString())} leak=${rawOppJson.includes('HOUSE-SECRET-77A')} nav=${shop1NavUrl} latDev=${g1Shops[0]?.orders?.[0]?.lateralDeviationKm} roadDetour=${g1Shops[0]?.orders?.[0]?.estimatedRoadDetourKm} durMin=${oppRes.data?.routeSummary?.durationMinutes}`
     );
 
     // ------------------------------------------------------------------
@@ -749,6 +765,42 @@ async function run() {
     });
     if (fullGroupAcceptRes.data?.routePool?._id) createdPoolIds.push(fullGroupAcceptRes.data.routePool._id);
 
+    // Concurrent trip capacity protection race: tight 1-slot trip + 2 parallel accepts for distinct orders
+    const capTripRes = await httpReq('/api/traveller/trips', {
+      method: 'POST',
+      cookie: loserCookie,
+      body: {
+        origin: locOrigin,
+        destination: locDestCenter,
+        travelDate: todayStr,
+        departureTime: '08:00',
+        estimatedArrivalTime: '23:30',
+        vehicleType: 'TWO_WHEELER',
+        maxPackageCapacity: 1,
+        maxWeightKg: 2,
+        maxDetourKm: 4,
+      },
+    });
+    const capTripId = capTripRes.data?.trip?._id;
+    if (capTripId) createdTripIds.push(capTripId);
+    const [capRace1, capRace2] = capTripId
+      ? await Promise.all([
+          httpReq('/api/partner/assignments/accept', {
+            method: 'POST',
+            cookie: loserCookie,
+            body: { tripId: capTripId, orderIds: [ordCapRace1._id.toString()] },
+          }),
+          httpReq('/api/partner/assignments/accept', {
+            method: 'POST',
+            cookie: loserCookie,
+            body: { tripId: capTripId, orderIds: [ordCapRace2._id.toString()] },
+          }),
+        ])
+      : [{ status: 0, data: null }, { status: 0, data: null }];
+    if (capRace1.data?.routePool?._id) createdPoolIds.push(capRace1.data.routePool._id);
+    if (capRace2.data?.routePool?._id) createdPoolIds.push(capRace2.data.routePool._id);
+    const capTripFinal: any = capTripId ? await TravellerTripModel.findById(capTripId).lean() : null;
+
     assert(
       badHeavy.status >= 400 &&
         badPkgs.status >= 400 &&
@@ -760,9 +812,11 @@ async function run() {
         [raceA.status, raceB.status].sort().join('/') === '200/409' &&
         (dupPoolAttempt.status === 409 || dupPoolAttempt.status === 400) &&
         singleAcceptRes.status === 200 &&
-        fullGroupAcceptRes.status === 200,
-      'Rejects overweight/overcount/missing-weight/unready/suspended orders, rolls back failed multi-order batch, allows 1 concurrent winner, blocks duplicate assignment, and accepts single + full destination group selections',
-      `wt=${badHeavy.status} pk=${badPkgs.status} mwt=${badMissingWt.status} ur=${badUnready.status} susp=${badSusp.status} rb=${badRollbackMixed.status} rbTr=${Boolean(g1AfterRollback?.travellerId)} races=${raceA.status}/${raceB.status} dup=${dupPoolAttempt.status} single=${singleAcceptRes.status} fullG=${fullGroupAcceptRes.status}`
+        fullGroupAcceptRes.status === 200 &&
+        ['200/400', '200/409'].includes([capRace1.status, capRace2.status].sort().join('/')) &&
+        (capTripFinal?.currentPackageCount ?? 99) === 1,
+      'Rejects overweight/overcount/missing-weight/unready/suspended orders, rolls back failed multi-order batch, allows 1 concurrent winner, blocks duplicate & concurrent trip-capacity overbooking, and accepts single + full destination group selections',
+      `wt=${badHeavy.status} pk=${badPkgs.status} mwt=${badMissingWt.status} ur=${badUnready.status} susp=${badSusp.status} rb=${badRollbackMixed.status} rbTr=${Boolean(g1AfterRollback?.travellerId)} races=${raceA.status}/${raceB.status} capRaces=${capRace1.status}/${capRace2.status} capPkgs=${capTripFinal?.currentPackageCount} dup=${dupPoolAttempt.status} single=${singleAcceptRes.status} fullG=${fullGroupAcceptRes.status}`
     );
 
     // ------------------------------------------------------------------
@@ -819,6 +873,35 @@ async function run() {
       (p: any) => p.partnerId === raceWinner.partner._id.toString()
     );
 
+    // Consent withdrawal via DELETE /api/partner/location also revokes tracking immediately on ShopMid2 (owned by ownerB, still unpicked)
+    const ownerBTrackShop2BeforeRevoke = await httpReq(`/api/business/partner-tracking?storeId=${shopMid2._id}`, {
+      cookie: ownerBCookie,
+    });
+    const shop2BeforeRevokeRow = (ownerBTrackShop2BeforeRevoke.data?.partners || []).find(
+      (p: any) => p.partnerId === raceWinner.partner._id.toString()
+    );
+    const revokeConsentRes = await httpReq('/api/partner/location', {
+      method: 'DELETE',
+      cookie: raceWinner.cookie,
+    });
+    const ownerBTrackShop2AfterRevoke = await httpReq(`/api/business/partner-tracking?storeId=${shopMid2._id}`, {
+      cookie: ownerBCookie,
+    });
+    const shop2AfterRevokeRow = (ownerBTrackShop2AfterRevoke.data?.partners || []).find(
+      (p: any) => p.partnerId === raceWinner.partner._id.toString()
+    );
+    // Re-share for subsequent suspension test
+    await httpReq('/api/partner/location', {
+      method: 'POST',
+      cookie: raceWinner.cookie,
+      body: {
+        poolId: winningPoolId,
+        latitude: 14.205,
+        longitude: 75.581,
+        isSharingActive: true,
+      },
+    });
+
     // Unready order cannot be picked up (Rule 17)
     const pickupUnreadyAttempt = await httpReq(`/api/orders/${ordUnready._id}/status`, {
       method: 'PUT',
@@ -838,9 +921,13 @@ async function run() {
         pickupShop1Res.status === 200 &&
         winnerAfterPickupRow?.locationAvailable === false &&
         winnerAfterPickupRow?.latitude === null &&
+        Boolean(shop2BeforeRevokeRow?.locationAvailable) &&
+        revokeConsentRes.status === 200 &&
+        shop2AfterRevokeRow?.locationAvailable === false &&
+        shop2AfterRevokeRow?.latitude === null &&
         (pickupUnreadyAttempt.status === 400 || pickupUnreadyAttempt.status === 403),
-      'Assigned partner unlocks customer address, shares live GPS strictly to assigned unpicked shop without exposing residence, flags stale telemetry, revokes GPS sharing upon pickup completion, and blocks unready pickups',
-      `addr=${Boolean(assignedOrderDto?.deliveryLocation?.formattedAddress)} share=${shareOk.status} locBefore=${shop1TrackRow?.locationAvailable} stale=${staleRow?.isStale} unrel=${ownerBUnrelatedTrack.data?.partners?.length} locAfter=${winnerAfterPickupRow?.locationAvailable} urPk=${pickupUnreadyAttempt.status}`
+      'Assigned partner unlocks customer address, shares live GPS strictly to assigned unpicked shop without exposing residence, flags stale telemetry, revokes GPS sharing upon pickup completion or consent withdrawal, and blocks unready pickups',
+      `addr=${Boolean(assignedOrderDto?.deliveryLocation?.formattedAddress)} share=${shareOk.status} locBefore=${shop1TrackRow?.locationAvailable} stale=${staleRow?.isStale} unrel=${ownerBUnrelatedTrack.data?.partners?.length} locAfter=${winnerAfterPickupRow?.locationAvailable} revoke=${revokeConsentRes.status}/${shop2AfterRevokeRow?.locationAvailable} urPk=${pickupUnreadyAttempt.status}`
     );
 
     // ------------------------------------------------------------------

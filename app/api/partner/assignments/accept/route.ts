@@ -78,7 +78,12 @@ export async function POST(req: NextRequest) {
     });
   } catch (err: any) {
     const msg = err?.message || 'Failed to accept selected orders';
-    const isDupKey = err?.code === 11000 || msg.includes('E11000');
+    const isDupKey =
+      err?.code === 11000 ||
+      err?.code === 112 ||
+      msg.includes('E11000') ||
+      msg.includes('WriteConflict') ||
+      msg.includes('Write conflict');
     const status =
       isDupKey ||
       msg.includes('Conflict') ||
