@@ -33,6 +33,7 @@ const BUSINESS_NAV = [
   { label: 'Products', href: '/business/products', icon: Package },
   { label: 'Inventory', href: '/business/inventory', icon: Boxes },
   { label: 'Orders', href: '/business/orders', icon: ClipboardList },
+  { label: 'Requests', href: '/business/requests', icon: Package },
   { label: 'Finances', href: '/business/finances', icon: IndianRupee },
   { label: 'Settings', href: '/business/settings', icon: Settings },
   { label: 'Notifications', href: '/business/notifications', icon: Bell },

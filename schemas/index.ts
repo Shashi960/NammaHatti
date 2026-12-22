@@ -311,3 +311,43 @@ export const recurringCommutePatchSchema = z.object({
 export const activateRecurringCommuteSchema = z.object({
   travelDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'travelDate must be YYYY-MM-DD'),
 });
+
+export const productRequestCreateSchema = z.object({
+  productName: z.string().trim().min(2, 'Product name must be at least 2 characters').max(140),
+  category: z.string().trim().min(2, 'Category is required').max(80),
+  requiredQuantity: z.number().int().min(1).max(1000),
+  unit: z.string().trim().min(1).max(32).optional().default('unit'),
+  brand: z.string().trim().max(80).optional().default(''),
+  referenceImageUrl: z
+    .string()
+    .trim()
+    .max(400)
+    .optional()
+    .default('')
+    .refine(
+      (v) => !v || v.startsWith('/api/uploads/') || v.startsWith('https://'),
+      'Reference image must be a valid uploaded asset or https URL'
+    ),
+  description: z.string().trim().max(600).optional().default(''),
+  approximateLocality: z.string().trim().min(2, 'Approximate locality is required').max(120),
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
+  expiresInDays: z.number().int().min(1).max(14).optional().default(5),
+});
+
+export const productRequestOfferSchema = z.object({
+  storeId: z.string().min(1, 'storeId is required'),
+  availability: z
+    .enum(['IN_STOCK', 'AVAILABLE_ON_ORDER', 'LIMITED_STOCK'])
+    .default('IN_STOCK'),
+  confirmedPriceRupees: z.number().positive('Confirmed price must be positive').max(500000).optional(),
+  confirmedPricePaise: z.number().int().min(100).max(50000000).optional(),
+  availableQuantity: z.number().int().min(1).max(1000),
+  prepTimeMinutes: z.number().int().min(5).max(10080).default(30),
+  note: z.string().trim().max(300).optional().default(''),
+  expiresInHours: z.number().int().min(1).max(168).optional().default(48),
+});
+
+export const productRequestReportSchema = z.object({
+  reason: z.string().trim().min(10, 'Provide a clear reason (at least 10 characters)').max(500),
+});

@@ -753,3 +753,67 @@ export function toRecurringCommuteDTO(doc: any) {
     updatedAt: doc.updatedAt,
   };
 }
+
+/**
+ * Privacy-safe Product Request DTO.
+ * Shops NEVER see customerId, customer phone, customer email, or exact residential street address.
+ */
+export function toProductRequestDTO(
+  doc: any,
+  viewer: { role: 'CUSTOMER' | 'SHOP' | 'ADMIN'; shopId?: string }
+) {
+  if (!doc) return null;
+  const now = Date.now();
+  const isExpired =
+    doc.status === 'OPEN' && doc.expiresAt && new Date(doc.expiresAt).getTime() <= now;
+  const effectiveStatus = isExpired ? 'EXPIRED' : doc.status;
+
+  const rawOffers: any[] = Array.isArray(doc.offers) ? doc.offers : [];
+  const visibleOffers =
+    viewer.role === 'SHOP' && viewer.shopId
+      ? rawOffers.filter((o) => o.shopId === viewer.shopId)
+      : rawOffers;
+
+  const offers = visibleOffers.map((o) => {
+    const offerExpired =
+      o.status === 'ACTIVE' && o.expiresAt && new Date(o.expiresAt).getTime() <= now;
+    return {
+      offerId: o.offerId,
+      shopId: o.shopId,
+      shopName: o.shopName,
+      availability: o.availability,
+      confirmedPricePaise: o.confirmedPricePaise,
+      confirmedPriceRupees: Number((o.confirmedPricePaise / 100).toFixed(2)),
+      availableQuantity: o.availableQuantity,
+      prepTimeMinutes: o.prepTimeMinutes,
+      note: o.note || '',
+      expiresAt: o.expiresAt,
+      status: offerExpired ? 'EXPIRED' : o.status,
+      linkedProductId: o.linkedProductId || '',
+      createdAt: o.createdAt,
+    };
+  });
+
+  return {
+    _id: stringifyId(doc._id),
+    ...(viewer.role === 'CUSTOMER' || viewer.role === 'ADMIN'
+      ? { customerId: doc.customerId }
+      : {}),
+    customerLocality: doc.customerLocality,
+    productName: doc.productName,
+    category: doc.category,
+    requiredQuantity: doc.requiredQuantity,
+    unit: doc.unit || 'unit',
+    brand: doc.brand || '',
+    referenceImageUrl: doc.referenceImageUrl || '',
+    description: doc.description || '',
+    status: effectiveStatus,
+    expiresAt: doc.expiresAt,
+    selectedOfferId: doc.selectedOfferId || '',
+    reportCount: viewer.role === 'ADMIN' ? doc.reportCount || 0 : undefined,
+    offersCount: rawOffers.length,
+    offers,
+    createdAt: doc.createdAt,
+    updatedAt: doc.updatedAt,
+  };
+}
