@@ -4,6 +4,9 @@ import { OrderModel } from '@/models/Order';
 import { ShopModel } from '@/models/Shop';
 import { ProductModel } from '@/models/Product';
 import { InventoryReservationModel } from '@/models/InventoryReservation';
+import { PromotionRedemptionModel } from '@/models/PromotionRedemption';
+import { BusinessRulesModel } from '@/models/BusinessRules';
+import { financialLedgerService } from '@/services/FinancialLedgerService';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
 import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
@@ -186,6 +189,50 @@ export async function PUT(
           { $set: { status: 'RELEASED', releasedAt: new Date() } },
           opt
         );
+
+        await financialLedgerService.recordOrderCancellationOrException(
+          {
+            order: lockedCancel.toObject ? lockedCancel.toObject() : lockedCancel,
+            reason: lockedCancel.cancellationReason || `Order ${nextStatus.toLowerCase()}`,
+            actorId: session.userId,
+            actorRole: session.activeRole || session.role,
+          },
+          opt
+        );
+
+        if (order.promotionApplied === 'FIRST_ORDER_FREE_DELIVERY' && order.checkoutSessionId) {
+          const siblingActive = await OrderModel.countDocuments(
+            {
+              checkoutSessionId: order.checkoutSessionId,
+              orderStatus: { $nin: ['CANCELLED', 'REFUNDED', 'FAILED'] },
+            },
+            opt
+          );
+          if (siblingActive === 0) {
+            const releasedPromo: any = await PromotionRedemptionModel.findOneAndUpdate(
+              {
+                checkoutSessionId: order.checkoutSessionId,
+                promotionType: 'FIRST_ORDER_FREE_DELIVERY',
+                status: 'APPLIED',
+              },
+              { $set: { status: 'RELEASED', releasedAt: new Date() } },
+              { returnDocument: 'before', ...opt }
+            ).lean();
+            if (releasedPromo && releasedPromo.discountPaise > 0) {
+              await BusinessRulesModel.updateOne(
+                {},
+                { $inc: { promotionSpendPaise: -releasedPromo.discountPaise } },
+                opt
+              );
+            }
+          }
+        } else if (order.platformSubsidyPaise && order.platformSubsidyPaise > 0) {
+          await BusinessRulesModel.updateOne(
+            {},
+            { $inc: { promotionSpendPaise: -order.platformSubsidyPaise } },
+            opt
+          );
+        }
 
         return { updatedOrder: lockedCancel.toObject(), isShopOwner, isCustomer, isAdmin };
       }

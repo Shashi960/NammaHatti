@@ -77,6 +77,8 @@ export interface ShopPickupGroupDTO {
 export interface DestinationDeliveryGroupDTO {
   destinationLocalityKey: string;
   destinationLabel: string;
+  isUrgentDedicated?: boolean;
+  allowRoutePooling?: boolean;
   approximateCenter: {
     latitude: number | null;
     longitude: number | null;
@@ -221,6 +223,7 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
 
     for (const order of candidateOrders) {
       const shop = shopById.get(String(order.shopId));
+      const isUrgent = order.deliveryType === 'URGENT' || order.allowRoutePooling === false;
       // Evaluate each order independently against the trip's current remaining capacity
       // so individual/selective UI choices aren't hidden when earlier orders take slots.
       const evalRes = evaluateOrderCorridorCompatibility({
@@ -234,6 +237,13 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
         remainingPackagesOverride: remainingPackagesBase,
         remainingWeightOverride: remainingWeightBase,
       });
+
+      if (isUrgent && (trip.currentPackageCount || 0) > 0) {
+        evalRes.matched = false;
+        evalRes.reasons.push(
+          'Urgent dedicated orders cannot share a trip that already carries pooled orders'
+        );
+      }
 
       explanations.push({
         orderId: order._id.toString(),
@@ -332,7 +342,10 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
       const shop = shopById.get(String(order.shopId));
       if (!shop || !isStorePubliclyOrderable(shop)) continue;
 
-      const { key: destKey, label: destLabel } = buildDestinationLocalityKey(order.deliveryLocation);
+      const { key: baseDestKey, label: baseDestLabel } = buildDestinationLocalityKey(order.deliveryLocation);
+      const isUrgent = order.deliveryType === 'URGENT' || order.allowRoutePooling === false;
+      const destKey = isUrgent ? `URGENT::${ordId}` : baseDestKey;
+      const destLabel = isUrgent ? `${baseDestLabel} (Urgent Dedicated)` : baseDestLabel;
       if (!destGroupMap.has(destKey)) {
         destGroupMap.set(destKey, {
           destinationLocalityKey: destKey,
@@ -442,6 +455,8 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
       return {
         destinationLocalityKey: d.destinationLocalityKey,
         destinationLabel: d.destinationLabel,
+        isUrgentDedicated: d.destinationLocalityKey.startsWith('URGENT::'),
+        allowRoutePooling: !d.destinationLocalityKey.startsWith('URGENT::'),
         approximateCenter: { latitude: approxLat, longitude: approxLng },
         googleMapsDestinationAreaUrl: buildGoogleMapsPlaceUrl(approxLat, approxLng),
         orderCount,
@@ -520,6 +535,38 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
         throw new Error(
           `Order #${conflictOrder.orderNumber} is already claimed or in status ${conflictOrder.orderStatus}`
         );
+      }
+
+      // Enforce Urgent dedicated isolation: never mix URGENT orders with pooled orders or busy trips
+      const hasUrgent = orders.some(
+        (o) => o.deliveryType === 'URGENT' || o.allowRoutePooling === false
+      );
+      if (hasUrgent) {
+        if (uniqueOrderIds.length > 1) {
+          throw new Error(
+            'Urgent dedicated orders cannot be pooled or combined with other orders in one acceptance'
+          );
+        }
+        const activePoolOnTrip = await RoutePoolModel.exists({
+          travellerTripId: tripId,
+          status: { $in: ['OPEN', 'ACCEPTED', 'IN_PROGRESS'] },
+        });
+        if ((trip.currentPackageCount || 0) > 0 || activePoolOnTrip) {
+          throw new Error(
+            'Urgent dedicated orders require an empty trip with zero existing pooled orders'
+          );
+        }
+      } else {
+        const existingUrgentOnTrip = await OrderModel.exists({
+          travellerTripId: tripId,
+          orderStatus: { $nin: ['DELIVERED', 'COMPLETED', 'CANCELLED', 'REFUNDED', 'FAILED'] },
+          $or: [{ deliveryType: 'URGENT' }, { allowRoutePooling: false }],
+        });
+        if (existingUrgentOnTrip) {
+          throw new Error(
+            'Cannot add pooled orders to a trip currently carrying an Urgent dedicated delivery'
+          );
+        }
       }
 
       // Guard against duplicate active pools containing any selected order
@@ -771,6 +818,12 @@ export class DeterministicRouteMatchingService implements IRouteMatchingService 
 
     if (orders.length !== uniqueOrderIds.length || orders.length === 0) {
       throw new Error('One or more selected orders are no longer ready or available for route pooling');
+    }
+    const anyUrgent = orders.some(
+      (o) => o.deliveryType === 'URGENT' || o.allowRoutePooling === false
+    );
+    if (anyUrgent && (orders.length > 1 || (trip.currentPackageCount || 0) > 0)) {
+      throw new Error('Urgent dedicated orders cannot be pooled with other orders or busy trips');
     }
 
     const activeOverlap = await RoutePoolModel.findOne({

@@ -7,10 +7,16 @@ import { CheckoutSessionModel } from '@/models/CheckoutSession';
 import { InventoryReservationModel } from '@/models/InventoryReservation';
 import { PackageModel } from '@/models/Package';
 import { CustodyEventModel } from '@/models/CustodyEvent';
+import { PromotionRedemptionModel } from '@/models/PromotionRedemption';
+import { BusinessRulesModel } from '@/models/BusinessRules';
+import { PartnerLocalityModel } from '@/models/PartnerLocality';
+import { PartnerProfileModel } from '@/models/PartnerProfile';
+import { UserModel } from '@/models/User';
 import { checkoutSchema } from '@/schemas/index';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { pricingService } from '@/services/PricingService';
 import { paymentService } from '@/services/PaymentService';
+import { financialLedgerService } from '@/services/FinancialLedgerService';
 import { notificationService } from '@/services/NotificationService';
 import { createLocation } from '@/types/location';
 import { haversineDistanceKm } from '@/services/MapService';
@@ -62,7 +68,20 @@ export async function POST(req: NextRequest) {
     const idempotencyKey =
       req.headers.get('idempotency-key')?.trim() || parsed.data.idempotencyKey?.trim() || undefined;
 
-    const { deliveryLocation, deliveryType, paymentMethod, items } = parsed.data;
+    const { deliveryLocation, deliveryType, paymentMethod, items, tipRupees, tipPaise: rawTipPaise } = parsed.data;
+    const tipPaise =
+      typeof rawTipPaise === 'number'
+        ? rawTipPaise
+        : typeof tipRupees === 'number'
+        ? toPaise(tipRupees)
+        : 0;
+
+    if (!Number.isInteger(tipPaise) || tipPaise < 0 || tipPaise > 500000) {
+      return NextResponse.json(
+        { error: 'Optional tip must be between ₹0 and ₹5,000' },
+        { status: 400 }
+      );
+    }
 
     // Check idempotency early before modifying inventory
     if (idempotencyKey) {
@@ -224,19 +243,76 @@ export async function POST(req: NextRequest) {
           });
         }
 
-        // 2. Process each shop group atomically
-        const createdOrderDocs: any[] = [];
-        const createdOrderIds: string[] = [];
-        let grandTotalPaise = 0;
-        const authoritativeCartSnapshot: any[] = [];
+        // 2. Validate URGENT partner locality coverage before modifying inventory
+        if (deliveryType === 'URGENT') {
+          const candLocalities: any[] = await PartnerLocalityModel.find({
+            verificationStatus: 'VERIFIED',
+            centroid: {
+              $nearSphere: {
+                $geometry: {
+                  type: 'Point',
+                  coordinates: [deliveryLocObj.longitude, deliveryLocObj.latitude],
+                },
+                $maxDistance: 7000,
+              },
+            },
+          })
+            .setOptions(opt)
+            .lean();
 
-        const checkoutCode = await allocateUniqueCheckoutReference(async (code) => {
-          const exists = await CheckoutSessionModel.exists({ checkoutCode: code });
-          return Boolean(exists);
-        });
-        const checkoutSessionObjectId = new (CheckoutSessionModel as any)()._id;
-        const checkoutSessionIdStr = checkoutSessionObjectId.toString();
-        let shopSeq = 0;
+          const withinLocPartnerIds = candLocalities
+            .filter((loc) => {
+              const coords = loc?.centroid?.coordinates;
+              if (!Array.isArray(coords) || coords.length !== 2) return false;
+              const d = haversineDistanceKm(
+                coords[1],
+                coords[0],
+                deliveryLocObj.latitude,
+                deliveryLocObj.longitude
+              );
+              const allowedR = Math.min(7, Number(loc.radiusKm) || 5);
+              return d <= allowedR;
+            })
+            .map((loc) => String(loc.partnerId));
+
+          const verifiedPartnerIds: string[] = [];
+          if (withinLocPartnerIds.length > 0) {
+            const profQuery: Record<string, any> = {
+              partnerId: { $in: withinLocPartnerIds },
+              verificationStatus: 'VERIFIED',
+            };
+            if (process.env.NODE_ENV === 'production') {
+              profQuery.isDevelopmentMockVerification = { $ne: true };
+            }
+            const profs: any[] = await PartnerProfileModel.find(profQuery, 'partnerId', opt).lean();
+            const profPartnerIds = profs.map((p) => String(p.partnerId));
+            if (profPartnerIds.length > 0) {
+              const activeUsers: any[] = await UserModel.find(
+                { _id: { $in: profPartnerIds }, status: { $ne: 'SUSPENDED' } },
+                '_id',
+                opt
+              ).lean();
+              for (const u of activeUsers) verifiedPartnerIds.push(u._id.toString());
+            }
+          }
+
+          if (verifiedPartnerIds.length === 0) {
+            throw new CheckoutClientError(
+              'Urgent dedicated delivery is currently unavailable for your destination because no verified delivery partner serves your residential area. Please choose Standard or Express delivery.',
+              400
+            );
+          }
+        }
+
+        // 3. Load shops & validate all stores + minimum orders + quote BEFORE stock decrement
+        const loadedShopEntries: Array<{
+          shopId: string;
+          shop: any;
+          lineItems: any[];
+          subtotalPaise: number;
+          distanceKm: number;
+          totalWeightKg: number;
+        }> = [];
 
         for (const [shopId, lineItems] of shopGroups.entries()) {
           const shop: any = await ShopModel.findById(shopId, null, opt).lean();
@@ -258,6 +334,123 @@ export async function POST(req: NextRequest) {
               400
             );
           }
+
+          const distanceKm = haversineDistanceKm(
+            shop.location.latitude,
+            shop.location.longitude,
+            deliveryLocObj.latitude,
+            deliveryLocObj.longitude
+          );
+          const totalWeightKg = lineItems.reduce(
+            (w, l) => w + (Number(l.dbProduct.weightKg) || 0.5) * l.quantity,
+            0
+          );
+
+          loadedShopEntries.push({
+            shopId,
+            shop,
+            lineItems,
+            subtotalPaise,
+            distanceKm,
+            totalWeightKg: Math.round(totalWeightKg * 100) / 100,
+          });
+        }
+
+        const rules = await pricingService.getRules();
+        const quote = await pricingService.calculateCheckoutQuote({
+          shopOrders: loadedShopEntries.map((s) => ({
+            shopId: s.shopId,
+            shopName: s.shop.businessName,
+            subtotalPaise: s.subtotalPaise,
+            distanceKm: s.distanceKm,
+            totalWeightKg: s.totalWeightKg,
+          })),
+          deliveryType,
+          customerId: session.userId,
+          tipPaise,
+          rulesOverride: rules,
+          sessionOpt: opt,
+        });
+
+        if (rules.maxOrderTotalPaise > 0 && quote.grandTotalPaise > rules.maxOrderTotalPaise) {
+          throw new CheckoutClientError(
+            `Checkout total exceeds the safety limit of ₹${fromPaise(rules.maxOrderTotalPaise)}`,
+            400
+          );
+        }
+
+        const allocationByShop = new Map(
+          quote.shopAllocations.map((alloc) => [alloc.shopId, alloc])
+        );
+
+        // 4. Process each shop group atomically (stock decrement + order + packages + ledger)
+        const createdOrderDocs: any[] = [];
+        const createdOrderIds: string[] = [];
+        let grandTotalPaise = 0;
+        const authoritativeCartSnapshot: any[] = [];
+
+        const checkoutCode = await allocateUniqueCheckoutReference(async (code) => {
+          const exists = await CheckoutSessionModel.exists({ checkoutCode: code });
+          return Boolean(exists);
+        });
+        const checkoutSessionObjectId = new (CheckoutSessionModel as any)()._id;
+        const checkoutSessionIdStr = checkoutSessionObjectId.toString();
+        let shopSeq = 0;
+
+        // Claim single-use first-order promo lock atomically inside the transaction
+        if (quote.promotionApplied === 'FIRST_ORDER_FREE_DELIVERY') {
+          try {
+            await PromotionRedemptionModel.create(
+              [
+                {
+                  customerId: session.userId,
+                  promotionType: 'FIRST_ORDER_FREE_DELIVERY',
+                  checkoutSessionId: checkoutSessionIdStr,
+                  checkoutCode,
+                  discountPaise: quote.platformSubsidyPaise,
+                  status: 'APPLIED',
+                },
+              ],
+              opt
+            );
+          } catch (promoErr: any) {
+            if (promoErr?.code === 11000) {
+              throw new CheckoutClientError(
+                'First-order promotion was already claimed in another checkout; please refresh your quote and retry.',
+                409
+              );
+            }
+            throw promoErr;
+          }
+        }
+
+        if (quote.platformSubsidyPaise > 0) {
+          const budgetCap =
+            rules.promotionBudgetRupees > 0 ? toPaise(rules.promotionBudgetRupees) : 0;
+          const budgetFilter: Record<string, any> =
+            budgetCap > 0
+              ? {
+                  $expr: {
+                    $lte: [{ $add: ['$promotionSpendPaise', quote.platformSubsidyPaise] }, budgetCap],
+                  },
+                }
+              : {};
+          const spentUpd = await BusinessRulesModel.findOneAndUpdate(
+            budgetFilter,
+            { $inc: { promotionSpendPaise: quote.platformSubsidyPaise } },
+            { returnDocument: 'after', ...opt }
+          );
+          if (!spentUpd && budgetCap > 0) {
+            throw new CheckoutClientError(
+              'Promotional delivery budget has been exhausted; please refresh your quote.',
+              409
+            );
+          }
+        }
+
+        for (const entry of loadedShopEntries) {
+          const { shop, lineItems } = entry;
+          const feeCalc = allocationByShop.get(entry.shopId)!;
 
           // Atomically decrement stock per item with stock >= quantity guard
           for (const line of lineItems) {
@@ -300,24 +493,10 @@ export async function POST(req: NextRequest) {
             }
           }
 
-          // Authoritative distance & fees in integer paise
-          const distanceKm = haversineDistanceKm(
-            shop.location.latitude,
-            shop.location.longitude,
-            deliveryLocObj.latitude,
-            deliveryLocObj.longitude
-          );
-
-          const feeCalc = await pricingService.calculateFeesFromPaise(
-            subtotalPaise,
-            deliveryType,
-            distanceKm
-          );
-
           // Process payment (Demo/COD adapter only; live PSP disabled until configured)
           const paymentResult = await paymentService.processPayment({
             orderId: `checkout-${crypto.randomBytes(4).toString('hex')}`,
-            amount: feeCalc.total,
+            amount: fromPaise(feeCalc.customerPayableWithTipPaise),
             paymentMethod,
             customerName: session.name,
             customerEmail: session.email,
@@ -391,17 +570,30 @@ export async function POST(req: NextRequest) {
                 shopName: shop.businessName,
                 shopLocation: shop.location,
                 items: orderItemsPayload,
+                pricingRuleVersion: quote.pricingRuleVersion,
+                pricingRuleSnapshot: quote.pricingRuleSnapshot,
+                promotionApplied: quote.promotionApplied,
                 subtotal: feeCalc.subtotal,
                 subtotalPaise: feeCalc.subtotalPaise,
+                originalDeliveryFeePaise: feeCalc.originalDeliveryFeePaise,
+                deliveryDiscountPaise: feeCalc.deliveryDiscountPaise,
+                platformSubsidyPaise: feeCalc.platformSubsidyPaise,
                 deliveryFee: feeCalc.deliveryFee,
                 deliveryFeePaise: feeCalc.deliveryFeePaise,
                 platformFee: feeCalc.platformFee,
                 platformFeePaise: feeCalc.platformFeePaise,
+                tipPaise: feeCalc.tipPaise,
+                tipAllocationRule: feeCalc.tipAllocationRule,
                 shopCommissionPaise: feeCalc.shopCommissionPaise,
+                shopNetPayablePaise: feeCalc.shopNetPayablePaise,
                 travellerEarnings: feeCalc.travellerEarnings,
                 travellerEarningsPaise: feeCalc.travellerEarningsPaise,
-                total: feeCalc.total,
-                totalPaise: feeCalc.totalPaise,
+                total: fromPaise(feeCalc.customerPayableWithTipPaise),
+                totalPaise: feeCalc.customerPayableWithTipPaise,
+                isUrgentDedicated: quote.isUrgentDedicated,
+                allowRoutePooling: quote.allowRoutePooling,
+                codStatus: paymentMethod === 'COD' ? 'PAYMENT_PENDING' : undefined,
+                requiresFinancialReconciliation: false,
                 deliveryLocation: deliveryLocObj,
                 deliveryType,
                 paymentStatus: paymentResult.paymentStatus,
@@ -417,7 +609,7 @@ export async function POST(req: NextRequest) {
                     status: 'PENDING',
                     timestamp: new Date(),
                     updatedBy: session.name,
-                    note: 'Order placed by customer',
+                    note: `Order placed by customer (${deliveryType})`,
                   },
                 ],
               },
@@ -425,10 +617,19 @@ export async function POST(req: NextRequest) {
             opt
           );
 
+          await financialLedgerService.recordCheckoutOrderEntries(
+            {
+              order: createdOrder.toObject ? createdOrder.toObject() : createdOrder,
+              actorId: session.userId,
+              actorRole: session.activeRole || 'CUSTOMER',
+            },
+            opt
+          );
+
           createdOrderIdsRollback.push(orderIdStr);
           createdOrderIds.push(orderIdStr);
           createdOrderDocs.push(createdOrder.toObject());
-          grandTotalPaise += feeCalc.totalPaise;
+          grandTotalPaise += feeCalc.customerPayableWithTipPaise;
 
           // Record committed inventory reservations
           const reservationExpiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
@@ -466,7 +667,7 @@ export async function POST(req: NextRequest) {
           pendingNotifications.push({
             userId: shop.ownerId,
             title: 'New Order Received',
-            message: `Order #${orderNumber} for ₹${feeCalc.total} placed by ${session.name}. Please review and confirm.`,
+            message: `Order #${orderNumber} (${deliveryType}) for ₹${fromPaise(feeCalc.customerPayableWithTipPaise)} placed by ${session.name}. Please review and confirm.`,
             type: 'ORDER_PLACED',
             entityType: 'ORDER',
             entityId: orderIdStr,
@@ -486,6 +687,11 @@ export async function POST(req: NextRequest) {
               deliveryLocation: deliveryLocObj,
               deliveryType,
               paymentMethod,
+              pricingRuleVersion: quote.pricingRuleVersion,
+              promotionApplied: quote.promotionApplied,
+              deliveryDiscountPaise: quote.deliveryDiscountPaise,
+              tipPaise: quote.tipPaise,
+              tipAllocationRule: quote.tipAllocationRule,
               orderIds: createdOrderIds,
               totalAmount: fromPaise(grandTotalPaise),
               totalAmountPaise: grandTotalPaise,
@@ -503,6 +709,12 @@ export async function POST(req: NextRequest) {
         return {
           checkoutSessionId: sessionDoc._id.toString(),
           checkoutCode,
+          pricingRuleVersion: quote.pricingRuleVersion,
+          promotionApplied: quote.promotionApplied,
+          promotionLabel: quote.promotionLabel,
+          deliveryDiscountPaise: quote.deliveryDiscountPaise,
+          tipPaise: quote.tipPaise,
+          tipAllocationRule: quote.tipAllocationRule,
           orders: createdOrderDocs,
           totalAmount: fromPaise(grandTotalPaise),
           totalAmountPaise: grandTotalPaise,
@@ -556,6 +768,12 @@ export async function POST(req: NextRequest) {
       success: true,
       checkoutSessionId: result.checkoutSessionId,
       checkoutCode: result.checkoutCode,
+      pricingRuleVersion: result.pricingRuleVersion,
+      promotionApplied: result.promotionApplied,
+      promotionLabel: result.promotionLabel,
+      deliveryDiscountPaise: result.deliveryDiscountPaise,
+      tipPaise: result.tipPaise,
+      tipAllocationRule: result.tipAllocationRule,
       orders: result.orders.map((o) => toCustomerOrderDTO(o)),
       totalAmount: result.totalAmount,
       totalAmountPaise: result.totalAmountPaise,

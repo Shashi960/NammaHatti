@@ -12,6 +12,7 @@ import { OrderModel } from '@/models/Order';
 import { RoutePoolModel } from '@/models/RoutePool';
 import { CustodyEventModel } from '@/models/CustodyEvent';
 import { notificationService } from '@/services/NotificationService';
+import { financialLedgerService } from '@/services/FinancialLedgerService';
 import { toPartnerPackageDTO, toTravellerOrderDTO } from '@/lib/dto';
 
 const verifyDeliverySchema = z.object({
@@ -219,7 +220,9 @@ export async function POST(
           {
             $set: {
               orderStatus: 'DELIVERED',
-              paymentStatus: order.paymentMethod === 'COD' ? 'PAID' : order.paymentStatus,
+              ...(order.paymentMethod === 'COD' && !order.codStatus
+                ? { codStatus: 'PAYMENT_PENDING' }
+                : {}),
               deliveredAt: now,
               otpVerifiedAt: now,
             },
@@ -280,6 +283,17 @@ export async function POST(
             await pool.save(opt);
           }
         }
+      }
+
+      if (updatedOrderObj.orderStatus === 'DELIVERED') {
+        await financialLedgerService.recognizeOrderDeliveryEarnings(
+          {
+            orderId: updatedOrderObj._id.toString(),
+            actorId: session.userId,
+            actorRole: 'TRAVELLER',
+          },
+          opt
+        );
       }
 
       return {

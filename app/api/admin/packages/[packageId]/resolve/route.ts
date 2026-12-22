@@ -16,6 +16,7 @@ import { OrderModel } from '@/models/Order';
 import { AdminActionModel } from '@/models/AdminAction';
 import { CustodyEventModel } from '@/models/CustodyEvent';
 import { notificationService } from '@/services/NotificationService';
+import { financialLedgerService } from '@/services/FinancialLedgerService';
 import { toAdminOrderDTO, toAdminPackageDTO } from '@/lib/dto';
 import { PackageCustodyState } from '@/types/package';
 
@@ -186,6 +187,38 @@ export async function POST(
             note: `Custody exception (${targetState}): ${reason}`,
           });
           await order.save(opt);
+          await financialLedgerService.recordOrderCancellationOrException(
+            {
+              order: order.toObject ? order.toObject() : order,
+              reason: `Custody exception (${targetState}): ${reason}`,
+              actorId: session.userId,
+              actorRole: 'ADMIN',
+              issueRefundIfPaid: true,
+            },
+            opt
+          );
+        } else if (action === 'MARK_RETURNED_TO_SHOP') {
+          order.requiresAdminResolution = false;
+          if (!['DELIVERED', 'COMPLETED', 'CANCELLED'].includes(order.orderStatus)) {
+            order.orderStatus = 'CANCELLED';
+          }
+          order.statusHistory.push({
+            status: order.orderStatus,
+            timestamp: now,
+            updatedBy: `${session.name} (ADMIN)`,
+            note: `Package returned to shop: ${reason}`,
+          });
+          await order.save(opt);
+          await financialLedgerService.recordOrderCancellationOrException(
+            {
+              order: order.toObject ? order.toObject() : order,
+              reason: `Package returned to shop: ${reason}`,
+              actorId: session.userId,
+              actorRole: 'ADMIN',
+              issueRefundIfPaid: true,
+            },
+            opt
+          );
         } else if (action === 'ADMIN_RESOLVE_CUSTODY') {
           order.requiresAdminResolution = false;
           if (rollup.allDeliveredOrResolved && !['DELIVERED', 'COMPLETED', 'CANCELLED'].includes(order.orderStatus)) {

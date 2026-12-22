@@ -42,6 +42,9 @@ export default function OrderTrackingPage() {
   const [loading, setLoading] = useState(true);
   const [cancelling, setCancelling] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [tipInput, setTipInput] = useState<string>('20');
+  const [submittingTip, setSubmittingTip] = useState(false);
+  const [tipNotice, setTipNotice] = useState('');
 
   const loadOrder = async () => {
     if (!orderId) return;
@@ -86,6 +89,31 @@ export default function OrderTrackingPage() {
       setActionError('Error cancelling order');
     } finally {
       setCancelling(false);
+    }
+  };
+
+  const handleSubmitPostTip = async (amountRupees: number) => {
+    if (!orderId || amountRupees <= 0) return;
+    setSubmittingTip(true);
+    setActionError('');
+    setTipNotice('');
+    try {
+      const res = await fetch(`/api/orders/${orderId}/tip`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tipRupees: amountRupees }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || 'Could not submit partner tip');
+        return;
+      }
+      if (data.order) setOrder(data.order);
+      setTipNotice(`Thank you! ₹${amountRupees} partner tip recorded.`);
+    } catch {
+      setActionError('Failed to submit tip');
+    } finally {
+      setSubmittingTip(false);
     }
   };
 
@@ -337,19 +365,97 @@ export default function OrderTrackingPage() {
             <span>Items Subtotal:</span>
             <span>₹{order.subtotal}</span>
           </div>
+          {(order as any).deliveryDiscountPaise > 0 && (
+            <div className="flex justify-between text-emerald-700 font-semibold">
+              <span>Delivery Promo Discount ({(order as any).promotionApplied}):</span>
+              <span>-₹{(((order as any).deliveryDiscountPaise || 0) / 100).toFixed(2)}</span>
+            </div>
+          )}
           <div className="flex justify-between text-slate-600">
-            <span>Delivery Fee:</span>
+            <span>Delivery Fee ({order.deliveryType}):</span>
             <span>₹{order.deliveryFee}</span>
           </div>
           <div className="flex justify-between text-slate-600">
             <span>Platform Fee:</span>
             <span>₹{order.platformFee}</span>
           </div>
+          {((order as any).tipPaise || 0) > 0 && (
+            <div className="flex justify-between text-teal-700 font-semibold">
+              <span>Partner Tip (Pre-checkout):</span>
+              <span>₹{(((order as any).tipPaise || 0) / 100).toFixed(2)}</span>
+            </div>
+          )}
+          {((order as any).postDeliveryTipPaise || 0) > 0 && (
+            <div className="flex justify-between text-teal-700 font-semibold">
+              <span>Partner Tip (Post-delivery):</span>
+              <span>₹{(((order as any).postDeliveryTipPaise || 0) / 100).toFixed(2)}</span>
+            </div>
+          )}
           <div className="flex justify-between text-sm font-extrabold text-slate-900 pt-2 border-t border-slate-100">
-            <span>Total Paid ({order.paymentMethod}):</span>
+            <span>Total ({order.paymentMethod}{(order as any).codStatus ? ` · ${(order as any).codStatus}` : ''}):</span>
             <span className="text-brand-700">₹{order.total}</span>
           </div>
         </div>
+
+        {/* Post-Delivery Partner Tip */}
+        {['DELIVERED', 'COMPLETED'].includes(order.orderStatus) &&
+          order.travellerId &&
+          !((order as any).postDeliveryTipPaise > 0) &&
+          order.customerId === user?.userId && (
+            <div
+              data-testid="post-delivery-tip-box"
+              className="rounded-xl border border-teal-200 bg-teal-50/70 p-4 space-y-2.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-teal-900">
+                    Add an Optional Tip for {order.travellerName || 'Your Delivery Partner'}
+                  </p>
+                  <p className="text-[11px] text-teal-700">
+                    100% of your tip is credited to the delivery partner ledger.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {[10, 20, 50].map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    disabled={submittingTip}
+                    onClick={() => handleSubmitPostTip(amt)}
+                    className="rounded-full border border-teal-600 bg-white px-3 py-1 text-xs font-bold text-teal-700 hover:bg-teal-600 hover:text-white transition-colors disabled:opacity-50"
+                  >
+                    + ₹{amt}
+                  </button>
+                ))}
+                <div className="flex items-center gap-1.5 ml-auto">
+                  <input
+                    type="number"
+                    min={1}
+                    max={5000}
+                    value={tipInput}
+                    onChange={(e) => setTipInput(e.target.value)}
+                    className="w-20 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-900"
+                    placeholder="₹"
+                  />
+                  <button
+                    type="button"
+                    disabled={submittingTip}
+                    onClick={() => handleSubmitPostTip(Number(tipInput))}
+                    className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-800 disabled:opacity-50"
+                  >
+                    {submittingTip ? 'Sending...' : 'Send Tip'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+        {tipNotice && (
+          <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800">
+            {tipNotice}
+          </div>
+        )}
       </div>
 
       {/* History Log */}

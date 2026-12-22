@@ -6,6 +6,7 @@ import { RoutePoolModel } from '@/models/RoutePool';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { verifyOtpSchema } from '@/schemas/index';
 import { notificationService } from '@/services/NotificationService';
+import { financialLedgerService } from '@/services/FinancialLedgerService';
 import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
 import { verifyOtpHash, verifyScopedPinHash } from '@/lib/crypto';
 import { recordCustodyEvent } from '@/lib/packageCustody';
@@ -163,8 +164,9 @@ export async function POST(
         deliveredAt: now,
         otpVerifiedAt: now,
       };
-      if (order.paymentMethod === 'COD') {
-        updateFields.paymentStatus = 'PAID';
+      // Delivery PIN confirms handover only; COD cash collection & reconciliation are tracked separately.
+      if (order.paymentMethod === 'COD' && !order.codStatus) {
+        updateFields.codStatus = 'PAYMENT_PENDING';
       }
 
       // Single-use atomic transition guaranteeing delivery + earnings credit happen at most once
@@ -254,6 +256,15 @@ export async function POST(
           );
         }
       }
+
+      await financialLedgerService.recognizeOrderDeliveryEarnings(
+        {
+          orderId: completedOrder._id.toString(),
+          actorId: session.userId,
+          actorRole: session.activeRole || session.role,
+        },
+        opt
+      );
 
       return { completedOrder: completedOrder.toObject() };
     });

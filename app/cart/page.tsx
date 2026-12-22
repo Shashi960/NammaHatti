@@ -31,6 +31,10 @@ export default function CartCheckoutPage() {
 
   const [deliveryType, setDeliveryType] = useState<DeliveryType>('STANDARD');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('DEMO_ONLINE');
+  const [tipRupees, setTipRupees] = useState<number>(0);
+  const [customTipText, setCustomTipText] = useState<string>('');
+  const [liveQuote, setLiveQuote] = useState<any>(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
   const [error, setError] = useState('');
@@ -38,7 +42,13 @@ export default function CartCheckoutPage() {
   const [feeRules, setFeeRules] = useState({
     baseDeliveryFee: 35,
     expressDeliveryFee: 70,
+    urgentMinFee: 50,
+    urgentMaxFee: 100,
     platformCommissionPercent: 5,
+    firstOrderFreeDeliveryEnabled: false,
+    freeDeliveryAboveSubtotalEnabled: false,
+    freeDeliveryThresholdRupees: 100,
+    tipSuggestionsRupees: [10, 20, 30, 50],
   });
 
   useEffect(() => {
@@ -49,7 +59,15 @@ export default function CartCheckoutPage() {
           setFeeRules({
             baseDeliveryFee: d.rules.baseDeliveryFee ?? 35,
             expressDeliveryFee: d.rules.expressDeliveryFee ?? 70,
+            urgentMinFee: d.rules.urgentMinFee ?? 50,
+            urgentMaxFee: d.rules.urgentMaxFee ?? 100,
             platformCommissionPercent: d.rules.platformCommissionPercent ?? 5,
+            firstOrderFreeDeliveryEnabled: Boolean(d.rules.firstOrderFreeDeliveryEnabled),
+            freeDeliveryAboveSubtotalEnabled: Boolean(d.rules.freeDeliveryAboveSubtotalEnabled),
+            freeDeliveryThresholdRupees: d.rules.freeDeliveryThresholdRupees ?? 100,
+            tipSuggestionsRupees: Array.isArray(d.rules.tipSuggestionsRupees)
+              ? d.rules.tipSuggestionsRupees
+              : [10, 20, 30, 50],
           });
         }
       })
@@ -83,11 +101,67 @@ export default function CartCheckoutPage() {
     };
   }, [shopIdsKey]);
 
+  useEffect(() => {
+    if (items.length === 0) {
+      setLiveQuote(null);
+      return;
+    }
+    let active = true;
+    setQuoteLoading(true);
+    fetch('/api/pricing/quote', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+        deliveryType,
+        tipRupees,
+        deliveryLocation:
+          hasCustomLocation && (currentLocation.latitude || currentLocation.longitude)
+            ? { latitude: currentLocation.latitude, longitude: currentLocation.longitude }
+            : undefined,
+      }),
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!active) return;
+        if (d?.quote) setLiveQuote(d.quote);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setQuoteLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [items, deliveryType, tipRupees, hasCustomLocation, currentLocation.latitude, currentLocation.longitude]);
+
   const baseDeliveryPerShop =
-    deliveryType === 'EXPRESS' ? feeRules.expressDeliveryFee : feeRules.baseDeliveryFee;
-  const estimatedBaseDeliveryFee = baseDeliveryPerShop * (shopsInCart.length || 1);
-  const platformFee = Math.round((subtotal * feeRules.platformCommissionPercent) / 100);
-  const estimatedTotal = subtotal + estimatedBaseDeliveryFee + platformFee;
+    deliveryType === 'EXPRESS'
+      ? feeRules.expressDeliveryFee
+      : deliveryType === 'URGENT'
+      ? feeRules.urgentMinFee
+      : feeRules.baseDeliveryFee;
+  const fallbackDeliveryFee = baseDeliveryPerShop * (shopsInCart.length || 1);
+  const fallbackPlatformFee = Math.round((subtotal * feeRules.platformCommissionPercent) / 100);
+  const quotedSubtotalRupees = liveQuote
+    ? liveQuote.qualifyingSubtotalPaise / 100
+    : subtotal;
+  const quotedOriginalDeliveryRupees = liveQuote
+    ? liveQuote.originalDeliveryFeePaise / 100
+    : fallbackDeliveryFee;
+  const quotedDiscountRupees = liveQuote
+    ? liveQuote.deliveryDiscountPaise / 100
+    : 0;
+  const quotedDeliveryFeeRupees = liveQuote
+    ? liveQuote.customerDeliveryFeePaise / 100
+    : fallbackDeliveryFee;
+  const quotedPlatformFeeRupees = liveQuote
+    ? liveQuote.platformFeePaise / 100
+    : fallbackPlatformFee;
+  const quotedTipRupees = liveQuote ? liveQuote.tipPaise / 100 : tipRupees;
+  const estimatedTotal = liveQuote
+    ? liveQuote.grandTotalPaise / 100
+    : subtotal + fallbackDeliveryFee + fallbackPlatformFee + tipRupees;
 
   const minOrderViolations = shopsInCart.filter((group) => {
     const minAmt = shopMetaMap[group.shopId]?.minOrderAmount || 0;
@@ -139,6 +213,7 @@ export default function CartCheckoutPage() {
           },
           deliveryType,
           paymentMethod,
+          tipRupees,
         }),
       });
 
@@ -359,9 +434,10 @@ export default function CartCheckoutPage() {
                 <span>Delivery Option (Subject to Route Capacity)</span>
               </h2>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                 <label
                   onClick={() => setDeliveryType('STANDARD')}
+                  data-testid="delivery-option-standard"
                   className={`border rounded-xl p-3 cursor-pointer transition-all flex flex-col justify-between ${
                     deliveryType === 'STANDARD'
                       ? 'border-[#0f766e] bg-teal-50/50 ring-1 ring-[#0f766e]'
@@ -372,7 +448,7 @@ export default function CartCheckoutPage() {
                     <div>
                       <span className="font-bold text-slate-900 block">Standard Pooled Delivery</span>
                       <span className="text-[11px] text-slate-500 mt-0.5 block">
-                        Flexible window matched along compatible commuter trips; no immediate guarantee.
+                        Matched along compatible commuter trips. Eligible for delivery promos.
                       </span>
                     </div>
                     <input
@@ -393,6 +469,7 @@ export default function CartCheckoutPage() {
 
                 <label
                   onClick={() => setDeliveryType('EXPRESS')}
+                  data-testid="delivery-option-express"
                   className={`border rounded-xl p-3 cursor-pointer transition-all flex flex-col justify-between ${
                     deliveryType === 'EXPRESS'
                       ? 'border-[#0f766e] bg-teal-50/50 ring-1 ring-[#0f766e]'
@@ -403,7 +480,7 @@ export default function CartCheckoutPage() {
                     <div>
                       <span className="font-bold text-slate-900 block">Express Priority Request</span>
                       <span className="text-[11px] text-slate-500 mt-0.5 block">
-                        Higher fee for priority handling when partner capacity is available.
+                        Higher priority fee when partner capacity is available.
                       </span>
                     </div>
                     <input
@@ -417,10 +494,110 @@ export default function CartCheckoutPage() {
                   <div className="mt-2 pt-1 border-t border-slate-100 flex items-center justify-between font-bold">
                     <span className="text-slate-800">From ₹{feeRules.expressDeliveryFee} / store</span>
                     <span className="text-[10px] text-orange-800 bg-orange-100 px-2 py-0.5 rounded-full">
-                      Higher Charge
+                      Priority
                     </span>
                   </div>
                 </label>
+
+                <label
+                  onClick={() => setDeliveryType('URGENT')}
+                  data-testid="delivery-option-urgent"
+                  className={`border rounded-xl p-3 cursor-pointer transition-all flex flex-col justify-between ${
+                    deliveryType === 'URGENT'
+                      ? 'border-rose-600 bg-rose-50/50 ring-1 ring-rose-600'
+                      : 'border-slate-200 hover:border-slate-300'
+                  }`}
+                >
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <span className="font-bold text-slate-900 block">Urgent Dedicated Trip</span>
+                      <span className="text-[11px] text-slate-500 mt-0.5 block">
+                        Single-partner non-pooled run when a verified local partner covers your area.
+                      </span>
+                    </div>
+                    <input
+                      type="radio"
+                      name="deliveryType"
+                      checked={deliveryType === 'URGENT'}
+                      onChange={() => setDeliveryType('URGENT')}
+                      className="text-rose-600 mt-0.5"
+                    />
+                  </div>
+                  <div className="mt-2 pt-1 border-t border-slate-100 flex items-center justify-between font-bold">
+                    <span className="text-rose-700">
+                      ₹{feeRules.urgentMinFee}–₹{feeRules.urgentMaxFee} / store
+                    </span>
+                    <span className="text-[10px] text-rose-800 bg-rose-100 px-2 py-0.5 rounded-full">
+                      Dedicated
+                    </span>
+                  </div>
+                </label>
+              </div>
+              {deliveryType === 'URGENT' && (
+                <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                  Urgent Dedicated orders cannot share pooled batches and exclude free-delivery promos. Checkout verifies an active approved partner covers your residential locality.
+                </p>
+              )}
+            </div>
+
+            {/* Optional Partner Tip */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-bold text-xs uppercase tracking-wider text-slate-600">
+                    Optional Delivery Partner Tip
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    100% of any tip goes to your assigned delivery partner. Does not count toward free-delivery thresholds.
+                  </p>
+                </div>
+                {tipRupees > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTipRupees(0);
+                      setCustomTipText('');
+                    }}
+                    className="text-[11px] font-bold text-rose-600 hover:underline"
+                  >
+                    Clear Tip
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {feeRules.tipSuggestionsRupees.map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    onClick={() => {
+                      setTipRupees(amt);
+                      setCustomTipText(String(amt));
+                    }}
+                    className={`rounded-full px-3.5 py-1.5 font-bold border transition-colors ${
+                      tipRupees === amt
+                        ? 'bg-[#0f766e] text-white border-[#0f766e]'
+                        : 'bg-white text-slate-700 border-slate-300 hover:border-[#0f766e]'
+                    }`}
+                  >
+                    ₹{amt}
+                  </button>
+                ))}
+                <div className="flex items-center gap-1.5 ml-auto">
+                  <span className="text-slate-500 font-semibold">Custom ₹</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5000}
+                    value={customTipText}
+                    onChange={(e) => {
+                      setCustomTipText(e.target.value);
+                      const val = Math.max(0, Math.min(5000, Math.floor(Number(e.target.value) || 0)));
+                      setTipRupees(val);
+                    }}
+                    placeholder="0"
+                    className="w-20 rounded-lg border border-slate-300 px-2.5 py-1 text-xs text-slate-900"
+                  />
+                </div>
               </div>
             </div>
 
@@ -493,26 +670,71 @@ export default function CartCheckoutPage() {
               </div>
 
               <div className="p-4 space-y-3 text-xs">
+                {feeRules.freeDeliveryAboveSubtotalEnabled &&
+                  deliveryType === 'STANDARD' &&
+                  liveQuote?.promotionApplied === 'NONE' &&
+                  (liveQuote?.amountNeededToQualifyPaise || 0) > 0 && (
+                    <div className="rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-[11px] font-semibold text-amber-900">
+                      Add ₹{(liveQuote.amountNeededToQualifyPaise / 100).toFixed(2)} more in products (subtotal &gt; ₹{feeRules.freeDeliveryThresholdRupees}) for Free Standard Delivery!
+                    </div>
+                  )}
+
+                {liveQuote?.promotionLabel && (
+                  <div
+                    data-testid="promo-applied-banner"
+                    className="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 text-[11px] font-bold text-emerald-800"
+                  >
+                    ✓ {liveQuote.promotionLabel}
+                  </div>
+                )}
+
                 <div className="flex justify-between text-slate-700">
-                  <span>Items Subtotal ({items.length} line{items.length > 1 ? 's' : ''})</span>
-                  <span>₹{subtotal}</span>
+                  <span>Products Subtotal ({items.length} line{items.length > 1 ? 's' : ''})</span>
+                  <span>₹{quotedSubtotalRupees.toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between text-slate-700">
-                  <span>Base Delivery ({shopsInCart.length} store order{shopsInCart.length > 1 ? 's' : ''})</span>
-                  <span>₹{estimatedBaseDeliveryFee}</span>
+                  <span>
+                    {liveQuote?.distanceIsEstimate ? 'Delivery Fee (Est. distance)' : 'Delivery Fee'} ({shopsInCart.length} store order{shopsInCart.length > 1 ? 's' : ''})
+                  </span>
+                  <span>
+                    {quotedDiscountRupees > 0 ? (
+                      <>
+                        <span className="line-through text-slate-400 mr-1.5">
+                          ₹{quotedOriginalDeliveryRupees.toFixed(2)}
+                        </span>
+                        <strong className="text-emerald-700">₹{quotedDeliveryFeeRupees.toFixed(2)}</strong>
+                      </>
+                    ) : (
+                      `₹${quotedDeliveryFeeRupees.toFixed(2)}`
+                    )}
+                  </span>
                 </div>
+                {quotedDiscountRupees > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-semibold">
+                    <span>Promo Delivery Savings</span>
+                    <span>-₹{quotedDiscountRupees.toFixed(2)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-slate-700">
                   <span>Platform Fee ({feeRules.platformCommissionPercent}%)</span>
-                  <span>₹{platformFee}</span>
+                  <span>₹{quotedPlatformFeeRupees.toFixed(2)}</span>
                 </div>
+                {quotedTipRupees > 0 && (
+                  <div className="flex justify-between text-teal-700 font-semibold">
+                    <span>Partner Tip ({shopsInCart.length > 1 ? 'Split evenly across stores' : 'Full tip'})</span>
+                    <span>₹{quotedTipRupees.toFixed(2)}</span>
+                  </div>
+                )}
 
                 <div className="pt-3 border-t border-dashed border-slate-200 flex justify-between font-black text-base text-slate-900">
-                  <span>Estimated Total</span>
-                  <span>₹{estimatedTotal}</span>
+                  <span>{hasCustomLocation && !quoteLoading ? 'Quoted Total' : 'Estimated Total'}</span>
+                  <span>₹{estimatedTotal.toFixed(2)}</span>
                 </div>
 
                 <p className="text-[11px] text-[#0f766e] font-semibold">
-                  Final prices, stock, store verification, and distance fees are locked server-side at checkout.
+                  {liveQuote?.distanceIsEstimate
+                    ? 'Distance charges use straight-line estimates until road routing is configured. No GST/taxes claimed.'
+                    : 'Server-quoted pricing verified at checkout (no hidden charges or fabricated taxes).'}
                 </p>
               </div>
 

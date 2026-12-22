@@ -507,6 +507,8 @@ export function toTravellerOrderSummaryDTO(
     orderNumber: order.orderNumber,
     orderStatus: order.orderStatus,
     deliveryType: order.deliveryType,
+    isUrgentDedicated: Boolean(order.isUrgentDedicated || order.deliveryType === 'URGENT'),
+    allowRoutePooling: order.deliveryType !== 'URGENT' && order.allowRoutePooling !== false,
     deliveryDeadlineAt: order.deliveryDeadlineAt || null,
     shopId: order.shopId,
     shopName: order.shopName,

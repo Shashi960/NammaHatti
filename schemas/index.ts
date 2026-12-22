@@ -184,8 +184,10 @@ export const partnerApplicationSchema = z.object({
 export const checkoutSchema = z.object({
   idempotencyKey: z.string().min(8).max(128).optional(),
   deliveryLocation: locationInputSchema,
-  deliveryType: z.enum(['STANDARD', 'EXPRESS']).default('STANDARD'),
+  deliveryType: z.enum(['STANDARD', 'EXPRESS', 'URGENT']).default('STANDARD'),
   paymentMethod: z.enum(['COD', 'DEMO_ONLINE']).default('COD'),
+  tipRupees: z.number().min(0).max(5000).optional(),
+  tipPaise: z.number().int().min(0).max(500000).optional(),
   items: z.array(
     z.object({
       productId: z.string().min(1),
@@ -199,6 +201,11 @@ export const checkoutSchema = z.object({
       imageUrl: z.string().optional(),
     })
   ).min(1, 'Cart cannot be empty').max(50, 'Too many distinct line items in checkout'),
+});
+
+export const postDeliveryTipSchema = z.object({
+  tipRupees: z.number().positive().max(5000).optional(),
+  tipPaise: z.number().int().positive().max(500000).optional(),
 });
 
 export const updateOrderStatusSchema = z.object({

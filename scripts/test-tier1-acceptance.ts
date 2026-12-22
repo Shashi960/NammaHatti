@@ -127,6 +127,7 @@ const EXPECTED_ROUTE_MATRIX: Record<
   'app/api/orders/route.ts': { kind: 'OPERATIONAL', mustUseCentralHelper: true },
   'app/api/orders/[id]/route.ts': { kind: 'OPERATIONAL', mustUseCentralHelper: true },
   'app/api/orders/[id]/status/route.ts': { kind: 'OPERATIONAL', mustUseCentralHelper: true },
+  'app/api/orders/[id]/tip/route.ts': { kind: 'ONBOARDING_OR_LOCALITY', mustUseCentralHelper: false },
   'app/api/orders/[id]/verify-otp/route.ts': { kind: 'OPERATIONAL', mustUseCentralHelper: true },
   'app/api/partner/application/route.ts': { kind: 'ONBOARDING_OR_LOCALITY', mustUseCentralHelper: false },
   'app/api/partner/application/submit/route.ts': { kind: 'ONBOARDING_OR_LOCALITY', mustUseCentralHelper: false },
