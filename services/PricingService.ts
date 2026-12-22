@@ -287,11 +287,13 @@ export class PricingService implements IPricingService {
     deliveryType: DeliveryType;
     customerId?: string;
     tipPaise?: number;
-    rulesOverride?: BusinessRulesConfig;
+    rulesOverride?: Partial<BusinessRulesConfig>;
     sessionOpt?: Record<string, any>;
     now?: Date;
   }): Promise<CheckoutQuoteResult> {
-    const rules = params.rulesOverride || (await this.getRules());
+    const rules = params.rulesOverride
+      ? normalizeRules(params.rulesOverride)
+      : await this.getRules();
     const now = params.now || new Date();
     const deliveryType = params.deliveryType || 'STANDARD';
     const tipPaise = params.tipPaise ?? 0;

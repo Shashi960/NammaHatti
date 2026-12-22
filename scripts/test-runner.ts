@@ -6,6 +6,8 @@ import { toPaise, fromPaise, computePercentagePaise } from '../lib/money';
 import { generateSecureOtp, hashOtp, verifyOtpHash, encryptOtp, decryptOtp } from '../lib/crypto';
 import { haversineDistanceKm, DefaultMapService } from '../services/MapService';
 import { PricingService } from '../services/PricingService';
+import { validateBalancedJournalLines } from '../services/FinancialLedgerService';
+import { FinancialLedgerModel } from '../models/FinancialLedger';
 import { DeterministicRouteMatchingService } from '../services/RouteMatchingService';
 import { MockKYCService, isOrderWithinPartnerLocality } from '../services/KYCService';
 import { createLocation } from '../types/location';
@@ -360,6 +362,98 @@ async function runTestSuite() {
 
   const completedOrder = await OrderModel.findById(orderAtoB._id);
   assert(completedOrder?.orderStatus === 'COMPLETED' && completedOrder?.deliveredAt !== null, 'Correct OTP verifies and transitions order to COMPLETED');
+
+  // 9. PHASE 8 BALANCED FINANCIAL LEDGER & STRICT PROMO BOUNDARY CHECKS
+  console.log('\n[9] Testing Financial Ledger Invariants & Phase 8 Quote Arithmetic:');
+  let unbalancedRejected = false;
+  try {
+    validateBalancedJournalLines([
+      { account: 'CUSTOMER_RECEIVABLE', entityType: 'CUSTOMER', entityId: 'c1', direction: 'DEBIT', amountPaise: 5000 },
+      { account: 'UNEARNED_ORDER_CLEARING', entityType: 'ORDER', entityId: 'o1', direction: 'CREDIT', amountPaise: 4999 },
+    ]);
+  } catch {
+    unbalancedRejected = true;
+  }
+  assert(unbalancedRejected, 'Unbalanced journal entry (5000 vs 4999 paise) is strictly rejected');
+
+  let negativeRejected = false;
+  try {
+    validateBalancedJournalLines([
+      { account: 'CUSTOMER_RECEIVABLE', entityType: 'CUSTOMER', entityId: 'c1', direction: 'DEBIT', amountPaise: -100 },
+      { account: 'UNEARNED_ORDER_CLEARING', entityType: 'ORDER', entityId: 'o1', direction: 'CREDIT', amountPaise: -100 },
+    ]);
+  } catch {
+    negativeRejected = true;
+  }
+  assert(negativeRejected, 'Negative paise ledger entry is strictly rejected');
+
+  let updateRejected = false;
+  try {
+    await FinancialLedgerModel.updateOne({ transactionRef: 'NON_EXISTENT' }, { $set: { reason: 'tamper' } });
+  } catch {
+    updateRejected = true;
+  }
+  assert(updateRejected, 'FinancialLedgerModel blocks direct updates via append-only pre-hook');
+
+  const qAt100 = await pricingService.calculateCheckoutQuote({
+    customerId: 'unit-c-1',
+    deliveryType: 'STANDARD',
+    tipPaise: 1000, // Tip must NOT push ₹100 subtotal over >₹100 threshold!
+    shopOrders: [{ shopId: 's1', shopName: 'Shop 1', subtotalPaise: 10000, distanceKm: 1, totalWeightKg: 1 }],
+    rulesOverride: {
+      firstOrderFreeDeliveryEnabled: false,
+      freeDeliveryAboveSubtotalEnabled: true,
+      freeDeliveryThresholdRupees: 100,
+    },
+  });
+  const qAt101 = await pricingService.calculateCheckoutQuote({
+    customerId: 'unit-c-1',
+    deliveryType: 'STANDARD',
+    shopOrders: [
+      { shopId: 's1', shopName: 'Shop 1', subtotalPaise: 5100, distanceKm: 1, totalWeightKg: 1 },
+      { shopId: 's2', shopName: 'Shop 2', subtotalPaise: 5000, distanceKm: 1, totalWeightKg: 1 },
+    ],
+    tipPaise: 101, // Odd integer paise tip split across 2 shops (51 + 50)
+    rulesOverride: {
+      firstOrderFreeDeliveryEnabled: false,
+      freeDeliveryAboveSubtotalEnabled: true,
+      freeDeliveryThresholdRupees: 100,
+    },
+  });
+  assert(
+    qAt100.promotionApplied === 'NONE' && qAt100.customerDeliveryFeePaise === 3500 && qAt100.qualifyingSubtotalPaise === 10000,
+    'Subtotal strictly equal to ₹100 plus tip does NOT trigger >₹100 free delivery'
+  );
+  assert(
+    qAt101.promotionApplied === 'FREE_DELIVERY_ABOVE_THRESHOLD' &&
+      qAt101.customerDeliveryFeePaise === 0 &&
+      qAt101.platformSubsidyPaise === 7000 &&
+      qAt101.totalTravellerEarningsPaise === 5600 &&
+      qAt101.shopAllocations[0].tipPaise + qAt101.shopAllocations[1].tipPaise === 101,
+    'Subtotal ₹101 triggers free delivery, platform absorbs subsidy, partner earnings stay funded, and tip remainder sums exactly to 101 paise'
+  );
+
+  const qUrgent = await pricingService.calculateCheckoutQuote({
+    customerId: 'unit-c-1',
+    deliveryType: 'URGENT',
+    shopOrders: [{ shopId: 's1', shopName: 'Shop 1', subtotalPaise: 25000, distanceKm: 20, totalWeightKg: 1 }],
+    rulesOverride: {
+      firstOrderFreeDeliveryEnabled: true,
+      freeDeliveryAboveSubtotalEnabled: true,
+      urgentMinFee: 50,
+      urgentMaxFee: 100,
+      urgentPerKmFee: 10,
+      urgentPartnerSharePercent: 85,
+    },
+  });
+  assert(
+    qUrgent.isUrgentDedicated &&
+      !qUrgent.allowRoutePooling &&
+      qUrgent.promotionApplied === 'NONE' &&
+      qUrgent.customerDeliveryFeePaise === 10000 &&
+      qUrgent.totalTravellerEarningsPaise === 8500,
+    'URGENT delivery clamps at urgentMaxFee (10000 paise), excludes pooling & promos, and pays 85% partner share'
+  );
 
   // Cleanup all synthetic test documents
   await Promise.all([
