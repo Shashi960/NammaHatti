@@ -2,13 +2,13 @@
  * NammaPete Phase 10 — ACID, Concurrency, Reliability & Synthetic Performance Suite
  * Supports: --mode=all | acid | concurrency | reliability | performance
  */
-import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, ChildProcess } from 'node:child_process';
 import mongoose from 'mongoose';
 import { connectDB, runWithTransaction } from '../lib/mongodb';
-import { hashPassword, signToken } from '../lib/auth';
+import { hashPassword } from '../lib/auth';
+import { signSessionToken } from '../lib/session';
 import { UserModel } from '../models/User';
 import { ShopModel } from '../models/Shop';
 import { ProductModel } from '../models/Product';
@@ -139,7 +139,7 @@ async function main() {
     createdUserIds.push(adminU._id.toString(), cust1._id.toString(), cust2._id.toString(), ownerU._id.toString(), part1._id.toString(), part2._id.toString());
 
     const signCookie = async (u: any) => {
-      const tok = await signToken({
+      const tok = await signSessionToken({
         userId: u._id.toString(),
         email: u.email,
         name: u.name,
@@ -412,18 +412,18 @@ async function main() {
       );
 
       const [acc1, acc2] = await Promise.allSettled([
-        routeMatchingService.acceptGroupedOrders({
-          travellerId: part1._id.toString(),
-          travellerName: part1.name,
-          tripId: trip1._id.toString(),
-          orderIds: [targetOrderId],
-        }),
-        routeMatchingService.acceptGroupedOrders({
-          travellerId: part2._id.toString(),
-          travellerName: part2.name,
-          tripId: trip2._id.toString(),
-          orderIds: [targetOrderId],
-        }),
+        routeMatchingService.acceptSelectedOrdersForTrip(
+          trip1._id.toString(),
+          [targetOrderId],
+          part1._id.toString(),
+          part1.name
+        ),
+        routeMatchingService.acceptSelectedOrdersForTrip(
+          trip2._id.toString(),
+          [targetOrderId],
+          part2._id.toString(),
+          part2.name
+        ),
       ]);
       const fulfilled = [acc1, acc2].filter((r) => r.status === 'fulfilled').length;
       const rejected = [acc1, acc2].filter((r) => r.status === 'rejected').length;
