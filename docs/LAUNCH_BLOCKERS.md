@@ -16,5 +16,5 @@ Technical verification passes locally under `rs0`, **but NammaPete is NOT author
    - Founder sign-off on initial pilot delivery fees, commission %, Urgent `₹50–₹100` bounds, and promotional subsidy budget funding (`promotionBudgetRupees`).
 4. **Managed Infrastructure Provisioning (Awaiting Approval):**
    - Production HTTPS domain + reverse proxy (`ALLOW_HTTP_LOCAL=false`), MongoDB replica set (`rs0`), Redis (`RATE_LIMIT_DRIVER=redis`), S3/R2 private & public buckets (`STORAGE_DRIVER=s3`), encrypted offsite backups (`BACKUP_ENCRYPTION_KEY`), and restricted Google Maps keys.
-5. **Physical Rehearsal:**
-   - Execution of `docs/MANUAL_TEST_CHECKLIST.md` on real mobile devices and physical deliveries.
+5. **Founder & Physical Rehearsal:**
+   - Execution of `docs/FOUNDER_TESTING_GUIDE.md` and `docs/MANUAL_TEST_CHECKLIST.md` on real mobile devices and physical deliveries (not yet executed physically).

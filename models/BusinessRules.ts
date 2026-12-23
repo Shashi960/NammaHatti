@@ -64,7 +64,7 @@ const BusinessRulesSchema = new Schema<IBusinessRules>(
     },
     maxActiveOrdersPerCustomer: { type: Number, default: 20 },
     maxActiveOrdersPerPartner: { type: Number, default: 15 },
-    supportEmail: { type: String, default: 'support@waybasket.local' },
+    supportEmail: { type: String, default: 'support@nammapete.local' },
     supportPhone: { type: String, default: 'In-app Support Center' },
     supportHours: { type: String, default: '08:00 - 20:00 Local Time' },
     updatedBy: { type: String, default: 'system' },

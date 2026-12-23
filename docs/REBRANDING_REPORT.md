@@ -18,5 +18,6 @@
 | `package.json` | `"name": "localmesh"` | Internal package identifier |
 | `scripts/migrations/*`, `docs/TIER1_ACCEPTANCE_REPORT.md`, `docs/SECURITY_AUDIT.md`, `docs/FINAL_ACCEPTANCE_REPORT.md` | Historical `WayBasket` / `LocalMesh` mentions | Preserved as immutable historical engineering records |
 
-## 3. Proposed Change Requiring Founder Approval
-- Migrating newly generated public order references from `WB-XXXXX` to `NP-XXXXX` is documented in `docs/FOUNDER_DECISIONS_REQUIRED.md` and has **not** been activated pending founder sign-off.
+## 3. Public Order Reference Transition (`WB-XXXXX` → `NP-XXXXX`)
+- Newly generated public checkout references now use `NP-XXXXX` (with child shop codes `NP-XXXXX-01`, `NP-XXXXX-02`), and newly generated QR payloads use `nammapete:pkg:<packageId>` (`lib/crypto.ts`, `lib/packageLabels.ts`).
+- Historical `WB-XXXXX` orders, `WB-PKG-...` IDs, and `waybasket:pkg:<packageId>` QR payloads remain untouched in the database and are fully supported on lookup (`GET /api/orders/[id]`, `GET /api/packages/lookup`).

@@ -426,7 +426,7 @@ export function toBusinessRulesDTO(rules: any) {
       rules.emergencyPauseMessage || 'Ordering is temporarily paused by platform operations.',
     maxActiveOrdersPerCustomer: rules.maxActiveOrdersPerCustomer ?? 20,
     maxActiveOrdersPerPartner: rules.maxActiveOrdersPerPartner ?? 15,
-    supportEmail: rules.supportEmail || 'support@waybasket.local',
+    supportEmail: rules.supportEmail || 'support@nammapete.local',
     supportPhone: rules.supportPhone || 'In-app Support Center',
     supportHours: rules.supportHours || '08:00 - 20:00 Local Time',
     updatedBy: rules.updatedBy || '',

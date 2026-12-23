@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint .",
     "seed": "tsx scripts/seed.ts",
+    "seed:founder": "tsx scripts/seed-founder-demo.ts",
     "reset:clean": "tsx scripts/reset-clean.ts",
     "create-admin": "tsx scripts/create-admin.ts",
     "test": "tsx scripts/test-runner.ts",

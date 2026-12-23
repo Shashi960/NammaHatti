@@ -7,7 +7,7 @@ import { generateQrSvgMarkup } from './qrSvg';
  * NEVER embeds pickup PINs, delivery PINs, customer phones, or exact residential addresses.
  */
 export function buildPackageQrPayload(packageId: string): string {
-  return `waybasket:pkg:${String(packageId || '').trim()}`;
+  return `nammapete:pkg:${String(packageId || '').trim()}`;
 }
 
 export function extractPackageIdFromQrOrManual(input: string): string {

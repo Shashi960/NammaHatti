@@ -517,7 +517,7 @@ async function run() {
     const labelStr = JSON.stringify(shopALookup.data?.label || {});
     assert(
       checkoutRes.status === 200 &&
-        /^WB-[A-Z0-9]{5,}$/.test(checkoutCode) &&
+        /^NP-[A-Z0-9]{5,}$/.test(checkoutCode) &&
         orderA?.shopOrderCode === `${checkoutCode}-01` &&
         orderB?.shopOrderCode === `${checkoutCode}-02` &&
         splitRes.status === 200 &&
@@ -525,7 +525,7 @@ async function run() {
         readyARes.status === 200 &&
         readyBRes.status === 200 &&
         shopALookup.status === 200 &&
-        shopALookup.data?.label?.qrPayload === `waybasket:pkg:${pkgA1Id}` &&
+        shopALookup.data?.label?.qrPayload === `nammapete:pkg:${pkgA1Id}` &&
         !labelStr.includes('PRIVATE-HOUSE-42B') &&
         !labelStr.includes(custA.phone) &&
         !labelStr.includes('deliveryPin') &&
@@ -533,7 +533,7 @@ async function run() {
         shopBLookupOnA.status === 403 &&
         custBLookupOnA.status === 403 &&
         unauthLookup.status === 401,
-      'Multi-store checkout issues unique WB-XXXXX & child WB-XXXXX-01/-02 refs, supports multi-package split & QR labels free of secrets/PII, and enforces lookup ACLs',
+      'Multi-store checkout issues unique NP-XXXXX & child NP-XXXXX-01/-02 refs, supports multi-package split & QR labels free of secrets/PII, and enforces lookup ACLs',
       `chk=${checkoutRes.status} code=${checkoutCode} s1=${orderA?.shopOrderCode} s2=${orderB?.shopOrderCode} split=${splitRes.status}(${splitPkgIds.length}) rdy=${readyARes.status}/${readyBRes.status} lkp=${shopALookup.status} bOnA=${shopBLookupOnA.status} cB=${custBLookupOnA.status}`
     );
 

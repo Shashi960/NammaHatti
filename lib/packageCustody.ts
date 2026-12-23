@@ -183,7 +183,7 @@ export async function ensurePackagesForOrder(order: any, opt: Record<string, any
   const existing = await PackageModel.find({ orderId }, null, opt).sort({ sequenceNumber: 1 });
   if (existing.length > 0) return existing;
 
-  const checkoutCode = order.checkoutCode || `WB-${String(order.orderNumber || orderId).slice(-6).toUpperCase()}`;
+  const checkoutCode = order.checkoutCode || `NP-${String(order.orderNumber || orderId).slice(-6).toUpperCase()}`;
   const shopOrderCode = order.shopOrderCode || `${checkoutCode}-01`;
   const existingOtp = order.deliveryOtpEncrypted ? decryptOtp(order.deliveryOtpEncrypted) : null;
 
@@ -275,7 +275,7 @@ export async function splitOrderIntoPackages(
   const perPkgWt = Math.max(0.1, Math.round((totalWt / count) * 100) / 100);
   const itemsSummary = summarizeOrderItems(order.items);
   const destLocality = buildDestinationLocality(order.deliveryLocation);
-  const checkoutCode = order.checkoutCode || `WB-${order.orderNumber.slice(-5)}`;
+  const checkoutCode = order.checkoutCode || `NP-${order.orderNumber.slice(-5)}`;
   const shopOrderCode = order.shopOrderCode || `${checkoutCode}-01`;
 
   if (count < current.length) {

@@ -7,6 +7,12 @@ import assert from 'node:assert/strict';
 import { BRAND_ASSETS, BRAND_COLORS, BRAND_IDENTITY } from '../lib/brand';
 import { TRANSLATIONS } from '../lib/i18n/dictionary';
 import { getBrandConfig } from '../lib/config';
+import {
+  allocateUniqueCheckoutReference,
+  generateCheckoutReference,
+  generatePackageId,
+} from '../lib/crypto';
+import { toBusinessRulesDTO } from '../lib/dto';
 import { buildPackageQrPayload, extractPackageIdFromQrOrManual, toPackageLabelDTO } from '../lib/packageLabels';
 
 let passed = 0;
@@ -95,6 +101,10 @@ check('Website metadata in app/layout.tsx uses NammaPete SEO title & Noto Sans K
 });
 
 check('Package labels use NammaPete brand while preserving WB-XXXXX & waybasket:pkg: compatibility', () => {
+  const newRef = generateCheckoutReference();
+  assert.match(newRef, /^NP-[A-Z0-9]{5,}$/);
+  assert.match(generatePackageId(), /^NP-PKG-\d{8}-[A-F0-9]{8}$/);
+
   const dto = toPackageLabelDTO({
     packageId: 'PK-TEST0001',
     checkoutCode: 'WB-12345',
@@ -110,12 +120,40 @@ check('Package labels use NammaPete brand while preserving WB-XXXXX & waybasket:
   });
   assert.equal(dto.brandName, 'NammaPete');
   assert.equal(dto.checkoutCode, 'WB-12345');
-  assert.equal(buildPackageQrPayload('PK-TEST0001'), 'waybasket:pkg:PK-TEST0001');
+  assert.equal(buildPackageQrPayload('PK-TEST0001'), 'nammapete:pkg:PK-TEST0001');
   assert.equal(extractPackageIdFromQrOrManual('waybasket:pkg:PK-TEST0001'), 'PK-TEST0001');
   assert.equal(extractPackageIdFromQrOrManual('nammapete:pkg:PK-TEST0001'), 'PK-TEST0001');
+  assert.equal(toBusinessRulesDTO({ version: 1 }).supportEmail, 'support@nammapete.local');
 });
 
-console.log('================================================================');
-console.log(`NAMMAPETE BRANDING SUITE: ${passed} PASSED, ${failed} FAILED`);
-console.log('================================================================');
-if (failed > 0) process.exit(1);
+async function runAsyncChecks() {
+  const seen = new Set<string>();
+  const refs = await Promise.all(
+    Array.from({ length: 25 }, () =>
+      allocateUniqueCheckoutReference(async (candidate) => {
+        if (seen.has(candidate)) return true;
+        seen.add(candidate);
+        return false;
+      })
+    )
+  );
+  check('Concurrent NP-XXXXX reference allocation produces 25 unique NP-prefixed codes', () => {
+    assert.equal(refs.length, 25);
+    assert.equal(new Set(refs).size, 25);
+    for (const r of refs) {
+      assert.match(r, /^NP-[A-Z0-9]{5,}$/);
+    }
+  });
+}
+
+runAsyncChecks()
+  .then(() => {
+    console.log('================================================================');
+    console.log(`NAMMAPETE BRANDING SUITE: ${passed} PASSED, ${failed} FAILED`);
+    console.log('================================================================');
+    if (failed > 0) process.exit(1);
+  })
+  .catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });

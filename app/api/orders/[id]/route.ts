@@ -30,10 +30,16 @@ export async function GET(
     const { id } = await context.params;
     await connectDB();
 
-    const order: any = await OrderModel.findById(id).lean();
+    const isObjectId = /^[0-9a-fA-F]{24}$/.test(id);
+    const order: any = isObjectId
+      ? await OrderModel.findById(id).lean()
+      : await OrderModel.findOne({
+          $or: [{ shopOrderCode: id }, { orderNumber: id }, { checkoutCode: id }],
+        }).lean();
     if (!order) {
       return NextResponse.json({ error: 'Order not found' }, { status: 404 });
     }
+    const resolvedOrderId = order._id.toString();
 
     if (session.activeRole === 'SHOP') {
       const storeCheck = await authorizeBusinessStoreAccess(req, session, {
@@ -62,8 +68,8 @@ export async function GET(
     }
 
     const [pkgDocs, custodyDocs]: [any[], any[]] = await Promise.all([
-      PackageModel.find({ orderId: id }).sort({ sequenceNumber: 1 }).lean(),
-      CustodyEventModel.find({ orderId: id }).sort({ timestamp: 1 }).lean(),
+      PackageModel.find({ orderId: resolvedOrderId }).sort({ sequenceNumber: 1 }).lean(),
+      CustodyEventModel.find({ orderId: resolvedOrderId }).sort({ timestamp: 1 }).lean(),
     ]);
     const eventsByPkg = new Map<string, any[]>();
     for (const ev of custodyDocs) {

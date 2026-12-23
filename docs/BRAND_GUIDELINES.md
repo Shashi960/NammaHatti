@@ -51,3 +51,10 @@ All raster assets are derived proportionally from the founder-approved NammaPete
 | Business Owner | NammaPete Business | ನಮ್ಮ ಪೇಟೆ ವ್ಯಾಪಾರ |
 | Delivery Partner | NammaPete Partner | ನಮ್ಮ ಪೇಟೆ ವಿತರಣಾ ಪಾಲುದಾರ |
 | Administrator | NammaPete Admin | ನಮ್ಮ ಪೇಟೆ ನಿರ್ವಹಣೆ |
+
+---
+
+## 5. Public Order References & Backward Compatibility
+- **New Public Checkout References:** `NP-XXXXX` (with store child codes `NP-XXXXX-01`, `NP-XXXXX-02`).
+- **New QR Payloads:** `nammapete:pkg:<packageId>`.
+- **Historical Compatibility:** All historical `WB-XXXXX` orders and `waybasket:pkg:<packageId>` QR labels remain valid and are never rewritten.

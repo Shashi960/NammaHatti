@@ -25,7 +25,7 @@ export function generateSecureOtp(): string {
 }
 
 /**
- * Generates a public checkout reference (e.g. WB-K7M3P).
+ * Generates a public checkout reference (e.g. NP-K7M3P).
  * Supports expanding length cleanly if collisions occur.
  */
 export function generateCheckoutReference(length = 5): string {
@@ -33,7 +33,7 @@ export function generateCheckoutReference(length = 5): string {
   for (let i = 0; i < length; i++) {
     code += UNAMBIGUOUS_ALPHANUM[crypto.randomInt(0, UNAMBIGUOUS_ALPHANUM.length)];
   }
-  return `WB-${code}`;
+  return `NP-${code}`;
 }
 
 /**
@@ -50,7 +50,7 @@ export async function allocateUniqueCheckoutReference(
       }
     }
   }
-  return `WB-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
+  return `NP-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
 }
 
 /**
@@ -85,7 +85,7 @@ export function generateCustodyEventId(): string {
 export function generatePackageId(): string {
   const datePart = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const randPart = crypto.randomBytes(4).toString('hex').toUpperCase();
-  return `WB-PKG-${datePart}-${randPart}`;
+  return `NP-PKG-${datePart}-${randPart}`;
 }
 
 /**
