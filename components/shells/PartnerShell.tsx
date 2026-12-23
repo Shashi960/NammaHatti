@@ -73,7 +73,7 @@ export function PartnerShell({
     : PARTNER_PENDING_NAV.slice(0, 5);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FBF9F4] text-[#17251D]" data-shell="partner">
+    <div className="min-h-screen flex flex-col bg-[#F8F9F5] text-[#17251D]" data-shell="partner">
       <header className="sticky top-0 z-40 bg-[#17251D] text-white border-b border-emerald-950 shadow-sm">
         <div className="mx-auto max-w-7xl px-4 py-2.5 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">

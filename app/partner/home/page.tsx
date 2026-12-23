@@ -433,15 +433,15 @@ export default function PartnerHomePage() {
       )}
 
       {/* Three Primary Sections */}
-      <div className="grid grid-cols-3 gap-2 bg-slate-100 p-1 rounded-2xl">
+      <div className="grid grid-cols-3 gap-2 bg-white border border-[#A3B8A5] p-1.5 rounded-2xl shadow-sm">
         <button
           type="button"
           data-testid="tab-available-orders"
           onClick={() => setActiveTab('available')}
           className={`py-2.5 px-2 rounded-xl text-xs font-bold transition-all ${
             activeTab === 'available'
-              ? 'bg-white text-slate-900 shadow-sm'
-              : 'text-slate-600 hover:text-slate-900'
+              ? 'bg-[#F8F9F5] text-[#14532D] border-2 border-[#14532D] shadow-sm'
+              : 'text-slate-600 border-2 border-transparent hover:text-slate-900'
           }`}
         >
           {t('partner.availableOrders', 'Available Orders')} ({availableOrders.length})
@@ -452,8 +452,8 @@ export default function PartnerHomePage() {
           onClick={() => setActiveTab('pickups')}
           className={`py-2.5 px-2 rounded-xl text-xs font-bold transition-all ${
             activeTab === 'pickups'
-              ? 'bg-white text-slate-900 shadow-sm'
-              : 'text-slate-600 hover:text-slate-900'
+              ? 'bg-[#F8F9F5] text-[#14532D] border-2 border-[#14532D] shadow-sm'
+              : 'text-slate-600 border-2 border-transparent hover:text-slate-900'
           }`}
         >
           {t('partner.myPickups', 'My Pickups')} ({myPickups.length})
@@ -464,8 +464,8 @@ export default function PartnerHomePage() {
           onClick={() => setActiveTab('deliveries')}
           className={`py-2.5 px-2 rounded-xl text-xs font-bold transition-all ${
             activeTab === 'deliveries'
-              ? 'bg-white text-slate-900 shadow-sm'
-              : 'text-slate-600 hover:text-slate-900'
+              ? 'bg-[#F8F9F5] text-[#14532D] border-2 border-[#14532D] shadow-sm'
+              : 'text-slate-600 border-2 border-transparent hover:text-slate-900'
           }`}
         >
           {t('partner.activeDeliveries', 'Active Deliveries')} ({activeDeliveries.length})

@@ -24,7 +24,7 @@ export function PublicStorefrontChrome({ children }: { children: React.ReactNode
 
   if (pathname === '/login' || pathname === '/register') {
     return (
-      <div className="min-h-screen flex flex-col bg-[#FBF9F4] text-[#17251D]">
+      <div className="min-h-screen flex flex-col bg-[#F8F9F5] text-[#17251D]">
         <header className="bg-[#14532D] text-white px-4 py-2.5 shadow-sm">
           <div className="mx-auto max-w-7xl flex items-center justify-between">
             <Link href="/" className="flex items-center">

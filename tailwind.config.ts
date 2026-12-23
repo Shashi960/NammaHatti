@@ -67,8 +67,11 @@ const config: Config = {
           green: "#106038",
           dark: "#17251D",
           gray: "#4B5E52",
-          lightGray: "#FBF9F4",
-          border: "#E2E8DF",
+          lightGray: "#F8F9F5",
+          card: "#FFFFFF",
+          border: "#A3B8A5",
+          borderSecondary: "#D1DDD3",
+          borderActive: "#14532D",
         }
       },
     },

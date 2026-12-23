@@ -65,7 +65,7 @@ export function CustomerShell({ children }: { children: React.ReactNode }) {
     matches.some((m) => (m === '/' ? pathname === '/' : pathname === m || pathname.startsWith(`${m}/`)));
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FBF9F4] text-[#17251D]" data-shell="customer">
+    <div className="min-h-screen flex flex-col bg-[#F8F9F5] text-[#17251D]" data-shell="customer">
       <header className="sticky top-0 z-40 bg-[#14532D] text-white shadow-md">
         <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 py-2.5">
           <div className="flex items-center justify-between gap-2 min-w-0">

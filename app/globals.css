@@ -12,6 +12,11 @@
   --np-cream: #FFF8ED;
   --np-ink: #17251D;
   --np-white: #FFFFFF;
+  --np-bg: #F8F9F5;
+  --np-card: #FFFFFF;
+  --np-border: #A3B8A5;
+  --np-border-secondary: #D1DDD3;
+  --np-border-active: #14532D;
 }
 
 @layer base {
@@ -20,9 +25,48 @@
     touch-action: manipulation;
   }
   body {
-    @apply bg-[#FBF9F4] text-[#17251D] antialiased min-h-screen flex flex-col font-sans selection:bg-[#14532D] selection:text-white;
+    background-color: var(--np-bg);
+    color: var(--np-ink);
+    @apply antialiased min-h-screen flex flex-col font-sans selection:bg-[#14532D] selection:text-white;
     font-family: var(--font-sans), var(--font-kannada), system-ui, -apple-system, sans-serif;
   }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    border-color: var(--np-border);
+  }
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
+  select:focus,
+  textarea:focus {
+    border-color: var(--np-border-active);
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(20, 83, 45, 0.14);
+  }
+  input:disabled,
+  select:disabled,
+  textarea:disabled,
+  button:disabled {
+    border-color: var(--np-border-secondary);
+  }
+}
+
+/* Global NammaPete container & inner-divider border hierarchy */
+.border-slate-200,
+.border-slate-200\/80,
+.border-slate-200\/60,
+.border-gray-200 {
+  border-color: var(--np-border) !important;
+}
+
+.border-slate-100,
+.border-gray-100,
+.divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
+  border-color: var(--np-border-secondary) !important;
+}
+
+.border-slate-300,
+.border-gray-300 {
+  border-color: var(--np-border) !important;
 }
 
 @layer utilities {
