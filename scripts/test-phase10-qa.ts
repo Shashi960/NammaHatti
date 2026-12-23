@@ -8,7 +8,6 @@ import { spawn, ChildProcess } from 'node:child_process';
 import mongoose from 'mongoose';
 import { connectDB, runWithTransaction } from '../lib/mongodb';
 import { hashPassword } from '../lib/auth';
-import { createSessionToken } from '../lib/session';
 import { UserModel } from '../models/User';
 import { ShopModel } from '../models/Shop';
 import { ProductModel } from '../models/Product';
@@ -29,8 +28,14 @@ import { DEFAULT_BUSINESS_RULES } from '../types/businessRules';
 
 const MONGODB_URI =
   process.env.MONGODB_URI || 'mongodb://127.0.0.1:27018/localmesh?replicaSet=rs0';
+const JWT_SECRET =
+  process.env.JWT_SECRET || 'nammapete-phase10-qa-secret-minimum-64-characters-1234567890abcdef';
+const PIN_SECRET =
+  process.env.PIN_SECRET || 'nammapete-phase10-pin-secret-minimum-64-characters-1234567890abcdef';
 process.env.MONGODB_URI = MONGODB_URI;
 process.env.REQUIRE_DB_TRANSACTIONS = 'true';
+process.env.JWT_SECRET = JWT_SECRET;
+process.env.PIN_SECRET = PIN_SECRET;
 
 const PORT = 3110;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
@@ -139,16 +144,13 @@ async function main() {
     createdUserIds.push(adminU._id.toString(), cust1._id.toString(), cust2._id.toString(), ownerU._id.toString(), part1._id.toString(), part2._id.toString());
 
     const signCookie = async (u: any) => {
-      const tok = await createSessionToken({
-        userId: u._id.toString(),
-        email: u.email,
-        name: u.name,
-        role: u.activeRole,
-        roles: u.roles,
-        activeRole: u.activeRole,
-        status: u.status || 'ACTIVE',
+      const loginRes = await fetch(`${BASE_URL}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: u.email, password: 'Phase10Pass!' }),
       });
-      return `localmesh_token=${tok}`;
+      const rawCookie = loginRes.headers.get('set-cookie') || '';
+      return rawCookie.split(';')[0];
     };
     const [adminCookie, cust1Cookie, cust2Cookie] = await Promise.all([
       signCookie(adminU),
@@ -395,8 +397,8 @@ async function main() {
         },
       ]);
       await PartnerProfileModel.insertMany([
-        { partnerId: part1._id.toString(), verificationStatus: 'VERIFIED', fullName: part1.name, email: part1.email, phone: '9001', residentialAddress: 'QA', age18PlusConfirmed: true, identityChecked: true, contactVerified: true },
-        { partnerId: part2._id.toString(), verificationStatus: 'VERIFIED', fullName: part2.name, email: part2.email, phone: '9002', residentialAddress: 'QA', age18PlusConfirmed: true, identityChecked: true, contactVerified: true },
+        { partnerId: part1._id.toString(), verificationStatus: 'VERIFIED', submissionAttempts: 1, profilePhotoUrl: '/brand/nammapete-icon.png', fullName: part1.name, email: part1.email, phone: '9001', residentialAddress: 'QA', vehicleType: 'BICYCLE', requiresLicence: false, age18PlusDeclared: true, age18PlusConfirmed: true, identityChecked: true, identityCheckMethod: 'IN_PERSON', contactVerified: true, contactVerificationMethod: 'PHONE_CALL', submittedAt: new Date(), consentAcceptedAt: new Date() },
+        { partnerId: part2._id.toString(), verificationStatus: 'VERIFIED', submissionAttempts: 1, profilePhotoUrl: '/brand/nammapete-icon.png', fullName: part2.name, email: part2.email, phone: '9002', residentialAddress: 'QA', vehicleType: 'BICYCLE', requiresLicence: false, age18PlusDeclared: true, age18PlusConfirmed: true, identityChecked: true, identityCheckMethod: 'IN_PERSON', contactVerified: true, contactVerificationMethod: 'PHONE_CALL', submittedAt: new Date(), consentAcceptedAt: new Date() },
       ]);
 
       const todayStr = new Date().toISOString().slice(0, 10);
@@ -431,7 +433,9 @@ async function main() {
       if (fulfilled === 1 && rejected === 1) {
         pass('Concurrent partner acceptance allows 1 winner and rejects duplicate claim');
       } else {
-        fail('Concurrent partner acceptance failed', `fulfilled=${fulfilled} rejected=${rejected}`);
+        const r1Msg = acc1.status === 'rejected' ? acc1.reason?.message : 'ok';
+        const r2Msg = acc2.status === 'rejected' ? acc2.reason?.message : 'ok';
+        fail('Concurrent partner acceptance failed', `fulfilled=${fulfilled} rejected=${rejected} (${r1Msg} | ${r2Msg})`);
       }
 
       // Concurrent admin pricing rule conflict (409)
