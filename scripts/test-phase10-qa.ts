@@ -146,6 +146,7 @@ async function main() {
         role: u.activeRole,
         roles: u.roles,
         activeRole: u.activeRole,
+        status: u.status || 'ACTIVE',
       });
       return `localmesh_token=${tok}`;
     };
