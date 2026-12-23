@@ -18,7 +18,10 @@ import { TravellerTripModel } from '../models/TravellerTrip';
 import { BusinessRulesModel } from '../models/BusinessRules';
 import { createLocation } from '../types/location';
 import { INITIAL_CATEGORIES } from '../lib/categories';
-import { DEFAULT_BUSINESS_RULES } from '../types/businessRules';
+import {
+  DEFAULT_BUSINESS_RULES,
+  DEFAULT_FOUNDER_DEMO_RULES,
+} from '../types/businessRules';
 
 const DEMO_URI =
   process.env.FOUNDER_DEMO_MONGODB_URI ||
@@ -139,12 +142,12 @@ async function seedFounderDemo() {
 
   await BusinessRulesModel.create({
     ...DEFAULT_BUSINESS_RULES,
+    ...DEFAULT_FOUNDER_DEMO_RULES,
     version: 1,
     isActive: true,
     supportEmail: 'support@nammapete.local',
     supportPhone: '+91 9000100001 (Demo Ops)',
     customerOrderingEnabled: true,
-    urgentDeliveryEnabled: true,
     shopOnboardingEnabled: true,
     partnerOnboardingEnabled: true,
     emergencyOrderingPause: false,

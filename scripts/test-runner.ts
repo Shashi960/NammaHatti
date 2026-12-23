@@ -424,13 +424,15 @@ async function runTestSuite() {
     qAt100.promotionApplied === 'NONE' && qAt100.customerDeliveryFeePaise === 3500 && qAt100.qualifyingSubtotalPaise === 10000,
     'Subtotal strictly equal to ₹100 plus tip does NOT trigger >₹100 free delivery'
   );
+  // Note: Updated from legacy per-shop ₹70 (7000) to checkout-level ₹35 (3500)
+  // and partner payout ₹28 (2800) so compatible multi-shop orders incur one base delivery fee.
   assert(
     qAt101.promotionApplied === 'FREE_DELIVERY_ABOVE_THRESHOLD' &&
       qAt101.customerDeliveryFeePaise === 0 &&
-      qAt101.platformSubsidyPaise === 7000 &&
-      qAt101.totalTravellerEarningsPaise === 5600 &&
+      qAt101.platformSubsidyPaise === 3500 &&
+      qAt101.totalTravellerEarningsPaise === 2800 &&
       qAt101.shopAllocations[0].tipPaise + qAt101.shopAllocations[1].tipPaise === 101,
-    'Subtotal ₹101 triggers free delivery, platform absorbs subsidy, partner earnings stay funded, and tip remainder sums exactly to 101 paise'
+    'Subtotal ₹101 triggers free delivery, platform absorbs checkout-level subsidy, partner earnings stay funded, and tip remainder sums exactly to 101 paise'
   );
 
   const qUrgent = await pricingService.calculateCheckoutQuote({

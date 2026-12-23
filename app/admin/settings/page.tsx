@@ -6,10 +6,24 @@ import { Settings, Loader2 } from 'lucide-react';
 export default function AdminSettingsPage() {
   const [rules, setRules] = useState<any>(null);
   const [promoStats, setPromoStats] = useState<any>(null);
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
   const [tipInput, setTipInput] = useState('10, 20, 30, 50');
+  const [changeReason, setChangeReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+
+  const [previewInput, setPreviewInput] = useState({
+    subtotalRupees: 295,
+    shopCount: 2,
+    distanceKm: 3.5,
+    deliveryType: 'STANDARD' as 'STANDARD' | 'EXPRESS' | 'URGENT',
+    journeyCount: 1,
+    simulateFirstOrderEligible: false,
+    tipRupees: 0,
+  });
+  const [previewResult, setPreviewResult] = useState<any>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
 
   useEffect(() => {
     fetch('/api/admin/business-rules')
@@ -21,9 +35,29 @@ export default function AdminSettingsPage() {
             setTipInput(d.rules.tipSuggestionsRupees.join(', '));
           }
         }
-        if (d.promoStats) setPromoStats(d.promoStats);
+        if (d.promotionStats) setPromoStats(d.promotionStats);
+        if (Array.isArray(d.pricingAuditLogs)) setAuditLogs(d.pricingAuditLogs);
       });
   }, []);
+
+  const runPreview = async () => {
+    setPreviewLoading(true);
+    try {
+      const res = await fetch('/api/admin/pricing-preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...previewInput,
+          rulesOverride: rules || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.preview) setPreviewResult(json.preview);
+      else setErr(json.error || 'Preview failed');
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,13 +72,24 @@ export default function AdminSettingsPage() {
     const res = await fetch('/api/admin/business-rules', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...rules, tipSuggestionsRupees }),
+      body: JSON.stringify({
+        ...rules,
+        tipSuggestionsRupees,
+        expectedRuleVersion: rules.ruleVersion,
+        reason: changeReason.trim() || undefined,
+      }),
     });
     const json = await res.json();
     setSaving(false);
     if (res.ok) {
       if (json.rules) setRules(json.rules);
+      setChangeReason('');
       setMsg(`Pricing & business rules saved cleanly (Rule Version v${json.rules?.ruleVersion}).`);
+      fetch('/api/admin/business-rules')
+        .then((r) => r.json())
+        .then((d) => {
+          if (Array.isArray(d.pricingAuditLogs)) setAuditLogs(d.pricingAuditLogs);
+        });
     } else {
       setErr(json.error || 'Failed to update business rules.');
     }
@@ -381,10 +426,470 @@ export default function AdminSettingsPage() {
           </div>
         </div>
 
-        <button type="submit" disabled={saving} className="rounded-full bg-[#0f766e] px-6 py-2.5 font-bold text-white hover:bg-teal-800 disabled:opacity-50">
+        <div className="border-t border-slate-100 pt-4 space-y-3">
+          <h2 className="text-sm font-bold text-slate-900">Checkout-Level & Distance Slab Pricing</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Pricing Basis</label>
+              <select
+                value={rules.pricingBasis || 'PER_CHECKOUT_JOURNEY'}
+                onChange={(e) => setRules({ ...rules, pricingBasis: e.target.value })}
+                className="w-full rounded border border-slate-300 p-2 bg-white"
+              >
+                <option value="PER_CHECKOUT_JOURNEY">Per Compatible Checkout / Journey</option>
+                <option value="PER_SHOP_LEGACY">Legacy Per-Shop</option>
+              </select>
+            </div>
+            <label className="flex items-center gap-2 cursor-pointer pt-5">
+              <input
+                type="checkbox"
+                checked={Boolean(rules.distanceBasedPricingEnabled)}
+                onChange={(e) => setRules({ ...rules, distanceBasedPricingEnabled: e.target.checked })}
+              />
+              <span className="font-semibold text-slate-800">Use Distance Slabs</span>
+            </label>
+            <div className="flex items-center gap-3 pt-5">
+              <label className="flex items-center gap-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={rules.standardDeliveryEnabled !== false}
+                  onChange={(e) => setRules({ ...rules, standardDeliveryEnabled: e.target.checked })}
+                />
+                <span>Standard</span>
+              </label>
+              <label className="flex items-center gap-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={rules.expressDeliveryEnabled !== false}
+                  onChange={(e) => setRules({ ...rules, expressDeliveryEnabled: e.target.checked })}
+                />
+                <span>Priority</span>
+              </label>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full text-left border-collapse">
+              <thead className="bg-slate-50 text-[11px] text-slate-600">
+                <tr>
+                  <th className="p-2">Label</th>
+                  <th className="p-2">Min km</th>
+                  <th className="p-2">Max km</th>
+                  <th className="p-2">Standard (₹)</th>
+                  <th className="p-2">Priority (₹)</th>
+                  <th className="p-2">Urgent (₹)</th>
+                  <th className="p-2">Active</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(rules.distanceSlabs || []).map((slab: any, idx: number) => (
+                  <tr key={slab.slabId || idx} className="border-t border-slate-100">
+                    <td className="p-1.5">
+                      <input
+                        type="text"
+                        value={slab.label || ''}
+                        onChange={(e) => {
+                          const next = [...(rules.distanceSlabs || [])];
+                          next[idx] = { ...next[idx], label: e.target.value };
+                          setRules({ ...rules, distanceSlabs: next });
+                        }}
+                        className="w-28 rounded border border-slate-300 p-1"
+                      />
+                    </td>
+                    <td className="p-1.5">
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.5"
+                        value={slab.minKm ?? 0}
+                        onChange={(e) => {
+                          const next = [...(rules.distanceSlabs || [])];
+                          next[idx] = { ...next[idx], minKm: Number(e.target.value) };
+                          setRules({ ...rules, distanceSlabs: next });
+                        }}
+                        className="w-16 rounded border border-slate-300 p-1"
+                      />
+                    </td>
+                    <td className="p-1.5">
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.5"
+                        placeholder="∞"
+                        value={slab.maxKm ?? ''}
+                        onChange={(e) => {
+                          const next = [...(rules.distanceSlabs || [])];
+                          next[idx] = { ...next[idx], maxKm: e.target.value === '' ? null : Number(e.target.value) };
+                          setRules({ ...rules, distanceSlabs: next });
+                        }}
+                        className="w-16 rounded border border-slate-300 p-1"
+                      />
+                    </td>
+                    <td className="p-1.5">
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder="N/A"
+                        value={slab.standardFeePaise !== null && slab.standardFeePaise !== undefined ? slab.standardFeePaise / 100 : ''}
+                        onChange={(e) => {
+                          const next = [...(rules.distanceSlabs || [])];
+                          next[idx] = { ...next[idx], standardFeePaise: e.target.value === '' ? null : Math.round(Number(e.target.value) * 100) };
+                          setRules({ ...rules, distanceSlabs: next });
+                        }}
+                        className="w-16 rounded border border-slate-300 p-1"
+                      />
+                    </td>
+                    <td className="p-1.5">
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder="N/A"
+                        value={slab.expressFeePaise !== null && slab.expressFeePaise !== undefined ? slab.expressFeePaise / 100 : ''}
+                        onChange={(e) => {
+                          const next = [...(rules.distanceSlabs || [])];
+                          next[idx] = { ...next[idx], expressFeePaise: e.target.value === '' ? null : Math.round(Number(e.target.value) * 100) };
+                          setRules({ ...rules, distanceSlabs: next });
+                        }}
+                        className="w-16 rounded border border-slate-300 p-1"
+                      />
+                    </td>
+                    <td className="p-1.5">
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder="N/A"
+                        value={slab.urgentFeePaise !== null && slab.urgentFeePaise !== undefined ? slab.urgentFeePaise / 100 : ''}
+                        onChange={(e) => {
+                          const next = [...(rules.distanceSlabs || [])];
+                          next[idx] = { ...next[idx], urgentFeePaise: e.target.value === '' ? null : Math.round(Number(e.target.value) * 100) };
+                          setRules({ ...rules, distanceSlabs: next });
+                        }}
+                        className="w-16 rounded border border-slate-300 p-1"
+                      />
+                    </td>
+                    <td className="p-1.5 text-center">
+                      <input
+                        type="checkbox"
+                        checked={slab.isActive !== false}
+                        onChange={(e) => {
+                          const next = [...(rules.distanceSlabs || [])];
+                          next[idx] = { ...next[idx], isActive: e.target.checked };
+                          setRules({ ...rules, distanceSlabs: next });
+                        }}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="border-t border-slate-100 pt-4 space-y-3">
+          <h2 className="text-sm font-bold text-slate-900">Optional Commercial Fees & Partner Compensation</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="rounded-xl border border-slate-200 p-3 space-y-2">
+              <label className="flex items-center gap-2 font-bold text-slate-800">
+                <input
+                  type="checkbox"
+                  checked={Boolean(rules.customerPlatformFee?.enabled)}
+                  onChange={(e) =>
+                    setRules({
+                      ...rules,
+                      customerPlatformFee: { ...(rules.customerPlatformFee || {}), enabled: e.target.checked },
+                    })
+                  }
+                />
+                <span>Customer Platform Fee</span>
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                <select
+                  value={rules.customerPlatformFee?.mode || 'FIXED'}
+                  onChange={(e) =>
+                    setRules({
+                      ...rules,
+                      customerPlatformFee: { ...(rules.customerPlatformFee || {}), mode: e.target.value },
+                    })
+                  }
+                  className="rounded border border-slate-300 p-1"
+                >
+                  <option value="FIXED">Fixed (₹)</option>
+                  <option value="PERCENT">Percent (%)</option>
+                </select>
+                <input
+                  type="number"
+                  min={0}
+                  placeholder="₹ Fixed"
+                  value={(rules.customerPlatformFee?.fixedPaise || 0) / 100}
+                  onChange={(e) =>
+                    setRules({
+                      ...rules,
+                      customerPlatformFee: { ...(rules.customerPlatformFee || {}), fixedPaise: Math.round(Number(e.target.value) * 100) },
+                    })
+                  }
+                  className="rounded border border-slate-300 p-1"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  max={50}
+                  step="0.5"
+                  placeholder="%"
+                  value={rules.customerPlatformFee?.percent ?? 0}
+                  onChange={(e) =>
+                    setRules({
+                      ...rules,
+                      customerPlatformFee: { ...(rules.customerPlatformFee || {}), percent: Number(e.target.value) },
+                    })
+                  }
+                  className="rounded border border-slate-300 p-1"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 p-3 space-y-2">
+              <label className="flex items-center gap-2 font-bold text-slate-800">
+                <input
+                  type="checkbox"
+                  checked={Boolean(rules.additionalPickupFee?.enabled)}
+                  onChange={(e) =>
+                    setRules({
+                      ...rules,
+                      additionalPickupFee: { ...(rules.additionalPickupFee || {}), enabled: e.target.checked },
+                    })
+                  }
+                />
+                <span>Additional Shop Pickup Fee (₹ / extra shop)</span>
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  placeholder="₹ / extra pickup"
+                  value={(rules.additionalPickupFee?.feePerExtraPickupPaise || 0) / 100}
+                  onChange={(e) =>
+                    setRules({
+                      ...rules,
+                      additionalPickupFee: { ...(rules.additionalPickupFee || {}), feePerExtraPickupPaise: Math.round(Number(e.target.value) * 100) },
+                    })
+                  }
+                  className="rounded border border-slate-300 p-1"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  placeholder="Max cap (₹)"
+                  value={(rules.additionalPickupFee?.maxAdditionalPickupPaise || 0) / 100}
+                  onChange={(e) =>
+                    setRules({
+                      ...rules,
+                      additionalPickupFee: { ...(rules.additionalPickupFee || {}), maxAdditionalPickupPaise: Math.round(Number(e.target.value) * 100) },
+                    })
+                  }
+                  className="rounded border border-slate-300 p-1"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 p-3 space-y-2">
+              <label className="flex items-center gap-2 font-bold text-slate-800">
+                <input
+                  type="checkbox"
+                  checked={Boolean(rules.shopCommission?.enabled)}
+                  onChange={(e) =>
+                    setRules({
+                      ...rules,
+                      shopCommission: { ...(rules.shopCommission || {}), enabled: e.target.checked },
+                    })
+                  }
+                />
+                <span>Shop Commission (Deducted from Settlement)</span>
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  max={50}
+                  step="0.5"
+                  placeholder="Default %"
+                  value={rules.shopCommission?.defaultPercent ?? 0}
+                  onChange={(e) =>
+                    setRules({
+                      ...rules,
+                      shopCommission: { ...(rules.shopCommission || {}), defaultPercent: Number(e.target.value) },
+                    })
+                  }
+                  className="rounded border border-slate-300 p-1"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  placeholder="Fixed ₹"
+                  value={(rules.shopCommission?.defaultFixedPaise || 0) / 100}
+                  onChange={(e) =>
+                    setRules({
+                      ...rules,
+                      shopCommission: { ...(rules.shopCommission || {}), defaultFixedPaise: Math.round(Number(e.target.value) * 100) },
+                    })
+                  }
+                  className="rounded border border-slate-300 p-1"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 p-3 space-y-2">
+              <label className="flex items-center gap-2 font-bold text-slate-800">
+                <input
+                  type="checkbox"
+                  checked={Boolean(rules.partnerCompensation?.enabled)}
+                  onChange={(e) =>
+                    setRules({
+                      ...rules,
+                      partnerCompensation: { ...(rules.partnerCompensation || {}), enabled: e.target.checked },
+                    })
+                  }
+                />
+                <span>Independent Partner Compensation (Separate from Discounts)</span>
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  placeholder="Base ₹"
+                  title="Base journey pay (₹)"
+                  value={(rules.partnerCompensation?.baseJourneyPayPaise || 0) / 100}
+                  onChange={(e) =>
+                    setRules({
+                      ...rules,
+                      partnerCompensation: { ...(rules.partnerCompensation || {}), baseJourneyPayPaise: Math.round(Number(e.target.value) * 100) },
+                    })
+                  }
+                  className="rounded border border-slate-300 p-1"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  placeholder="Delivery ₹"
+                  title="Per delivery pay (₹)"
+                  value={(rules.partnerCompensation?.perDeliveryPayPaise || 0) / 100}
+                  onChange={(e) =>
+                    setRules({
+                      ...rules,
+                      partnerCompensation: { ...(rules.partnerCompensation || {}), perDeliveryPayPaise: Math.round(Number(e.target.value) * 100) },
+                    })
+                  }
+                  className="rounded border border-slate-300 p-1"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  placeholder="Pickup ₹"
+                  title="Additional pickup pay (₹)"
+                  value={(rules.partnerCompensation?.additionalPickupPayPaise || 0) / 100}
+                  onChange={(e) =>
+                    setRules({
+                      ...rules,
+                      partnerCompensation: { ...(rules.partnerCompensation || {}), additionalPickupPayPaise: Math.round(Number(e.target.value) * 100) },
+                    })
+                  }
+                  className="rounded border border-slate-300 p-1"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="border-t border-slate-100 pt-4">
+          <label className="block font-semibold text-slate-700 mb-1">Reason for Configuration Change (Recorded in Audit Log)</label>
+          <input
+            type="text"
+            placeholder="e.g. Updated distance slabs for pilot launch"
+            value={changeReason}
+            onChange={(e) => setChangeReason(e.target.value)}
+            className="w-full rounded border border-slate-300 p-2 mb-3"
+          />
+        </div>
+
+        <button type="submit" disabled={saving} className="rounded-full bg-[#14532D] px-6 py-2.5 font-bold text-white hover:bg-emerald-900 disabled:opacity-50">
           {saving ? 'Saving...' : 'Save Configuration (Creates New Version)'}
         </button>
       </form>
+
+      {/* Server-Authoritative Pricing Preview Calculator */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4 text-xs shadow-sm" data-testid="admin-pricing-preview-calculator">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">Server-Authoritative Pricing Preview Calculator</h2>
+            <p className="text-[11px] text-slate-500">Uses the exact checkout PricingService engine with your current unsaved/saved rules.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void runPreview()}
+            disabled={previewLoading}
+            className="rounded-full bg-[#087F8C] px-4 py-2 font-bold text-white hover:opacity-90 disabled:opacity-50"
+          >
+            {previewLoading ? 'Calculating...' : 'Calculate Preview'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Subtotal (₹)</label>
+            <input type="number" min={0} value={previewInput.subtotalRupees} onChange={(e) => setPreviewInput({ ...previewInput, subtotalRupees: Number(e.target.value) })} className="w-full rounded border border-slate-300 p-1.5" />
+          </div>
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Shops</label>
+            <input type="number" min={1} max={10} value={previewInput.shopCount} onChange={(e) => setPreviewInput({ ...previewInput, shopCount: Number(e.target.value) })} className="w-full rounded border border-slate-300 p-1.5" />
+          </div>
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Distance (km)</label>
+            <input type="number" min={0} step="0.5" value={previewInput.distanceKm} onChange={(e) => setPreviewInput({ ...previewInput, distanceKm: Number(e.target.value) })} className="w-full rounded border border-slate-300 p-1.5" />
+          </div>
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Category</label>
+            <select value={previewInput.deliveryType} onChange={(e) => setPreviewInput({ ...previewInput, deliveryType: e.target.value as any })} className="w-full rounded border border-slate-300 p-1.5 bg-white">
+              <option value="STANDARD">Standard Pooled</option>
+              <option value="EXPRESS">Fast Priority</option>
+              <option value="URGENT">Urgent Dedicated</option>
+            </select>
+          </div>
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Journeys</label>
+            <input type="number" min={1} max={10} value={previewInput.journeyCount} onChange={(e) => setPreviewInput({ ...previewInput, journeyCount: Number(e.target.value) })} className="w-full rounded border border-slate-300 p-1.5" />
+          </div>
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">Tip (₹)</label>
+            <input type="number" min={0} value={previewInput.tipRupees} onChange={(e) => setPreviewInput({ ...previewInput, tipRupees: Number(e.target.value) })} className="w-full rounded border border-slate-300 p-1.5" />
+          </div>
+        </div>
+
+        {previewResult && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 rounded-xl bg-slate-50 border border-slate-200 p-3">
+            <div><span className="text-slate-500 block">Customer Payable</span><strong className="text-sm text-slate-900">₹{(previewResult.grandTotalPaise / 100).toFixed(2)}</strong></div>
+            <div><span className="text-slate-500 block">Delivery Revenue</span><strong className="text-sm text-slate-900">₹{(previewResult.deliveryRevenuePaise / 100).toFixed(2)}</strong></div>
+            <div><span className="text-slate-500 block">Platform Fee Revenue</span><strong className="text-sm text-slate-900">₹{(previewResult.platformFeeRevenuePaise / 100).toFixed(2)}</strong></div>
+            <div><span className="text-slate-500 block">Shop Commission</span><strong className="text-sm text-slate-900">₹{(previewResult.shopCommissionRevenuePaise / 100).toFixed(2)}</strong></div>
+            <div><span className="text-slate-500 block">Shop Settlement</span><strong className="text-sm text-emerald-700">₹{(previewResult.totalShopNetPayablePaise / 100).toFixed(2)}</strong></div>
+            <div><span className="text-slate-500 block">Partner Compensation</span><strong className="text-sm text-orange-700">₹{(previewResult.totalTravellerEarningsPaise / 100).toFixed(2)}</strong></div>
+            <div><span className="text-slate-500 block">Promotion Subsidy</span><strong className="text-sm text-rose-700">₹{(previewResult.platformSubsidyPaise / 100).toFixed(2)}</strong></div>
+            <div><span className="text-slate-500 block">Est. Contribution</span><strong className="text-sm text-slate-900">₹{(previewResult.estimatedContributionBeforeOpexPaise / 100).toFixed(2)}</strong></div>
+          </div>
+        )}
+      </div>
+
+      {auditLogs.length > 0 && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-2 text-xs shadow-sm">
+          <h2 className="text-sm font-bold text-slate-900">Pricing Configuration Audit History</h2>
+          <div className="space-y-1.5 max-h-56 overflow-y-auto">
+            {auditLogs.map((log: any, i: number) => (
+              <div key={log._id || i} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
+                <span><strong>v{log.ruleVersion}</strong> · {log.reason}</span>
+                <span className="text-slate-500">{log.adminEmail} · {new Date(log.createdAt || log.effectiveDate).toLocaleString()}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

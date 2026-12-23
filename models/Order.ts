@@ -24,6 +24,12 @@ export interface IOrder extends Document {
   deliveryFeePaise: number;
   platformFee: number;
   platformFeePaise: number;
+  additionalPickupFeePaise?: number;
+  packagingFeePaise?: number;
+  smallOrderFeePaise?: number;
+  journeyCount?: number;
+  pricingDistanceKm?: number;
+  isDistanceEstimate?: boolean;
   shopCommissionPaise: number;
   travellerEarnings: number;
   travellerEarningsPaise: number;
@@ -127,6 +133,12 @@ const OrderSchema = new Schema<IOrder>(
     deliveryFeePaise: { type: Number, default: 0 },
     platformFee: { type: Number, required: true },
     platformFeePaise: { type: Number, default: 0 },
+    additionalPickupFeePaise: { type: Number, default: 0 },
+    packagingFeePaise: { type: Number, default: 0 },
+    smallOrderFeePaise: { type: Number, default: 0 },
+    journeyCount: { type: Number, default: 1 },
+    pricingDistanceKm: { type: Number, default: 0 },
+    isDistanceEstimate: { type: Boolean, default: true },
     shopCommissionPaise: { type: Number, default: 0 },
     travellerEarnings: { type: Number, required: true },
     travellerEarningsPaise: { type: Number, default: 0 },

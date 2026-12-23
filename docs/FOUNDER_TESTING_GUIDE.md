@@ -152,7 +152,13 @@ Open **http://localhost:3000** in your desktop browser.
 
 ---
 
-## 5. How to Report Bugs Found During Founder Testing
+## 5. Resetting Demo Promotion Eligibility for Repeat Founder Testing
+To reset first-order promotion usage and daily/monthly demo promo spend in the isolated `nammapete_founder_demo` database without touching real accounts, re-run:
+```powershell
+npm run seed:founder
+```
+
+## 6. How to Report Bugs Found During Founder Testing
 Record each issue with:
 1. **Scenario # & Role** (e.g., Scenario 15, Shop Owner)
 2. **URL & Viewport** (e.g., `/business/orders`, Mobile 390px)

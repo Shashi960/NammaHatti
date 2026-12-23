@@ -1,11 +1,39 @@
 import mongoose, { Schema, Document } from 'mongoose';
-import { BusinessRulesConfig } from '@/types/businessRules';
+import { BusinessRulesConfig, DEFAULT_FOUNDER_DISTANCE_SLABS } from '@/types/businessRules';
 
 export interface IBusinessRules extends Document, Omit<BusinessRulesConfig, '_id'> {}
+
+const DistanceSlabSchema = new Schema(
+  {
+    slabId: { type: String, required: true },
+    label: { type: String, required: true },
+    minKm: { type: Number, required: true },
+    maxKm: { type: Number, default: null },
+    standardFeePaise: { type: Number, default: null },
+    expressFeePaise: { type: Number, default: null },
+    urgentFeePaise: { type: Number, default: null },
+    isActive: { type: Boolean, default: true },
+  },
+  { _id: false }
+);
 
 const BusinessRulesSchema = new Schema<IBusinessRules>(
   {
     ruleVersion: { type: Number, default: 1 },
+    pricingBasis: {
+      type: String,
+      enum: ['PER_CHECKOUT_JOURNEY', 'PER_SHOP_LEGACY'],
+      default: 'PER_CHECKOUT_JOURNEY',
+    },
+    distanceBasedPricingEnabled: { type: Boolean, default: false },
+    standardDeliveryEnabled: { type: Boolean, default: true },
+    expressDeliveryEnabled: { type: Boolean, default: true },
+    urgentDeliveryEnabled: { type: Boolean, default: true },
+    maxStandardDistanceKm: { type: Number, default: 25 },
+    maxExpressDistanceKm: { type: Number, default: 15 },
+    maxUrgentDistanceKm: { type: Number, default: 10 },
+    distanceSlabs: { type: [DistanceSlabSchema], default: () => DEFAULT_FOUNDER_DISTANCE_SLABS },
+
     baseDeliveryFee: { type: Number, default: 35 },
     expressDeliveryFee: { type: Number, default: 70 },
     urgentMinFee: { type: Number, default: 50 },
@@ -19,13 +47,169 @@ const BusinessRulesSchema = new Schema<IBusinessRules>(
     platformCommissionPercent: { type: Number, default: 5 },
     shopCommissionPercent: { type: Number, default: 5 },
     travellerPayoutSharePercent: { type: Number, default: 80 },
+
+    customerPlatformFee: {
+      type: {
+        enabled: { type: Boolean, default: false },
+        mode: { type: String, enum: ['FIXED', 'PERCENT'], default: 'FIXED' },
+        fixedPaise: { type: Number, default: 0 },
+        percent: { type: Number, default: 0 },
+        minPaise: { type: Number, default: 0 },
+        maxPaise: { type: Number, default: 0 },
+        description: { type: String, default: 'Platform service fee' },
+      },
+      default: () => ({
+        enabled: false,
+        mode: 'FIXED',
+        fixedPaise: 0,
+        percent: 0,
+        minPaise: 0,
+        maxPaise: 0,
+        description: 'Platform service fee',
+      }),
+    },
+    additionalPickupFee: {
+      type: {
+        enabled: { type: Boolean, default: false },
+        feePerExtraPickupPaise: { type: Number, default: 0 },
+        maxAdditionalPickupPaise: { type: Number, default: 0 },
+        description: { type: String, default: 'Additional shop pickup fee' },
+      },
+      default: () => ({
+        enabled: false,
+        feePerExtraPickupPaise: 0,
+        maxAdditionalPickupPaise: 0,
+        description: 'Additional shop pickup fee',
+      }),
+    },
+    shopCommission: {
+      type: {
+        enabled: { type: Boolean, default: false },
+        mode: { type: String, enum: ['PERCENT', 'FIXED'], default: 'PERCENT' },
+        defaultPercent: { type: Number, default: 0 },
+        defaultFixedPaise: { type: Number, default: 0 },
+        storeOverrides: {
+          type: [
+            {
+              shopId: { type: String, required: true },
+              mode: { type: String, enum: ['PERCENT', 'FIXED'], default: 'PERCENT' },
+              percent: { type: Number, default: 0 },
+              fixedPaise: { type: Number, default: 0 },
+            },
+          ],
+          default: [],
+        },
+      },
+      default: () => ({
+        enabled: false,
+        mode: 'PERCENT',
+        defaultPercent: 0,
+        defaultFixedPaise: 0,
+        storeOverrides: [],
+      }),
+    },
+    packagingFee: {
+      type: {
+        enabled: { type: Boolean, default: false },
+        defaultFixedPaise: { type: Number, default: 0 },
+        shopOverrides: {
+          type: [
+            {
+              shopId: { type: String, required: true },
+              enabled: { type: Boolean, default: true },
+              fixedPaise: { type: Number, default: 0 },
+            },
+          ],
+          default: [],
+        },
+        description: { type: String, default: 'Packaging fee' },
+      },
+      default: () => ({
+        enabled: false,
+        defaultFixedPaise: 0,
+        shopOverrides: [],
+        description: 'Packaging fee',
+      }),
+    },
+    smallOrderFee: {
+      type: {
+        enabled: { type: Boolean, default: false },
+        minSubtotalPaise: { type: Number, default: 0 },
+        feePaise: { type: Number, default: 0 },
+        description: { type: String, default: 'Small-order fee' },
+      },
+      default: () => ({
+        enabled: false,
+        minSubtotalPaise: 0,
+        feePaise: 0,
+        description: 'Small-order fee',
+      }),
+    },
+    additionalFees: {
+      type: [
+        {
+          feeId: { type: String, required: true },
+          name: { type: String, required: true },
+          description: { type: String, default: '' },
+          calculationBasis: { type: String, enum: ['FIXED', 'PERCENT'], default: 'FIXED' },
+          amountPaise: { type: Number, default: 0 },
+          percent: { type: Number, default: 0 },
+          minPaise: { type: Number, default: 0 },
+          maxPaise: { type: Number, default: 0 },
+          enabled: { type: Boolean, default: false },
+          effectiveFrom: { type: Date, default: null },
+        },
+      ],
+      default: [],
+    },
+    partnerCompensation: {
+      type: {
+        enabled: { type: Boolean, default: false },
+        baseJourneyPayPaise: { type: Number, default: 2000 },
+        perDeliveryPayPaise: { type: Number, default: 500 },
+        additionalPickupPayPaise: { type: Number, default: 500 },
+        freeKmIncluded: { type: Number, default: 3 },
+        perKmPayPaise: { type: Number, default: 300 },
+        detourPerKmPayPaise: { type: Number, default: 400 },
+        freeKgIncluded: { type: Number, default: 5 },
+        perExtraKgPayPaise: { type: Number, default: 200 },
+        expressBonusPaise: { type: Number, default: 1000 },
+        urgentBasePayPaise: { type: Number, default: 4500 },
+        urgentPerKmPayPaise: { type: Number, default: 600 },
+      },
+      default: () => ({
+        enabled: false,
+        baseJourneyPayPaise: 2000,
+        perDeliveryPayPaise: 500,
+        additionalPickupPayPaise: 500,
+        freeKmIncluded: 3,
+        perKmPayPaise: 300,
+        detourPerKmPayPaise: 400,
+        freeKgIncluded: 5,
+        perExtraKgPayPaise: 200,
+        expressBonusPaise: 1000,
+        urgentBasePayPaise: 4500,
+        urgentPerKmPayPaise: 600,
+      }),
+    },
+
     firstOrderFreeDeliveryEnabled: { type: Boolean, default: false },
     freeDeliveryAboveSubtotalEnabled: { type: Boolean, default: false },
+    freeDeliveryThresholdOperator: { type: String, enum: ['GT', 'GTE'], default: 'GT' },
     freeDeliveryThresholdRupees: { type: Number, default: 100 },
+    expressPromoEnabled: { type: Boolean, default: false },
+    urgentPromoEnabled: { type: Boolean, default: false },
+    maxPromoEligibleDistanceKm: { type: Number, default: 0 },
+    maxPromoSubsidyPaise: { type: Number, default: 0 },
+    maxPromoEligibleShopCount: { type: Number, default: 0 },
+    dailyPromotionBudgetPaise: { type: Number, default: 0 },
+    dailyPromotionSpendPaise: { type: Number, default: 0 },
+    dailyPromotionSpendDate: { type: String, default: '' },
     promotionBudgetRupees: { type: Number, default: 0 },
     promotionSpendPaise: { type: Number, default: 0 },
     promotionValidFrom: { type: Date, default: null },
     promotionValidUntil: { type: Date, default: null },
+
     tipSuggestionsRupees: { type: [Number], default: [10, 20, 30, 50] },
     maxOrderTotalPaise: { type: Number, default: 10000000 },
     settlementMinEligibleHours: { type: Number, default: 0 },
@@ -56,7 +240,6 @@ const BusinessRulesSchema = new Schema<IBusinessRules>(
     shopOnboardingEnabled: { type: Boolean, default: true },
     partnerOnboardingEnabled: { type: Boolean, default: true },
     customerOrderingEnabled: { type: Boolean, default: true },
-    urgentDeliveryEnabled: { type: Boolean, default: true },
     emergencyOrderingPause: { type: Boolean, default: false },
     emergencyPauseMessage: {
       type: String,

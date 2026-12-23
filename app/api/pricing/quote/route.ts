@@ -57,7 +57,16 @@ export async function POST(req: NextRequest) {
 
     const shopMap = new Map<
       string,
-      { shopId: string; shopName: string; subtotalPaise: number; totalWeightKg: number; distanceKm: number; minOrderAmountPaise: number }
+      {
+        shopId: string;
+        shopName: string;
+        subtotalPaise: number;
+        totalWeightKg: number;
+        distanceKm: number;
+        minOrderAmountPaise: number;
+        latitude?: number;
+        longitude?: number;
+      }
     >();
     let totalGenuineDiscountPaise = 0;
 
@@ -101,6 +110,8 @@ export async function POST(req: NextRequest) {
           totalWeightKg: 0,
           distanceKm: distKm,
           minOrderAmountPaise: toPaise(shop.minOrderAmount || 0),
+          latitude: shop.location?.latitude,
+          longitude: shop.location?.longitude,
         });
       }
       const g = shopMap.get(sid)!;
@@ -119,6 +130,7 @@ export async function POST(req: NextRequest) {
       deliveryType: parsed.data.deliveryType,
       customerId: session?.userId,
       tipPaise,
+      deliveryLocation: parsed.data.deliveryLocation,
       rulesOverride: rules,
     });
 
@@ -133,7 +145,8 @@ export async function POST(req: NextRequest) {
       quote: {
         ...quote,
         totalGenuineDiscountPaise,
-        isDistanceEstimate: !hasDeliveryCoords || !process.env.GOOGLE_MAPS_API_KEY,
+        isAuthenticated: Boolean(session?.userId),
+        isDistanceEstimate: quote.isDistanceEstimate || !hasDeliveryCoords || !process.env.GOOGLE_MAPS_API_KEY,
         chargesConfirmedForLocation: hasDeliveryCoords,
         tipSuggestionsRupees: rules.tipSuggestionsRupees,
         serviceable: serviceability.serviceable,
@@ -141,6 +154,8 @@ export async function POST(req: NextRequest) {
         matchedServiceZoneName: serviceability.matchedZoneName,
         serviceabilityReason: serviceability.reason || null,
         customerOrderingEnabled: rules.customerOrderingEnabled ?? true,
+        standardDeliveryEnabled: rules.standardDeliveryEnabled ?? true,
+        expressDeliveryEnabled: rules.expressDeliveryEnabled ?? true,
         urgentDeliveryEnabled: rules.urgentDeliveryEnabled ?? true,
         emergencyOrderingPause: Boolean(rules.emergencyOrderingPause),
         emergencyPauseMessage: rules.emergencyPauseMessage || '',

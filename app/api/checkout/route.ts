@@ -70,7 +70,17 @@ export async function POST(req: NextRequest) {
     const idempotencyKey =
       req.headers.get('idempotency-key')?.trim() || parsed.data.idempotencyKey?.trim() || undefined;
 
-    const { deliveryLocation, deliveryType, paymentMethod, items, tipRupees, tipPaise: rawTipPaise } = parsed.data;
+    const {
+      deliveryLocation,
+      deliveryType,
+      paymentMethod,
+      items,
+      tipRupees,
+      tipPaise: rawTipPaise,
+      expectedRuleVersion,
+      expectedGrandTotalPaise,
+      multiJourneyConfirmed,
+    } = parsed.data;
     const tipPaise =
       typeof rawTipPaise === 'number'
         ? rawTipPaise
@@ -414,13 +424,55 @@ export async function POST(req: NextRequest) {
             subtotalPaise: s.subtotalPaise,
             distanceKm: s.distanceKm,
             totalWeightKg: s.totalWeightKg,
+            latitude: s.shop.location?.latitude,
+            longitude: s.shop.location?.longitude,
           })),
           deliveryType,
           customerId: session.userId,
           tipPaise,
+          deliveryLocation: {
+            latitude: deliveryLocObj.latitude,
+            longitude: deliveryLocObj.longitude,
+          },
           rulesOverride: rules,
           sessionOpt: opt,
         });
+
+        if (!quote.deliveryCategoryAvailable) {
+          throw new CheckoutClientError(
+            quote.deliveryCategoryReason || `${deliveryType} delivery is unavailable for this distance.`,
+            400
+          );
+        }
+        if (
+          quote.journeyCount > 1 &&
+          quote.requiresMultiJourneyConfirmation &&
+          multiJourneyConfirmed === false
+        ) {
+          throw new CheckoutClientError(
+            quote.multiJourneyExplanation ||
+              'Multiple delivery journeys are required. Please confirm the updated checkout total.',
+            409
+          );
+        }
+        if (
+          expectedRuleVersion !== undefined &&
+          expectedRuleVersion !== quote.pricingRuleVersion
+        ) {
+          throw new CheckoutClientError(
+            'Pricing configuration changed since your quote was generated. Please review the updated total.',
+            409
+          );
+        }
+        if (
+          expectedGrandTotalPaise !== undefined &&
+          expectedGrandTotalPaise !== quote.grandTotalPaise
+        ) {
+          throw new CheckoutClientError(
+            'Checkout payable amount changed since your quote was generated. Please confirm the updated total.',
+            409
+          );
+        }
 
         if (rules.maxOrderTotalPaise > 0 && quote.grandTotalPaise > rules.maxOrderTotalPaise) {
           throw new CheckoutClientError(
@@ -481,20 +533,60 @@ export async function POST(req: NextRequest) {
         if (quote.platformSubsidyPaise > 0) {
           const budgetCap =
             rules.promotionBudgetRupees > 0 ? toPaise(rules.promotionBudgetRupees) : 0;
+          const dailyCap = rules.dailyPromotionBudgetPaise || 0;
+          const todayStr = new Date().toISOString().slice(0, 10);
+
+          const exprConds: any[] = [];
+          if (budgetCap > 0) {
+            exprConds.push({
+              $lte: [{ $add: ['$promotionSpendPaise', quote.platformSubsidyPaise] }, budgetCap],
+            });
+          }
+          if (dailyCap > 0) {
+            exprConds.push({
+              $lte: [
+                {
+                  $add: [
+                    {
+                      $cond: [
+                        { $eq: ['$dailyPromotionSpendDate', todayStr] },
+                        { $ifNull: ['$dailyPromotionSpendPaise', 0] },
+                        0,
+                      ],
+                    },
+                    quote.platformSubsidyPaise,
+                  ],
+                },
+                dailyCap,
+              ],
+            });
+          }
+
           const budgetFilter: Record<string, any> =
-            budgetCap > 0
+            exprConds.length > 0 ? { $expr: { $and: exprConds } } : {};
+
+          const sameDayUpdate =
+            rules.dailyPromotionSpendDate === todayStr
               ? {
-                  $expr: {
-                    $lte: [{ $add: ['$promotionSpendPaise', quote.platformSubsidyPaise] }, budgetCap],
+                  $inc: {
+                    promotionSpendPaise: quote.platformSubsidyPaise,
+                    dailyPromotionSpendPaise: quote.platformSubsidyPaise,
                   },
                 }
-              : {};
+              : {
+                  $inc: { promotionSpendPaise: quote.platformSubsidyPaise },
+                  $set: {
+                    dailyPromotionSpendDate: todayStr,
+                    dailyPromotionSpendPaise: quote.platformSubsidyPaise,
+                  },
+                };
+
           const spentUpd = await BusinessRulesModel.findOneAndUpdate(
             budgetFilter,
-            { $inc: { promotionSpendPaise: quote.platformSubsidyPaise } },
+            sameDayUpdate,
             { returnDocument: 'after', ...opt }
           );
-          if (!spentUpd && budgetCap > 0) {
+          if (!spentUpd && (budgetCap > 0 || dailyCap > 0)) {
             throw new CheckoutClientError(
               'Promotional delivery budget has been exhausted; please refresh your quote.',
               409
@@ -636,6 +728,12 @@ export async function POST(req: NextRequest) {
                 deliveryFeePaise: feeCalc.deliveryFeePaise,
                 platformFee: feeCalc.platformFee,
                 platformFeePaise: feeCalc.platformFeePaise,
+                additionalPickupFeePaise: feeCalc.additionalPickupFeePaise,
+                packagingFeePaise: feeCalc.packagingFeePaise,
+                smallOrderFeePaise: feeCalc.smallOrderFeePaise,
+                journeyCount: quote.journeyCount,
+                pricingDistanceKm: quote.pricingDistanceKm,
+                isDistanceEstimate: quote.isDistanceEstimate,
                 tipPaise: feeCalc.tipPaise,
                 tipAllocationRule: feeCalc.tipAllocationRule,
                 shopCommissionPaise: feeCalc.shopCommissionPaise,
@@ -742,6 +840,15 @@ export async function POST(req: NextRequest) {
               deliveryType,
               paymentMethod,
               pricingRuleVersion: quote.pricingRuleVersion,
+              originalDeliveryFeePaise: quote.originalDeliveryFeePaise,
+              platformSubsidyPaise: quote.platformSubsidyPaise,
+              platformFeePaise: quote.platformFeePaise,
+              additionalPickupFeePaise: quote.additionalPickupFeePaise,
+              packagingFeePaise: quote.packagingFeePaise,
+              smallOrderFeePaise: quote.smallOrderFeePaise,
+              journeyCount: quote.journeyCount,
+              pricingDistanceKm: quote.pricingDistanceKm,
+              isDistanceEstimate: quote.isDistanceEstimate,
               promotionApplied: quote.promotionApplied,
               deliveryDiscountPaise: quote.deliveryDiscountPaise,
               tipPaise: quote.tipPaise,

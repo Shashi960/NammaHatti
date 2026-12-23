@@ -135,14 +135,14 @@ export default function CartCheckoutPage() {
     };
   }, [items, deliveryType, tipRupees, hasCustomLocation, currentLocation.latitude, currentLocation.longitude]);
 
-  const baseDeliveryPerShop =
+  const baseDeliveryPerCheckout =
     deliveryType === 'EXPRESS'
       ? feeRules.expressDeliveryFee
       : deliveryType === 'URGENT'
       ? feeRules.urgentMinFee
       : feeRules.baseDeliveryFee;
-  const fallbackDeliveryFee = baseDeliveryPerShop * (shopsInCart.length || 1);
-  const fallbackPlatformFee = Math.round((subtotal * feeRules.platformCommissionPercent) / 100);
+  const fallbackDeliveryFee = baseDeliveryPerCheckout;
+  const fallbackPlatformFee = 0;
   const quotedSubtotalRupees = liveQuote
     ? liveQuote.qualifyingSubtotalPaise / 100
     : subtotal;
@@ -155,6 +155,15 @@ export default function CartCheckoutPage() {
   const quotedDeliveryFeeRupees = liveQuote
     ? liveQuote.customerDeliveryFeePaise / 100
     : fallbackDeliveryFee;
+  const quotedAdditionalPickupRupees = liveQuote
+    ? (liveQuote.additionalPickupFeePaise || 0) / 100
+    : 0;
+  const quotedPackagingRupees = liveQuote
+    ? (liveQuote.packagingFeePaise || 0) / 100
+    : 0;
+  const quotedSmallOrderRupees = liveQuote
+    ? (liveQuote.smallOrderFeePaise || 0) / 100
+    : 0;
   const quotedPlatformFeeRupees = liveQuote
     ? liveQuote.platformFeePaise / 100
     : fallbackPlatformFee;
@@ -214,6 +223,10 @@ export default function CartCheckoutPage() {
           deliveryType,
           paymentMethod,
           tipRupees,
+          ...(liveQuote?.pricingRuleVersion ? { expectedRuleVersion: liveQuote.pricingRuleVersion } : {}),
+          ...(typeof liveQuote?.grandTotalPaise === 'number'
+            ? { expectedGrandTotalPaise: liveQuote.grandTotalPaise }
+            : {}),
         }),
       });
 
@@ -460,7 +473,7 @@ export default function CartCheckoutPage() {
                     />
                   </div>
                   <div className="mt-2 pt-1 border-t border-slate-100 flex items-center justify-between font-bold">
-                    <span className="text-[#059669]">From ₹{feeRules.baseDeliveryFee} / store</span>
+                    <span className="text-[#059669]">Per compatible checkout</span>
                     <span className="text-[10px] text-teal-700 bg-teal-100 px-2 py-0.5 rounded-full">
                       Standard
                     </span>
@@ -478,9 +491,9 @@ export default function CartCheckoutPage() {
                 >
                   <div className="flex items-start justify-between">
                     <div>
-                      <span className="font-bold text-slate-900 block">Express Priority Request</span>
+                      <span className="font-bold text-slate-900 block">Fast Priority Delivery</span>
                       <span className="text-[11px] text-slate-500 mt-0.5 block">
-                        Higher priority fee when partner capacity is available.
+                        Prioritized during partner matching when capacity is available.
                       </span>
                     </div>
                     <input
@@ -492,7 +505,7 @@ export default function CartCheckoutPage() {
                     />
                   </div>
                   <div className="mt-2 pt-1 border-t border-slate-100 flex items-center justify-between font-bold">
-                    <span className="text-slate-800">From ₹{feeRules.expressDeliveryFee} / store</span>
+                    <span className="text-slate-800">Distance-based · Per checkout</span>
                     <span className="text-[10px] text-orange-800 bg-orange-100 px-2 py-0.5 rounded-full">
                       Priority
                     </span>
@@ -525,7 +538,7 @@ export default function CartCheckoutPage() {
                   </div>
                   <div className="mt-2 pt-1 border-t border-slate-100 flex items-center justify-between font-bold">
                     <span className="text-rose-700">
-                      ₹{feeRules.urgentMinFee}–₹{feeRules.urgentMaxFee} / store
+                      ₹{feeRules.urgentMinFee}–₹{feeRules.urgentMaxFee} / journey
                     </span>
                     <span className="text-[10px] text-rose-800 bg-rose-100 px-2 py-0.5 rounded-full">
                       Dedicated
@@ -688,13 +701,35 @@ export default function CartCheckoutPage() {
                   </div>
                 )}
 
+                {!user && (
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 text-[11px] text-slate-700">
+                    Sign in to verify first-order free delivery eligibility for your account.
+                  </div>
+                )}
+
+                {liveQuote?.deliveryCategoryAvailable === false && (
+                  <div className="rounded-xl bg-rose-50 border border-rose-200 p-2.5 text-[11px] font-semibold text-rose-800">
+                    {liveQuote.deliveryCategoryReason || 'Selected delivery option is unavailable for this distance.'}
+                  </div>
+                )}
+
+                {liveQuote?.requiresMultiJourneyConfirmation && liveQuote?.multiJourneyExplanation && (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-[11px] text-amber-900">
+                    {liveQuote.multiJourneyExplanation}
+                  </div>
+                )}
+
                 <div className="flex justify-between text-slate-700">
                   <span>Products Subtotal ({items.length} line{items.length > 1 ? 's' : ''})</span>
                   <span>₹{quotedSubtotalRupees.toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between text-slate-700">
                   <span>
-                    {liveQuote?.distanceIsEstimate ? 'Delivery Fee (Est. distance)' : 'Delivery Fee'} ({shopsInCart.length} store order{shopsInCart.length > 1 ? 's' : ''})
+                    {liveQuote?.isDistanceEstimate ? 'Delivery Fee (Est. distance)' : 'Combined Delivery Fee'} (
+                    {liveQuote?.journeyCount && liveQuote.journeyCount > 1
+                      ? `${liveQuote.journeyCount} journeys`
+                      : `${shopsInCart.length} shop${shopsInCart.length > 1 ? 's' : ''}, 1 journey`}
+                    )
                   </span>
                   <span>
                     {quotedDiscountRupees > 0 ? (
@@ -709,16 +744,36 @@ export default function CartCheckoutPage() {
                     )}
                   </span>
                 </div>
+                {quotedAdditionalPickupRupees > 0 && (
+                  <div className="flex justify-between text-slate-700">
+                    <span>Additional Shop Pickup Fee</span>
+                    <span>₹{quotedAdditionalPickupRupees.toFixed(2)}</span>
+                  </div>
+                )}
                 {quotedDiscountRupees > 0 && (
                   <div className="flex justify-between text-emerald-700 font-semibold">
                     <span>Promo Delivery Savings</span>
                     <span>-₹{quotedDiscountRupees.toFixed(2)}</span>
                   </div>
                 )}
-                <div className="flex justify-between text-slate-700">
-                  <span>Platform Fee ({feeRules.platformCommissionPercent}%)</span>
-                  <span>₹{quotedPlatformFeeRupees.toFixed(2)}</span>
-                </div>
+                {quotedPlatformFeeRupees > 0 && (
+                  <div className="flex justify-between text-slate-700">
+                    <span>Platform Service Fee</span>
+                    <span>₹{quotedPlatformFeeRupees.toFixed(2)}</span>
+                  </div>
+                )}
+                {quotedPackagingRupees > 0 && (
+                  <div className="flex justify-between text-slate-700">
+                    <span>Shop Packaging Fee</span>
+                    <span>₹{quotedPackagingRupees.toFixed(2)}</span>
+                  </div>
+                )}
+                {quotedSmallOrderRupees > 0 && (
+                  <div className="flex justify-between text-slate-700">
+                    <span>Small-Order Fee</span>
+                    <span>₹{quotedSmallOrderRupees.toFixed(2)}</span>
+                  </div>
+                )}
                 {quotedTipRupees > 0 && (
                   <div className="flex justify-between text-teal-700 font-semibold">
                     <span>Partner Tip ({shopsInCart.length > 1 ? 'Split evenly across stores' : 'Full tip'})</span>

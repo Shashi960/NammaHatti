@@ -188,6 +188,9 @@ export const checkoutSchema = z.object({
   paymentMethod: z.enum(['COD', 'DEMO_ONLINE']).default('COD'),
   tipRupees: z.number().min(0).max(5000).optional(),
   tipPaise: z.number().int().min(0).max(500000).optional(),
+  expectedRuleVersion: z.number().int().positive().optional(),
+  expectedGrandTotalPaise: z.number().int().nonnegative().optional(),
+  multiJourneyConfirmed: z.boolean().optional(),
   items: z.array(
     z.object({
       productId: z.string().min(1),

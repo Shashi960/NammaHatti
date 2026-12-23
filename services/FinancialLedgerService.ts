@@ -104,12 +104,22 @@ function getOrderNumericFields(order: any) {
       ? order.platformFeePaise
       : toPaise(order.platformFee || 0);
   const tipPaise = Number.isInteger(order.tipPaise) && order.tipPaise >= 0 ? order.tipPaise : 0;
+  const packagingFeePaise =
+    Number.isInteger(order.packagingFeePaise) && order.packagingFeePaise >= 0
+      ? order.packagingFeePaise
+      : 0;
+  const hasExplicitZeroCommission =
+    order.pricingRuleSnapshot?.pricingBasis === 'PER_CHECKOUT_JOURNEY' ||
+    order.pricingRuleSnapshot?.shopCommission !== undefined;
   const shopCommissionPaise =
     Number.isInteger(order.shopCommissionPaise) &&
-    (order.shopCommissionPaise > 0 || order.pricingRuleVersion > 1 || subtotalPaise === 0)
+    (order.shopCommissionPaise > 0 ||
+      order.pricingRuleVersion > 1 ||
+      subtotalPaise === 0 ||
+      hasExplicitZeroCommission)
       ? order.shopCommissionPaise
       : computePercentagePaise(subtotalPaise, 5);
-  const computedShopNet = Math.max(0, subtotalPaise - shopCommissionPaise);
+  const computedShopNet = Math.max(0, subtotalPaise + packagingFeePaise - shopCommissionPaise);
   const shopNetPayablePaise =
     Number.isInteger(order.shopNetPayablePaise) &&
     (order.shopNetPayablePaise > 0 || computedShopNet === 0)
@@ -123,10 +133,11 @@ function getOrderNumericFields(order: any) {
   const totalPaise =
     Number.isInteger(order.totalPaise) && order.totalPaise > 0
       ? order.totalPaise
-      : subtotalPaise + deliveryFeePaise + platformFeePaise + tipPaise;
+      : subtotalPaise + packagingFeePaise + deliveryFeePaise + platformFeePaise + tipPaise;
 
   return {
     subtotalPaise,
+    packagingFeePaise,
     deliveryFeePaise,
     platformSubsidyPaise,
     originalDeliveryFeePaise,
@@ -360,7 +371,11 @@ export class FinancialLedgerService {
     const partnerId = params.forcePartnerId || order.travellerId || 'platform';
     const nums = getOrderNumericFields(order);
     const totalClearingPaise =
-      nums.subtotalPaise + nums.originalDeliveryFeePaise + nums.platformFeePaise + nums.tipPaise;
+      nums.subtotalPaise +
+      nums.packagingFeePaise +
+      nums.originalDeliveryFeePaise +
+      nums.platformFeePaise +
+      nums.tipPaise;
 
     if (totalClearingPaise <= 0) {
       return { recognized: false, skippedReason: 'Zero order value' };

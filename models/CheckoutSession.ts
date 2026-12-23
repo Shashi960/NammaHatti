@@ -20,6 +20,13 @@ export interface ICheckoutSession extends Document {
   originalDeliveryFeePaise?: number;
   deliveryDiscountPaise?: number;
   platformSubsidyPaise?: number;
+  platformFeePaise?: number;
+  additionalPickupFeePaise?: number;
+  packagingFeePaise?: number;
+  smallOrderFeePaise?: number;
+  journeyCount?: number;
+  pricingDistanceKm?: number;
+  isDistanceEstimate?: boolean;
   promotionApplied?: string;
   tipPaise?: number;
   tipAllocationRule?: string;
@@ -60,6 +67,13 @@ const CheckoutSessionSchema = new Schema<ICheckoutSession>(
     originalDeliveryFeePaise: { type: Number, default: 0 },
     deliveryDiscountPaise: { type: Number, default: 0 },
     platformSubsidyPaise: { type: Number, default: 0 },
+    platformFeePaise: { type: Number, default: 0 },
+    additionalPickupFeePaise: { type: Number, default: 0 },
+    packagingFeePaise: { type: Number, default: 0 },
+    smallOrderFeePaise: { type: Number, default: 0 },
+    journeyCount: { type: Number, default: 1 },
+    pricingDistanceKm: { type: Number, default: 0 },
+    isDistanceEstimate: { type: Boolean, default: true },
     promotionApplied: { type: String, default: 'NONE' },
     tipPaise: { type: Number, default: 0 },
     tipAllocationRule: { type: String, default: '' },
