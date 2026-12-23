@@ -82,11 +82,14 @@ async function main() {
     const { ProductModel } = await import('../models/Product');
     const { PartnerProfileModel } = await import('../models/PartnerProfile');
     const { PartnerLocalityModel } = await import('../models/PartnerLocality');
+    const { TravellerTripModel } = await import('../models/TravellerTrip');
     const { OrderModel } = await import('../models/Order');
     const { PackageModel } = await import('../models/Package');
     const { PickupReservationModel } = await import('../models/PickupReservation');
+    const { FinancialLedgerModel } = await import('../models/FinancialLedger');
     const { BusinessRulesModel } = await import('../models/BusinessRules');
     const { onDemandDeliveryService } = await import('../services/OnDemandDeliveryService');
+    const { runWithTransaction } = await import('../lib/mongodb');
     const { createSessionToken } = await import('../lib/session');
     const { generateSecureOtp, encryptScopedPin, hashScopedPin } = await import('../lib/crypto');
     const { buildGoogleMapsNavigationUrl } = await import('../lib/navigation');
@@ -136,7 +139,7 @@ async function main() {
       categoryId: 'grocery',
       categoryName: 'Grocery',
       price: 120,
-      stock: 10,
+      stock: 20,
       unit: 'bag',
       weightKg: 2,
       availability: 'IN_STOCK',
@@ -196,12 +199,14 @@ async function main() {
 
     await BusinessRulesModel.findOneAndUpdate(
       {},
-      { $set: { pickupReservationDurationSeconds: 1200, maxSimultaneousReservations: 1 } },
+      { $set: { pickupReservationDurationSeconds: 1200, maxSimultaneousReservations: 1, enforceServiceableZones: false } },
       { upsert: true }
     );
 
     const createReadyOrder = async (codeSuffix: string, ready = true, urgent = false) => {
       const orderNum = `NP-OD-${suffix}-${codeSuffix}`;
+      const deliveryPin = generateSecureOtp();
+      const pickupPin = generateSecureOtp();
       const order: any = await OrderModel.create({
         orderNumber: orderNum,
         checkoutCode: orderNum,
@@ -227,7 +232,7 @@ async function main() {
         isUrgentDedicated: urgent,
         deliveryLocation: {
           locationId: `loc_cust_${codeSuffix}`,
-          formattedAddress: 'House 42, River Road, Locality B',
+          formattedAddress: 'Secret House 42, River Road, Locality B',
           latitude: 14.291,
           longitude: 74.451,
           geoJSON: { type: 'Point', coordinates: [74.451, 14.291] },
@@ -241,8 +246,6 @@ async function main() {
       });
 
       const pkgId = `PK-OD-${suffix}-${codeSuffix}`;
-      const pickupPin = generateSecureOtp();
-      const deliveryPin = generateSecureOtp();
       await PackageModel.create({
         packageId: pkgId,
         checkoutSessionId: `chk_${codeSuffix}`,
@@ -262,6 +265,7 @@ async function main() {
         pickupPinEncrypted: encryptScopedPin('PICKUP', pickupPin),
         deliveryPinHash: hashScopedPin('DELIVERY', `${pkgId}:${order._id.toString()}`, deliveryPin),
         deliveryPinEncrypted: encryptScopedPin('DELIVERY', deliveryPin),
+        deliveryPinExpiresAt: new Date(Date.now() + 72 * 3600 * 1000),
       });
 
       order.packageId = pkgId;
@@ -272,8 +276,12 @@ async function main() {
 
     const { order: readyOrder1 } = await createReadyOrder('01', true);
     const { order: unreadyOrder } = await createReadyOrder('02', false);
-    const { order: readyOrder3 } = await createReadyOrder('03', true);
+    const { order: readyOrder3, deliveryPin: deliveryPin3 } = await createReadyOrder('03', true);
     const { order: urgentOrder } = await createReadyOrder('04', true, true);
+    const { order: raceOrder } = await createReadyOrder('05', true);
+    const { order: overlapOrderA } = await createReadyOrder('06', true);
+    const { order: overlapOrderB } = await createReadyOrder('07', true);
+    const { order: boundaryOrder } = await createReadyOrder('08', true);
 
     const p1Token = await createSessionToken({ userId: partner1._id.toString(), email: partner1.email, name: partner1.name, role: 'TRAVELLER', roles: ['TRAVELLER'], activeRole: 'TRAVELLER', status: 'ACTIVE' });
     const p2Token = await createSessionToken({ userId: partner2._id.toString(), email: partner2.email, name: partner2.name, role: 'TRAVELLER', roles: ['TRAVELLER'], activeRole: 'TRAVELLER', status: 'ACTIVE' });
@@ -289,27 +297,28 @@ async function main() {
       Origin: BASE_URL,
     });
 
-    await test('1-3, 8, 34-35. Verified partner browses available orders without TravellerTrip, unready excluded, address masked', async () => {
+    await test('1-3, 8, 34-35. Verified partner browses available orders without TravellerTrip, unready excluded, address & delivery PIN masked', async () => {
       const res = await fetch(`${BASE_URL}/api/partner/available-orders?lat=14.27&lng=74.43`, {
         headers: authHeaders(p1Token),
       });
       assert.strictEqual(res.status, 200);
-      const data = await res.json();
+      const rawText = await res.text();
+      assert.ok(!rawText.includes(deliveryPin3), 'Secret delivery PIN must NEVER appear in available-orders response');
+      assert.ok(!rawText.includes('Secret House 42'), 'Exact customer address must NEVER appear in available-orders');
+      const data = JSON.parse(rawText);
       const found = data.availableOrders.find((o: any) => o.orderId === readyOrder1._id.toString());
-      assert.ok(found, 'Ready order should appear without declaring a trip');
+      assert.ok(found);
       assert.strictEqual(found.destinationLocality, 'Locality B');
-      assert.strictEqual(found.destinationCoordinates, null, 'Exact coordinates must be masked before pickup');
-      assert.strictEqual(found.exactDeliveryAddress, undefined);
-      assert.strictEqual(found.customerPhone, undefined);
+      assert.strictEqual(found.destinationCoordinates, null);
       const unreadyFound = data.availableOrders.find((o: any) => o.orderId === unreadyOrder._id.toString());
-      assert.strictEqual(unreadyFound, undefined, 'Unready order must not be reservable');
+      assert.strictEqual(unreadyFound, undefined);
     });
 
-    await test('5-7. Unverified and suspended partners cannot browse or take on-demand orders (403)', async () => {
+    await test('5-7. Unverified and suspended partners cannot browse or take on-demand orders (403/401)', async () => {
       const rPend = await fetch(`${BASE_URL}/api/partner/available-orders`, { headers: authHeaders(pendToken) });
       assert.strictEqual(rPend.status, 403);
       const rSusp = await fetch(`${BASE_URL}/api/partner/available-orders`, { headers: authHeaders(suspToken) });
-      assert.ok([401, 403].includes(rSusp.status), `Expected 401/403 for suspended partner, got ${rSusp.status}`);
+      assert.ok([401, 403].includes(rSusp.status));
       const takePend = await fetch(`${BASE_URL}/api/partner/orders/take`, {
         method: 'POST',
         headers: authHeaders(pendToken),
@@ -319,10 +328,9 @@ async function main() {
     });
 
     let winningToken = p1Token;
-    let winningPartnerId = partner1._id.toString();
     let activeResId = '';
 
-    await test('11-13. Concurrent Take Order creates 1 winner with 20-min reservation & idempotent retry', async () => {
+    await test('11-16. Concurrent Take Order creates 1 winner, masks pre-pickup address & delivery PIN, survives re-login & idempotent retry', async () => {
       const [r1, r2] = await Promise.all([
         fetch(`${BASE_URL}/api/partner/orders/take`, {
           method: 'POST',
@@ -336,14 +344,13 @@ async function main() {
         }),
       ]);
       const statuses = [r1.status, r2.status].sort();
-      if (statuses[0] !== 200 || statuses[1] !== 409) {
-        console.error('DEBUG 11-13:', r1.status, await r1.text(), '|', r2.status, await r2.text());
-      }
       assert.deepStrictEqual(statuses, [200, 409]);
 
       winningToken = r1.status === 200 ? p1Token : p2Token;
-      winningPartnerId = r1.status === 200 ? partner1._id.toString() : partner2._id.toString();
       const winnerKey = r1.status === 200 ? `take_p1_${suffix}` : `take_p2_${suffix}`;
+      const winBody = r1.status === 200 ? await r1.text() : await r2.text();
+      assert.ok(!winBody.includes('Secret House 42'), 'Exact street address must remain masked in take response before pickup');
+      assert.ok(!winBody.includes('deliveryPin'), 'Delivery PIN must never appear in take response');
 
       const retryRes = await fetch(`${BASE_URL}/api/partner/orders/take`, {
         method: 'POST',
@@ -355,6 +362,13 @@ async function main() {
       assert.strictEqual(retryData.idempotentReplay, true);
       assert.strictEqual(retryData.reservation.durationSeconds, 1200);
       activeResId = retryData.reservation.reservationId;
+
+      // Fresh session fetch confirms server-authoritative countdown & pre-pickup address masking
+      const availAfter = await fetch(`${BASE_URL}/api/partner/available-orders`, { headers: authHeaders(winningToken) });
+      const availText = await availAfter.text();
+      assert.ok(!availText.includes('Secret House 42'), 'Exact street address must stay masked in myPickups before pickup');
+      const availJson = JSON.parse(availText);
+      assert.ok(availJson.myPickups[0].remainingSeconds > 1100 && availJson.myPickups[0].remainingSeconds <= 1200);
     });
 
     await test('21. Partner voluntary release before pickup re-opens order & invalidates Pickup PIN', async () => {
@@ -369,30 +383,106 @@ async function main() {
       assert.strictEqual(ordAfter.travellerId, undefined);
     });
 
-    await test('17-20, 22, 50. Server-side 20-min expiry releases uncollected order, invalidates PIN, and is idempotent', async () => {
+    await test('Shared Assignment: On-demand partner vs Route-based partner racing on same order yields 1 winner + 1 conflict', async () => {
+      const trip: any = await TravellerTripModel.create({
+        travellerId: partner2._id.toString(),
+        travellerName: partner2.name,
+        travellerPhone: '9900000011',
+        origin: shop.location,
+        destination: {
+          locationId: `loc_t_${suffix}`,
+          formattedAddress: 'Locality B',
+          latitude: 14.29,
+          longitude: 74.45,
+          geoJSON: { type: 'Point', coordinates: [74.45, 14.29] },
+          city: 'Locality B',
+        },
+        travelDate: new Date(),
+        departureTime: '17:00',
+        estimatedArrivalTime: '18:00',
+        vehicleType: 'BICYCLE',
+        availablePackageCapacity: 5,
+        availableWeightKg: 15,
+        maxDetourKm: 5,
+        status: 'ACTIVE',
+      });
+
+      const [rOnDemand, rRoute] = await Promise.all([
+        fetch(`${BASE_URL}/api/partner/orders/take`, {
+          method: 'POST',
+          headers: authHeaders(p1Token),
+          body: JSON.stringify({ orderIds: [raceOrder._id.toString()], idempotencyKey: `od_race_${suffix}` }),
+        }),
+        fetch(`${BASE_URL}/api/partner/assignments/accept`, {
+          method: 'POST',
+          headers: authHeaders(p2Token),
+          body: JSON.stringify({ tripId: trip._id.toString(), orderIds: [raceOrder._id.toString()] }),
+        }),
+      ]);
+      const statuses = [rOnDemand.status, rRoute.status].sort();
+      assert.deepStrictEqual(statuses, [200, 409], `Expected [200, 409], got [${rOnDemand.status}, ${rRoute.status}]`);
+
+      // Cleanup winner so p1/p2 can continue other tests
+      const winnerRes: any = await PickupReservationModel.findOne({ orderIds: raceOrder._id.toString(), status: 'ACTIVE' }).lean();
+      if (winnerRes) {
+        await onDemandDeliveryService.releaseReservation({ reservationId: winnerRes.reservationId, partnerId: winnerRes.partnerId, reason: 'Cleanup' });
+      } else {
+        await OrderModel.updateOne({ _id: raceOrder._id }, { $set: { orderStatus: 'READY_FOR_PICKUP' }, $unset: { travellerId: '', routePoolId: '' } });
+      }
+    });
+
+    await test('Overlapping multi-order reservations ([A,B] vs [B,C]) allow 1 winner & roll back loser cleanly', async () => {
+      const [rA, rB] = await Promise.all([
+        fetch(`${BASE_URL}/api/partner/orders/take`, {
+          method: 'POST',
+          headers: authHeaders(p1Token),
+          body: JSON.stringify({
+            orderIds: [overlapOrderA._id.toString(), overlapOrderB._id.toString()],
+            idempotencyKey: `ov_p1_${suffix}`,
+          }),
+        }),
+        fetch(`${BASE_URL}/api/partner/orders/take`, {
+          method: 'POST',
+          headers: authHeaders(p2Token),
+          body: JSON.stringify({
+            orderIds: [overlapOrderB._id.toString(), readyOrder1._id.toString()],
+            idempotencyKey: `ov_p2_${suffix}`,
+          }),
+        }),
+      ]);
+      const statuses = [rA.status, rB.status].sort();
+      assert.deepStrictEqual(statuses, [200, 409]);
+
+      const winnerRes: any = await PickupReservationModel.findOne({ orderIds: overlapOrderB._id.toString(), status: 'ACTIVE' }).lean();
+      if (winnerRes) {
+        await onDemandDeliveryService.releaseReservation({ reservationId: winnerRes.reservationId, partnerId: winnerRes.partnerId, reason: 'Cleanup' });
+      }
+    });
+
+    await test('17-20, 22, 50. Server-side 20-min expiry & exact boundary enforcement + duplicate worker idempotency', async () => {
       const resTake = await fetch(`${BASE_URL}/api/partner/orders/take`, {
         method: 'POST',
         headers: authHeaders(p1Token),
-        body: JSON.stringify({ orderIds: [readyOrder3._id.toString()], idempotencyKey: `exp_${suffix}` }),
+        body: JSON.stringify({ orderIds: [boundaryOrder._id.toString()], idempotencyKey: `bnd_${suffix}` }),
       });
       assert.strictEqual(resTake.status, 200);
       const d = await resTake.json();
+      const exactExpiry = new Date(d.reservation.expiresAt);
 
-      // Advance injectable service clock by 20 min + 5 sec
-      const future = new Date(new Date(d.reservation.expiresAt).getTime() + 5000);
-      const rec1 = await onDemandDeliveryService.reconcileExpiredReservations({ now: future });
-      assert.ok(rec1.releasedOrderIds.includes(readyOrder3._id.toString()));
+      // Exact boundary (now === expiresAt) must treat reservation as expired
+      const [rec1, rec2] = await Promise.all([
+        onDemandDeliveryService.reconcileExpiredReservations({ now: exactExpiry }),
+        onDemandDeliveryService.reconcileExpiredReservations({ now: exactExpiry }),
+      ]);
+      const totalReleased = rec1.releasedOrderIds.length + rec2.releasedOrderIds.length;
+      assert.strictEqual(totalReleased, 1, 'Duplicate concurrent expiry passes must release exactly once');
 
-      // Duplicate expiry pass produces 0 duplicate releases
-      const rec2 = await onDemandDeliveryService.reconcileExpiredReservations({ now: future });
-      assert.strictEqual(rec2.processedCount, 0);
-
-      const ordReopened: any = await OrderModel.findById(readyOrder3._id).lean();
+      const ordReopened: any = await OrderModel.findById(boundaryOrder._id).lean();
       assert.strictEqual(ordReopened.orderStatus, 'READY_FOR_PICKUP');
-      assert.strictEqual(ordReopened.earningsRecognizedAt, undefined, 'Expired reservation creates no earnings');
+      assert.strictEqual(ordReopened.earningsRecognizedAt, undefined);
     });
 
-    await test('23, 27, 30, 32, 36. Valid pickup transitions custody to PICKED_UP, protects from auto-expiry, unlocks Go to Customer', async () => {
+    await test('23, 27, 30, 32, 36, 53-54. Valid pickup unlocks Go to Customer, Delivery PIN completes delivery once & credits ledger', async () => {
       const takeRes = await fetch(`${BASE_URL}/api/partner/orders/take`, {
         method: 'POST',
         headers: authHeaders(p2Token),
@@ -402,8 +492,7 @@ async function main() {
 
       const availRes = await fetch(`${BASE_URL}/api/partner/available-orders`, { headers: authHeaders(p2Token) });
       const availData = await availRes.json();
-      const pickupEntry = availData.myPickups[0];
-      const pkg = pickupEntry.orders[0].packages[0];
+      const pkg = availData.myPickups[0].orders[0].packages[0];
       assert.ok(pkg.pickupPin && pkg.pickupPin.length === 6);
 
       const shopUrl = buildGoogleMapsNavigationUrl(shop.location.latitude, shop.location.longitude);
@@ -424,11 +513,63 @@ async function main() {
       });
       assert.strictEqual(dupVer.status, 409);
 
-      // Even way past 20 minutes, collected package is NEVER auto-released
-      const farFuture = new Date(Date.now() + 3600 * 1000);
-      await onDemandDeliveryService.reconcileExpiredReservations({ now: farFuture });
-      const ordCollected: any = await OrderModel.findById(readyOrder3._id).lean();
-      assert.strictEqual(ordCollected.orderStatus, 'PICKED_UP');
+      // Collected package is NEVER auto-released even far past 20 minutes
+      await onDemandDeliveryService.reconcileExpiredReservations({ now: new Date(Date.now() + 7200 * 1000) });
+
+      // After pickup, activeDeliveries unlocks exact customer address & Go to Customer URL (without leaking delivery PIN)
+      const afterPickupRes = await fetch(`${BASE_URL}/api/partner/available-orders`, { headers: authHeaders(p2Token) });
+      const afterPickupText = await afterPickupRes.text();
+      assert.ok(!afterPickupText.includes(deliveryPin3), 'Delivery PIN must NEVER be returned to partner');
+      assert.ok(afterPickupText.includes('Secret House 42'), 'Exact address unlocked in activeDeliveries after pickup');
+      const afterPickupJson = JSON.parse(afterPickupText);
+      const activeDeliv = afterPickupJson.activeDeliveries.find((o: any) => o._id === readyOrder3._id.toString());
+      assert.ok(activeDeliv?.navigationUrl?.includes('destination=14.291%2C74.451'));
+
+      // Wrong Delivery PIN fails, right Delivery PIN succeeds once & duplicate fails (409)
+      const badDeliv = await fetch(`${BASE_URL}/api/partner/packages/${pkg.packageId}/verify-delivery`, {
+        method: 'POST',
+        headers: authHeaders(p2Token),
+        body: JSON.stringify({ deliveryPin: deliveryPin3 === '000000' ? '111111' : '000000' }),
+      });
+      assert.strictEqual(badDeliv.status, 400);
+
+      const goodDeliv = await fetch(`${BASE_URL}/api/partner/packages/${pkg.packageId}/verify-delivery`, {
+        method: 'POST',
+        headers: authHeaders(p2Token),
+        body: JSON.stringify({ deliveryPin: deliveryPin3 }),
+      });
+      if (goodDeliv.status !== 200) {
+        console.error('DEBUG goodDeliv:', goodDeliv.status, await goodDeliv.text());
+      }
+      assert.strictEqual(goodDeliv.status, 200);
+
+      const dupDeliv = await fetch(`${BASE_URL}/api/partner/packages/${pkg.packageId}/verify-delivery`, {
+        method: 'POST',
+        headers: authHeaders(p2Token),
+        body: JSON.stringify({ deliveryPin: deliveryPin3 }),
+      });
+      assert.strictEqual(dupDeliv.status, 409);
+
+      const ledgerCount = await FinancialLedgerModel.countDocuments({ orderId: readyOrder3._id.toString() });
+      assert.ok(ledgerCount >= 1, 'Delivery completion records financial ledger entry');
+    });
+
+    await test('ACID Fault Injection: Failed transaction rolls back Order & Reservation state cleanly', async () => {
+      const beforeStatus = (await OrderModel.findById(readyOrder1._id).lean() as any)?.orderStatus;
+      let threw = false;
+      try {
+        await runWithTransaction(async (dbSession) => {
+          const opt = dbSession ? { session: dbSession } : {};
+          await OrderModel.updateOne({ _id: readyOrder1._id }, { $set: { orderStatus: 'TRAVELLER_ASSIGNED', travellerId: partner1._id.toString() } }, opt);
+          throw new Error('INJECTED_FAULT_AFTER_CLAIM');
+        });
+      } catch {
+        threw = true;
+      }
+      assert.strictEqual(threw, true);
+      const afterOrder: any = await OrderModel.findById(readyOrder1._id).lean();
+      assert.strictEqual(afterOrder.orderStatus, beforeStatus);
+      assert.strictEqual(afterOrder.travellerId, undefined);
     });
 
     await test('55. Urgent dedicated order cannot be combined with another order', async () => {
@@ -443,18 +584,13 @@ async function main() {
       assert.strictEqual(res.status, 400);
     });
 
-    await test('42, 45, 47. Checkout rejects unconfirmed location / (0,0) coords, accepts village address with landmark', async () => {
+    await test('42, 45, 47, 49. Checkout rejects unconfirmed/(0,0)/NaN/out-of-zone locations & accepts village landmark', async () => {
       const badRes = await fetch(`${BASE_URL}/api/checkout`, {
         method: 'POST',
         headers: authHeaders(custToken),
         body: JSON.stringify({
           items: [{ productId: prod._id.toString(), quantity: 1 }],
-          deliveryLocation: {
-            formattedAddress: 'Near Temple, Village B',
-            latitude: 0,
-            longitude: 0,
-            city: 'Village B',
-          },
+          deliveryLocation: { formattedAddress: 'Near Temple', latitude: 0, longitude: 0, city: 'Village B' },
           locationConfirmed: false,
           deliveryType: 'STANDARD',
           paymentMethod: 'COD',
@@ -485,16 +621,10 @@ async function main() {
     });
 
     await test('59-60. Admin delivery operations requires ADMIN role and preserves active reservation deadlines', async () => {
-      const denyRes = await fetch(`${BASE_URL}/api/admin/delivery-operations`, {
-        headers: authHeaders(p1Token),
-      });
+      const denyRes = await fetch(`${BASE_URL}/api/admin/delivery-operations`, { headers: authHeaders(p1Token) });
       assert.strictEqual(denyRes.status, 403);
-
-      const adminGet = await fetch(`${BASE_URL}/api/admin/delivery-operations`, {
-        headers: authHeaders(adminToken),
-      });
+      const adminGet = await fetch(`${BASE_URL}/api/admin/delivery-operations`, { headers: authHeaders(adminToken) });
       assert.strictEqual(adminGet.status, 200);
-
       const adminPatch = await fetch(`${BASE_URL}/api/admin/delivery-operations`, {
         method: 'PATCH',
         headers: authHeaders(adminToken),

@@ -60,8 +60,36 @@ export async function POST(req: NextRequest) {
       idempotencyKey: parsed.data.idempotencyKey,
     });
 
-    const ordersDto = (result.orders || []).map((o: any) => toTravellerOrderDTO(o));
+    const ordersDto = (result.orders || []).map((o: any) => {
+      const dto = toTravellerOrderDTO(o);
+      const loc = dto.deliveryLocation || {};
+      return {
+        ...dto,
+        deliveryLocation: {
+          city: loc.city || 'Destination Area',
+          district: loc.district || '',
+          state: loc.state || '',
+          postalCode: loc.postalCode || '',
+        },
+        navigationUrl: undefined,
+      };
+    });
     const resObj = result.reservation;
+
+    const safePool = result.routePool
+      ? toRoutePoolDTO(
+          {
+            ...result.routePool,
+            destination: {
+              city: result.routePool.destination?.city || 'Destination Area',
+              district: result.routePool.destination?.district || '',
+              state: result.routePool.destination?.state || '',
+              postalCode: result.routePool.destination?.postalCode || '',
+            },
+          },
+          ordersDto
+        )
+      : null;
 
     return NextResponse.json({
       success: true,
@@ -75,7 +103,7 @@ export async function POST(req: NextRequest) {
         durationSeconds: resObj.durationSeconds,
         acceptedCompensationPaise: resObj.acceptedCompensationPaise,
       },
-      routePool: result.routePool ? toRoutePoolDTO(result.routePool, ordersDto) : null,
+      routePool: safePool,
       orders: ordersDto,
     });
   } catch (err: any) {

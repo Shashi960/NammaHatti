@@ -16,7 +16,6 @@ import { PartnerProfileModel } from '@/models/PartnerProfile';
 import { PartnerLocalityModel } from '@/models/PartnerLocality';
 import { PartnerLiveLocationModel } from '@/models/PartnerLiveLocation';
 import { notificationService } from '@/services/NotificationService';
-import { pricingService } from '@/services/PricingService';
 import { DEFAULT_BUSINESS_RULES } from '@/types/businessRules';
 import { toTravellerOrderDTO } from '@/lib/dto';
 
@@ -473,7 +472,19 @@ export class OnDemandDeliveryService {
                   ? decryptScopedPin('PICKUP', p.pickupPinEncrypted)
                   : null,
             }));
-          return { ...dto, packages: pkgsForOrder };
+          // Pre-pickup privacy: mask exact customer street address, coordinates, and Go-to-Customer URL until PICKED_UP
+          const loc = dto.deliveryLocation || {};
+          return {
+            ...dto,
+            deliveryLocation: {
+              city: loc.city || 'Destination Area',
+              district: loc.district || '',
+              state: loc.state || '',
+              postalCode: loc.postalCode || '',
+            },
+            navigationUrl: undefined,
+            packages: pkgsForOrder,
+          };
         });
 
       const remainingSeconds = Math.max(

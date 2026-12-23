@@ -1,5 +1,5 @@
 /**
- * Migration 010: On-Demand Delivery Reservation Indexes & Non-Destructive Backfill
+ * Migration 011: On-Demand Delivery Reservation Indexes & Non-Destructive Backfill
  * - Dry-run by default; pass --apply to execute index sync & safe defaults.
  * - Preserves all historical TravellerTrip, RoutePool, Order, Package, and CustodyEvent records.
  */
@@ -37,7 +37,7 @@ async function main() {
   const rulesCount = await BusinessRulesModel.countDocuments({});
 
   console.log('================================================================');
-  console.log(`MIGRATION 010 — ON-DEMAND DELIVERY (${apply ? 'APPLY' : 'DRY-RUN'})`);
+  console.log(`MIGRATION 011 — ON-DEMAND DELIVERY (${apply ? 'APPLY' : 'DRY-RUN'})`);
   console.log('================================================================');
   console.log(`In-flight legacy TRAVELLER_ASSIGNED orders (preserved): ${activeAssignedOrders}`);
   console.log(`BusinessRules documents: ${rulesCount}`);

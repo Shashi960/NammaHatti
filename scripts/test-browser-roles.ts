@@ -1504,6 +1504,140 @@ async function run() {
       });
     }
 
+    // 13. On-Demand Partner Flow, 20-Min Countdown, Mobile Kannada UI & Admin Reservations
+    {
+      console.log('\n[13] On-Demand Partner Marketplace, 20-Min Countdown, Mobile Kannada & Admin Ops:');
+      const odPassHash = await hashPassword('BrowserPass123!');
+      const odPartner: any = await UserModel.create({
+        name: `OD Browser Rider ${tag}`,
+        email: `od_browser_rider_${tag}@test.local`,
+        passwordHash: odPassHash,
+        role: 'TRAVELLER',
+        roles: ['TRAVELLER'],
+        activeRole: 'TRAVELLER',
+        status: 'ACTIVE',
+      });
+      createdUserIds.push(odPartner._id.toString());
+
+      await mongoose.connection.collection('partnerprofiles').insertOne({
+        partnerId: odPartner._id.toString(),
+        verificationStatus: 'VERIFIED',
+        fullName: odPartner.name,
+        email: odPartner.email,
+        phone: '9900008811',
+        profilePhotoUrl: '/brand/nammapete-icon.png',
+        residentialAddress: 'Village Center',
+        vehicleType: 'BICYCLE',
+        maxPackageCapacity: 5,
+        maxWeightKg: 15,
+        preferredTravelAreas: ['Town Alpha'],
+        submissionAttempts: 1,
+        age18PlusDeclared: true,
+        age18PlusConfirmed: true,
+        identityChecked: true,
+        identityCheckMethod: 'IN_PERSON',
+        contactVerified: true,
+        contactVerificationMethod: 'PHONE_CALL',
+        consentVersion: 'v1',
+        consentAcceptedAt: new Date(),
+      });
+      await mongoose.connection.collection('partnerlocalities').insertOne({
+        partnerId: odPartner._id.toString(),
+        localityName: 'Town Alpha',
+        city: 'Town Alpha',
+        centroid: createLocation({ formattedAddress: 'Town Alpha', latitude: 14.28, longitude: 74.44, city: 'Town Alpha' }),
+        radiusKm: 5,
+        verificationStatus: 'ADMIN_APPROVED',
+      });
+
+      const odOrder: any = await OrderModel.create({
+        orderNumber: `NP-ODB-${tag}`,
+        checkoutCode: `NP-ODB-${tag}`,
+        shopOrderCode: `NP-ODB-${tag}-01`,
+        customerId: custUser._id.toString(),
+        customerName: custUser.name,
+        customerPhone: '9900009988',
+        shopId: shopDoc._id.toString(),
+        shopName: shopDoc.businessName,
+        shopLocation: shopDoc.location,
+        items: [{ productId: `od_p_${tag}`, name: 'Village Jaggery', price: 90, quantity: 1, subtotal: 90, weightKg: 1 }],
+        subtotal: 90,
+        subtotalPaise: 9000,
+        deliveryFee: 35,
+        deliveryFeePaise: 3500,
+        platformFee: 0,
+        platformFeePaise: 0,
+        shopCommissionPaise: 0,
+        travellerEarnings: 30,
+        travellerEarningsPaise: 3000,
+        total: 125,
+        totalPaise: 12500,
+        deliveryLocation: createLocation({
+          formattedAddress: 'Hidden Village House 19, Town Alpha',
+          latitude: 14.285,
+          longitude: 74.445,
+          city: 'Town Alpha',
+          landmark: 'Near School',
+        }),
+        deliveryType: 'STANDARD',
+        paymentStatus: 'PAID',
+        paymentMethod: 'COD',
+        orderStatus: 'READY_FOR_PICKUP',
+      });
+
+      const odCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const odPage = await odCtx.newPage();
+      await loginInBrowser(odPage, odPartner.email, 'BrowserPass123!');
+      await odPage.waitForURL('**/partner/home', { timeout: 15000 });
+      await odPage.waitForSelector(`[data-testid="available-order-card-${odOrder._id.toString()}"]`, { timeout: 15000 });
+      const availOverflow = await odPage.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+      );
+      assert(availOverflow <= 2, `On-demand Partner Available Orders fits 390px mobile (overflow=${availOverflow}px)`);
+      await odPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'ondemand-partner-available.png'), fullPage: false });
+
+      await odPage.click(`[data-testid="take-order-btn-${odOrder._id.toString()}"]`);
+      await odPage.waitForSelector('[data-testid="take-order-modal"]', { timeout: 10000 });
+      await odPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'ondemand-take-order-modal.png'), fullPage: false });
+
+      await odPage.click('[data-testid="confirm-take-order-btn"]');
+      await odPage.waitForSelector('[data-testid="pickup-countdown-timer"]', { timeout: 15000 });
+      const hasGoToShop = await odPage.locator('[data-testid="go-to-shop-btn"]').isVisible();
+      assert(hasGoToShop, '20-min countdown and Go to Shop render immediately after Take Order');
+      await odPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'ondemand-pickup-countdown.png'), fullPage: false });
+
+      // Switch to Kannada on mobile
+      const knBtn = odPage.locator('button:has-text("ಕನ್ನಡ")').first();
+      if ((await knBtn.count()) > 0) {
+        await knBtn.click();
+        await odPage.waitForTimeout(400);
+      }
+      const knOverflow = await odPage.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+      );
+      assert(knOverflow <= 2, `Mobile Kannada Partner UI fits 390px cleanly (overflow=${knOverflow}px)`);
+      await odPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'ondemand-mobile-kn.png'), fullPage: false });
+      await odCtx.close();
+
+      // Admin Delivery Reservations & Ops Dashboard
+      const odAdminCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const odAdminPage = await odAdminCtx.newPage();
+      await loginInBrowser(odAdminPage, adminUser.email, 'BrowserPass123!');
+      await odAdminPage.waitForURL('**/admin/dashboard', { timeout: 15000 });
+      await odAdminPage.goto(`${BASE_URL}/admin/delivery-operations`, { waitUntil: 'domcontentloaded' });
+      await odAdminPage.waitForSelector('[data-testid="admin-delivery-ops"]', { timeout: 15000 });
+      assert(
+        await odAdminPage.locator('[data-testid="admin-delivery-ops"]').isVisible(),
+        'Admin Delivery Reservations & Operations dashboard loads live metrics'
+      );
+      await odAdminPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'ondemand-admin-reservations.png'), fullPage: false });
+      await odAdminCtx.close();
+
+      await mongoose.connection.collection('pickupreservations').deleteMany({ partnerId: odPartner._id.toString() });
+      await mongoose.connection.collection('packages').deleteMany({ orderId: odOrder._id.toString() });
+      await OrderModel.deleteOne({ _id: odOrder._id });
+    }
+
     console.log('\n================================================================');
     console.log(`BROWSER ISOLATION SUITE RESULTS: ${passed} PASSED, ${failed} FAILED`);
     console.log(`Screenshots saved in: ${SCREENSHOT_DIR}`);
