@@ -168,6 +168,12 @@ export interface BusinessRulesConfig {
   emergencyPauseMessage: string;
   maxActiveOrdersPerCustomer: number; // 0 = unlimited
   maxActiveOrdersPerPartner: number; // 0 = unlimited
+  pickupReservationDurationSeconds?: number; // default 1200 (20 min)
+  maxSimultaneousReservations?: number; // default 1
+  pickupReminderThresholdsSeconds?: number[]; // default [600, 300, 60]
+  reservationCooldownMinutes?: number; // default 15
+  reservationAbuseExpiryThreshold?: number; // default 3
+  onDemandServiceAreaMode?: 'CONFIGURED_SERVICE_AREA' | 'STRICT_PARTNER_RADIUS';
   supportEmail: string;
   supportPhone: string;
   supportHours: string;
@@ -432,4 +438,10 @@ export const DEFAULT_FOUNDER_DEMO_RULES: Partial<BusinessRulesConfig> = {
   maxPromoEligibleShopCount: 5,
   dailyPromotionBudgetPaise: 200000, // ₹2,000 daily demo budget
   promotionBudgetRupees: 10000, // ₹10,000 monthly demo budget
+  pickupReservationDurationSeconds: 1200,
+  maxSimultaneousReservations: 1,
+  pickupReminderThresholdsSeconds: [600, 300, 60],
+  reservationCooldownMinutes: 15,
+  reservationAbuseExpiryThreshold: 3,
+  onDemandServiceAreaMode: 'CONFIGURED_SERVICE_AREA',
 };

@@ -9,6 +9,8 @@ import { recordCustodyEvent } from '@/lib/packageCustody';
 import { deriveOrderRollupFromPackages } from '@/lib/packageStateMachine';
 import { PackageModel } from '@/models/Package';
 import { OrderModel } from '@/models/Order';
+import { PickupReservationModel } from '@/models/PickupReservation';
+import { onDemandDeliveryService } from '@/services/OnDemandDeliveryService';
 import { RoutePoolModel } from '@/models/RoutePool';
 import { ShopModel } from '@/models/Shop';
 import { PartnerProfileModel } from '@/models/PartnerProfile';
@@ -146,7 +148,26 @@ export async function POST(
         };
       }
 
-      const now = new Date();
+      const now = onDemandDeliveryService.getNow();
+      if (pkg.pickupPinExpiresAt && new Date(pkg.pickupPinExpiresAt) <= now) {
+        return {
+          errorStatus: 410,
+          errorMsg: 'Pickup reservation expired. Order is being returned to Available Orders.',
+        };
+      }
+      if (order.reservationId) {
+        const activeRes: any = await PickupReservationModel.findOne(
+          { reservationId: order.reservationId },
+          null,
+          opt
+        ).lean();
+        if (activeRes && (activeRes.status !== 'ACTIVE' && activeRes.status !== 'PARTIALLY_PICKED_UP' || new Date(activeRes.expiresAt) <= now)) {
+          return {
+            errorStatus: 410,
+            errorMsg: 'Pickup reservation expired or released. Cannot verify pickup.',
+          };
+        }
+      }
       if (pkg.pickupPinLockedUntil && new Date(pkg.pickupPinLockedUntil) > now) {
         return {
           errorStatus: 429,
@@ -246,6 +267,27 @@ export async function POST(
       // Recompute order-level state from ALL packages of this order
       const siblingPkgs: any[] = await PackageModel.find({ orderId: order._id.toString() }, null, opt).lean();
       const rollup = deriveOrderRollupFromPackages(siblingPkgs.map((p) => p.custodyState));
+
+      if (order.reservationId) {
+        const resDoc: any = await PickupReservationModel.findOne(
+          { reservationId: order.reservationId },
+          null,
+          opt
+        );
+        if (resDoc && ['ACTIVE', 'PARTIALLY_PICKED_UP'].includes(resDoc.status)) {
+          const allResPkgs: any[] = await PackageModel.find(
+            { orderId: { $in: resDoc.orderIds || [] } },
+            { custodyState: 1 },
+            opt
+          ).lean();
+          const allPicked = allResPkgs.every((p: any) =>
+            ['PICKED_UP', 'OUT_FOR_DELIVERY', 'DELIVERED'].includes(p.custodyState)
+          );
+          resDoc.status = allPicked ? 'PICKED_UP' : 'PARTIALLY_PICKED_UP';
+          if (allPicked) resDoc.pickupConfirmedAt = now;
+          await resDoc.save(opt);
+        }
+      }
 
       let updatedOrderObj = order.toObject();
       if (rollup.allPickedUpOrFurther && order.orderStatus === 'TRAVELLER_ASSIGNED') {

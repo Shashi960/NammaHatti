@@ -12,7 +12,10 @@ export const locationInputSchema = z.object({
   country: z.string().optional().default('DemoCountry'),
   postalCode: z.string().optional().default('000000'),
   landmark: z.string().optional().default(''),
-});
+}).refine(
+  (v) => Number.isFinite(v.latitude) && Number.isFinite(v.longitude) && !(v.latitude === 0 && v.longitude === 0),
+  { message: 'Valid delivery map coordinates are required' }
+);
 
 export const shopRegisterSchema = z.object({
   businessName: z.string().min(2, 'Business name is required'),
@@ -191,6 +194,12 @@ export const checkoutSchema = z.object({
   expectedRuleVersion: z.number().int().positive().optional(),
   expectedGrandTotalPaise: z.number().int().nonnegative().optional(),
   multiJourneyConfirmed: z.boolean().optional(),
+  locationConfirmed: z.boolean().optional(),
+  locationSelectionMethod: z.enum(['GPS', 'MAP_PIN', 'SAVED_ADDRESS', 'MANUAL']).optional(),
+  deliveryRecipientName: z.string().trim().max(120).optional(),
+  deliveryContactPhone: z.string().trim().max(32).optional(),
+  deliveryHouseNameOrNumber: z.string().trim().max(120).optional(),
+  deliveryInstructions: z.string().trim().max(300).optional(),
   items: z.array(
     z.object({
       productId: z.string().min(1),

@@ -49,6 +49,17 @@ export interface IPartnerProfile extends Document {
   additionalInfoRequest: string;
   consentVersion: string;
   consentAcceptedAt?: Date;
+  isAvailableOnline?: boolean;
+  currentLocation?: {
+    latitude: number;
+    longitude: number;
+    accuracyMeters?: number;
+    updatedAt: Date;
+  };
+  reservationExpiryCount?: number;
+  voluntaryReleaseCount?: number;
+  lastReservationExpiryAt?: Date;
+  reservationCooldownUntil?: Date;
   verificationHistory: PartnerVerificationHistoryEntry[];
   createdAt: Date;
   updatedAt: Date;
@@ -124,6 +135,17 @@ const PartnerProfileSchema = new Schema<IPartnerProfile>(
     additionalInfoRequest: { type: String, default: '', maxlength: 800 },
     consentVersion: { type: String, default: '' },
     consentAcceptedAt: { type: Date },
+    isAvailableOnline: { type: Boolean, default: true },
+    currentLocation: {
+      latitude: { type: Number },
+      longitude: { type: Number },
+      accuracyMeters: { type: Number },
+      updatedAt: { type: Date },
+    },
+    reservationExpiryCount: { type: Number, default: 0 },
+    voluntaryReleaseCount: { type: Number, default: 0 },
+    lastReservationExpiryAt: { type: Date },
+    reservationCooldownUntil: { type: Date },
     verificationHistory: { type: Schema.Types.Mixed, default: [] },
   },
   { timestamps: true }

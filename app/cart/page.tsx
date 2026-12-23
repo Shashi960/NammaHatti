@@ -28,6 +28,10 @@ export default function CartCheckoutPage() {
   const { user } = useAuth();
   const { items, updateQuantity, removeItem, clearCart, subtotal, getShopsInCart } = useCart();
   const { currentLocation, hasCustomLocation, setCurrentLocation } = useLocation();
+  const [houseNameOrNumber, setHouseNameOrNumber] = useState('');
+  const [landmarkNote, setLandmarkNote] = useState('');
+  const [deliveryInstructions, setDeliveryInstructions] = useState('');
+  const [locationConfirmed, setLocationConfirmed] = useState(true);
 
   const [deliveryType, setDeliveryType] = useState<DeliveryType>('STANDARD');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('DEMO_ONLINE');
@@ -191,6 +195,11 @@ export default function CartCheckoutPage() {
       return;
     }
 
+    if (!locationConfirmed) {
+      setError('Please confirm your delivery address and map location before placing your order.');
+      return;
+    }
+
     if (minOrderViolations.length > 0) {
       const first = minOrderViolations[0];
       const reqMin = shopMetaMap[first.shopId]?.minOrderAmount || 0;
@@ -219,7 +228,11 @@ export default function CartCheckoutPage() {
             ...currentLocation,
             formattedAddress: currentLocation.formattedAddress || currentLocation.city || 'Delivery Location',
             city: currentLocation.city || 'Local Area',
+            landmark: landmarkNote.trim() || currentLocation.landmark || '',
           },
+          locationConfirmed,
+          deliveryHouseNameOrNumber: houseNameOrNumber.trim() || undefined,
+          deliveryInstructions: deliveryInstructions.trim() || undefined,
           deliveryType,
           paymentMethod,
           tipRupees,
@@ -316,6 +329,50 @@ export default function CartCheckoutPage() {
               >
                 {hasCustomLocation ? 'Change' : 'Select Location'}
               </button>
+            </div>
+
+            {/* Village-Friendly Address Details & Location Confirmation Notice */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  value={houseNameOrNumber}
+                  onChange={(e) => setHouseNameOrNumber(e.target.value)}
+                  placeholder="House Name / Number (optional)"
+                  className="rounded-lg border border-slate-200 px-3 py-2 text-xs focus:outline-none focus:border-[#0f766e]"
+                />
+                <input
+                  type="text"
+                  value={landmarkNote}
+                  onChange={(e) => setLandmarkNote(e.target.value)}
+                  placeholder="Nearby Landmark (e.g. Near Temple / Bus Stop)"
+                  className="rounded-lg border border-slate-200 px-3 py-2 text-xs focus:outline-none focus:border-[#0f766e]"
+                />
+              </div>
+              <input
+                type="text"
+                value={deliveryInstructions}
+                onChange={(e) => setDeliveryInstructions(e.target.value)}
+                placeholder="Delivery instructions for partner (optional)"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs focus:outline-none focus:border-[#0f766e]"
+              />
+              <label className="flex items-start gap-2.5 rounded-xl bg-amber-50/70 border border-amber-200 p-3 text-[11px] text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  data-testid="confirm-delivery-location-checkbox"
+                  checked={locationConfirmed}
+                  onChange={(e) => setLocationConfirmed(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-[#14532D] shrink-0"
+                />
+                <span className="space-y-1 leading-relaxed">
+                  <span className="block font-semibold text-slate-900">
+                    Please confirm your delivery address and map location. Your delivery partner will use this location to deliver your order. Incorrect location information may cause delivery delays or require additional assistance.
+                  </span>
+                  <span className="block text-slate-600">
+                    ದಯವಿಟ್ಟು ನಿಮ್ಮ ವಿತರಣಾ ವಿಳಾಸ ಮತ್ತು ನಕ್ಷೆಯಲ್ಲಿನ ಸ್ಥಳವನ್ನು ಖಚಿತಪಡಿಸಿ. ನಿಮ್ಮ ಆರ್ಡರ್ ಅನ್ನು ತಲುಪಿಸಲು ವಿತರಣಾ ಪಾಲುದಾರರು ಈ ಸ್ಥಳವನ್ನು ಬಳಸುತ್ತಾರೆ. ತಪ್ಪಾದ ಸ್ಥಳದ ಮಾಹಿತಿಯಿಂದ ವಿತರಣೆ ವಿಳಂಬವಾಗಬಹುದು.
+                  </span>
+                </span>
+              </label>
             </div>
 
             {/* Store-Grouped Cart Items */}

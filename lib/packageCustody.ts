@@ -388,12 +388,15 @@ export async function assignPickupPinsToOrderPackages(
     routePoolId: string;
     travellerTripId?: string;
     expiryHours?: number;
+    expiresAt?: Date;
+    now?: Date;
   },
   opt: Record<string, any> = {}
 ) {
   const pkgs = await ensurePackagesForOrder(params.order, opt);
-  const expiresAt = new Date(Date.now() + (params.expiryHours || 48) * 3600 * 1000);
-  const now = new Date();
+  const now = params.now || new Date();
+  const expiresAt =
+    params.expiresAt || new Date(now.getTime() + (params.expiryHours || 48) * 3600 * 1000);
   const orderId = params.order._id.toString();
 
   for (const pkg of pkgs) {

@@ -33,6 +33,7 @@ const ADMIN_NAV = [
   { label: 'Verification', href: '/admin/verification', icon: ShieldCheck },
   { label: 'Orders', href: '/admin/orders', icon: ClipboardList },
   { label: 'Route Pools', href: '/admin/route-pools', icon: Route },
+  { label: 'Reservations & Ops', href: '/admin/delivery-operations', icon: ClipboardList },
   { label: 'Finances & COD', href: '/admin/finances', icon: IndianRupee },
   { label: 'Risk Alerts', href: '/admin/risk-alerts', icon: ShieldAlert },
   { label: 'Disputes', href: '/admin/disputes', icon: AlertTriangle },

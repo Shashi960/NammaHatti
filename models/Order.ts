@@ -59,6 +59,9 @@ export interface IOrder extends Document {
   deliveryDeadlineAt?: Date;
   routePoolId?: string;
   travellerTripId?: string;
+  reservationId?: string;
+  pickupReservationExpiresAt?: Date;
+  assignmentMode?: 'ON_DEMAND' | 'TRIP_POOLED';
   travellerId?: string;
   travellerName?: string;
   paymentStatus: PaymentStatus;
@@ -181,6 +184,9 @@ const OrderSchema = new Schema<IOrder>(
     deliveryLocation: { type: LocationSubSchema, required: true },
     deliveryType: { type: String, enum: ['STANDARD', 'EXPRESS', 'URGENT'], default: 'STANDARD' },
     deliveryDeadlineAt: { type: Date, index: true },
+    reservationId: { type: String, index: true },
+    pickupReservationExpiresAt: { type: Date },
+    assignmentMode: { type: String, enum: ['ON_DEMAND', 'TRIP_POOLED'], default: 'ON_DEMAND' },
     routePoolId: { type: String, index: true },
     travellerTripId: { type: String, index: true },
     travellerId: { type: String, index: true },

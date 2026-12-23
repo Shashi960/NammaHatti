@@ -68,6 +68,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (parsed.data.locationConfirmed === false) {
+      return NextResponse.json(
+        { error: 'Please confirm your delivery address and map location before placing the order.' },
+        { status: 400 }
+      );
+    }
+
     const idempotencyKey =
       req.headers.get('idempotency-key')?.trim() || parsed.data.idempotencyKey?.trim() || undefined;
 

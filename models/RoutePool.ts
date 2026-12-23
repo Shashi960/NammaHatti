@@ -6,6 +6,9 @@ import { RoutePoolStatus, PickupStop } from '@/types/routePool';
 export interface IRoutePool extends Document {
   poolCode: string;
   travellerTripId?: string;
+  reservationId?: string;
+  pickupReservationExpiresAt?: Date;
+  assignmentMode?: 'ON_DEMAND' | 'TRIP_POOLED';
   travellerId?: string;
   travellerName?: string;
   origin: Location;
@@ -48,6 +51,9 @@ const RoutePoolSchema = new Schema<IRoutePool>(
   {
     poolCode: { type: String, required: true, unique: true, index: true },
     travellerTripId: { type: String, index: true },
+    reservationId: { type: String, index: true },
+    pickupReservationExpiresAt: { type: Date },
+    assignmentMode: { type: String, enum: ['ON_DEMAND', 'TRIP_POOLED'], default: 'ON_DEMAND' },
     travellerId: { type: String, index: true },
     travellerName: { type: String },
     origin: { type: LocationSubSchema, required: true },

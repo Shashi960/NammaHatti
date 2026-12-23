@@ -592,12 +592,12 @@ async function run() {
       await adminPage.click('button:has-text("Approve Partner")');
       await adminPage.waitForSelector('text=moved to VERIFIED', { timeout: 10000 });
 
-      // Approved Partner loads operational Partner Route Hub & requests locality change
+      // Approved Partner loads operational On-Demand Available Orders marketplace & requests locality change
       await pPage.goto(`${BASE_URL}/partner/home`, { waitUntil: 'domcontentloaded' });
-      await pPage.waitForSelector('a[href="/partner/trips/new"]', { timeout: 10000 });
+      await pPage.waitForSelector('[data-testid="partner-on-demand-home"]', { timeout: 10000 });
       assert(
-        await pPage.locator('a[href="/partner/trips/new"]').isVisible(),
-        'Approved partner unlocks operational Partner Route Hub and trip tools'
+        await pPage.locator('[data-testid="tab-available-orders"]').isVisible(),
+        'Approved partner unlocks operational On-Demand Available Orders marketplace'
       );
       await pPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'partner-approved.png'), fullPage: false });
 
