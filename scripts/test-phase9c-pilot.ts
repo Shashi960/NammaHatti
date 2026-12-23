@@ -287,6 +287,11 @@ async function run() {
         customerOrderingEnabled: true,
         urgentDeliveryEnabled: false,
         emergencyOrderingPause: false,
+        firstOrderFreeDeliveryEnabled: false,
+        freeDeliveryAboveSubtotalEnabled: true,
+        freeDeliveryThresholdRupees: 100,
+        platformCommissionPercent: 5,
+        distanceBasedPricingEnabled: false,
         reason: 'Disable urgent delivery tier check',
       },
     });
@@ -350,7 +355,8 @@ async function run() {
         paidCheckoutDup.status === 200 &&
         paidCheckoutDup.data?.idempotentReplay === true &&
         prodAfterCheckout?.stock === 19,
-      '[4 & 6] Paid <=₹100 standard order charges delivery fee + 0% commission on tip, and duplicate idempotencyKey decrements stock once'
+      '[4 & 6] Paid <=₹100 standard order charges delivery fee + 0% commission on tip, and duplicate idempotencyKey decrements stock once',
+      `st=${paidCheckout1.status} err=${paidCheckout1.data?.error} del=${order0?.deliveryFeePaise} tip=${order0?.tipPaise} plat=${order0?.platformFeePaise} dup=${paidCheckoutDup.status}:${paidCheckoutDup.data?.idempotentReplay} stock=${prodAfterCheckout?.stock}`
     );
 
     // [3] Pilot Mode: Emergency Ordering Pause blocks new checkout (503) while keeping existing order readable

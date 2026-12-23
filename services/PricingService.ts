@@ -819,7 +819,6 @@ export class PricingService implements IPricingService {
       const minCapped = Math.max(pf.minPaise || 0, rawPf);
       totalPlatformFeePaise = pf.maxPaise > 0 ? Math.min(pf.maxPaise, minCapped) : minCapped;
     } else if (
-      !params.rulesOverride?.customerPlatformFee &&
       rules.platformCommissionPercent > 0 &&
       !rules.distanceBasedPricingEnabled
     ) {
