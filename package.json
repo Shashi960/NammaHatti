@@ -27,7 +27,11 @@
     "test:phase9c": "tsx scripts/test-phase9c-pilot.ts",
     "test:browser": "tsx scripts/test-browser-roles.ts",
     "test:rebrand": "tsx scripts/test-nammapete-branding.ts",
-    "test:pricing": "tsx scripts/test-pricing.ts"
+    "test:pricing": "tsx scripts/test-pricing.ts",
+    "test:acid": "tsx scripts/test-phase10-qa.ts --mode=acid",
+    "test:concurrency": "tsx scripts/test-phase10-qa.ts --mode=concurrency",
+    "test:reliability": "tsx scripts/test-phase10-qa.ts --mode=reliability",
+    "test:performance": "tsx scripts/test-phase10-qa.ts --mode=performance"
   },
   "dependencies": {
     "@types/leaflet": "^1.9.23",

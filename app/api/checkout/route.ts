@@ -44,6 +44,7 @@ class CheckoutClientError extends Error {
 }
 
 export async function POST(req: NextRequest) {
+  let body: any = null;
   try {
     const auth = await requireAuthenticatedRequest(req);
     if (auth.errorResponse) return auth.errorResponse;
@@ -58,7 +59,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
+    body = await req.json();
     const parsed = checkoutSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -492,7 +493,7 @@ export async function POST(req: NextRequest) {
         const authoritativeCartSnapshot: any[] = [];
 
         const checkoutCode = await allocateUniqueCheckoutReference(async (code) => {
-          const exists = await CheckoutSessionModel.exists({ checkoutCode: code });
+          const exists = await CheckoutSessionModel.exists({ checkoutCode: code }).session(dbSession);
           return Boolean(exists);
         });
         const checkoutSessionObjectId = new (CheckoutSessionModel as any)()._id;
@@ -951,6 +952,30 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
     if (err?.code === 11000) {
+      if (typeof body?.idempotencyKey === 'string' || req.headers.get('idempotency-key')) {
+        const authCheck = await requireAuthenticatedRequest(req).catch(() => null);
+        const key = req.headers.get('idempotency-key')?.trim() || body?.idempotencyKey?.trim();
+        if (authCheck?.session?.userId && key) {
+          const committed: any = await CheckoutSessionModel.findOne({
+            customerId: authCheck.session.userId,
+            idempotencyKey: key,
+          }).lean();
+          if (committed) {
+            const committedOrders: any[] = await OrderModel.find({
+              _id: { $in: committed.orderIds || [] },
+            }).lean();
+            return NextResponse.json({
+              success: true,
+              idempotentReplay: true,
+              checkoutSessionId: committed._id.toString(),
+              checkoutCode: committed.checkoutCode,
+              orders: committedOrders.map((o) => toCustomerOrderDTO(o)),
+              totalAmount: committed.totalAmount,
+              totalAmountPaise: committed.totalAmountPaise,
+            });
+          }
+        }
+      }
       logEvent({
         level: 'warn',
         category: 'CHECKOUT',
@@ -959,6 +984,12 @@ export async function POST(req: NextRequest) {
       });
       return NextResponse.json(
         { error: 'Duplicate checkout submission detected' },
+        { status: 409 }
+      );
+    }
+    if (err?.code === 112 || /WriteConflict/i.test(String(err?.message || ''))) {
+      return NextResponse.json(
+        { error: 'Concurrent checkout conflict. Please retry.' },
         { status: 409 }
       );
     }

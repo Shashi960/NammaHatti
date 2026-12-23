@@ -239,6 +239,9 @@ const OrderSchema = new Schema<IOrder>(
 OrderSchema.index({ 'shopLocation.geoJSON': '2dsphere' });
 OrderSchema.index({ 'deliveryLocation.geoJSON': '2dsphere' });
 OrderSchema.index({ orderStatus: 1, travellerId: 1, deliveryDeadlineAt: 1 });
+OrderSchema.index({ customerId: 1, createdAt: -1 });
+OrderSchema.index({ shopId: 1, orderStatus: 1, createdAt: -1 });
+OrderSchema.index({ travellerId: 1, orderStatus: 1, createdAt: -1 });
 OrderSchema.index({ createdAt: -1 });
 
 export const OrderModel = mongoose.models.Order || mongoose.model<IOrder>('Order', OrderSchema);

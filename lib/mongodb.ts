@@ -108,9 +108,16 @@ export async function runWithTransaction<T>(
   const session = await mongoose.startSession();
   try {
     let txResult!: T;
-    await session.withTransaction(async () => {
-      txResult = await work(session);
-    });
+    await session.withTransaction(
+      async () => {
+        txResult = await work(session);
+      },
+      {
+        readConcern: { level: 'majority' },
+        writeConcern: { w: 'majority' },
+        readPreference: 'primary',
+      }
+    );
     return { result: txResult, transactional: true };
   } finally {
     await session.endSession();

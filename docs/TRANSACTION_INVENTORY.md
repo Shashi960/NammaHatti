@@ -1,0 +1,12 @@
+# NammaPete — ACID Transaction Inventory
+
+| Business Operation | API / Service | Affected Collections | Transaction Boundary | Session Propagation | Concurrency & Idempotency |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Multi-Shop Checkout** | `POST /api/checkout` | `Product`, `InventoryReservation`, `Order`, `Package`, `CustodyEvent`, `CheckoutSession`, `PromotionRedemption`, `BusinessRules`, `FinancialLedger` | `runWithTransaction` (majority R/W) | `opt = { session }` on all reads/writes | Conditional `stock >= qty`, unique `(customerId, idempotencyKey)`, unique promo lock, `$expr` budget cap |
+| **Order Cancellation** | `PATCH /api/orders/[id]/status` | `Order`, `Product`, `InventoryReservation`, `RoutePool`, `TravellerTrip`, `FinancialLedger` | `runWithTransaction` | `opt = { session }` | Conditional `stockRestored !== true`, state-machine validation, idempotent ledger `REV:` |
+| **Delivery Assignment** | `RouteMatchingService.acceptGroupedOrders` / `acceptPool` | `Order`, `TravellerTrip`, `RoutePool`, `Package`, `CustodyEvent` | `runWithTransaction` | `opt = { session }` | Conditional `travellerId: null`, atomic trip capacity decrement, `assignmentNonce` rotation |
+| **Pickup PIN Verify** | `POST /api/business/packages/[packageId]/verify-pickup` | `Package`, `CustodyEvent`, `Order`, `RoutePool` | `runWithTransaction` | `opt = { session }` | Failed attempt counter persisted outside failed tx; atomic `custodyState` transition |
+| **Delivery PIN Verify** | `POST /api/partner/packages/[packageId]/verify-delivery` & `POST /api/orders/[id]/verify-otp` | `Package`, `CustodyEvent`, `Order`, `RoutePool`, `TravellerTrip`, `FinancialLedger`, `CodRecord` | `runWithTransaction` | `opt = { session }` | Single-use `DELIVERED` lock, atomic `earningsRecognizedAt` lock, idempotent ledger `DEL:` |
+| **COD & Settlements** | `POST /api/partner/cod`, `POST /api/admin/cod`, `POST /api/admin/settlements` | `Order`, `CodRecord`, `SettlementRecord`, `FinancialLedger` | `runWithTransaction` | `opt = { session }` | Unique `idempotencyKey`, conditional state locks |
+| **Post-Delivery Tip** | `POST /api/orders/[id]/tip` | `Order`, `FinancialLedger` | `runWithTransaction` | `opt = { session }` | Conditional `postDeliveryTipPaise` lock (`$eq: 0`), `CHK_TIP:` idempotency |
+| **Schedule Activation** | `POST /api/partner/schedules/[id]/activate` | `RecurringCommuteSchedule`, `TravellerTrip` | `runWithTransaction` | `opt = { session }` | Partial unique index `uniq_schedule_trip_per_day`, `112`/`11000` -> `409 Conflict` |
