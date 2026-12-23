@@ -22,7 +22,8 @@ export function BrandLogo({
 }: BrandLogoProps) {
   const brandName = getBrandName();
   const iconDim = size === 'sm' ? 'h-7 w-7' : size === 'lg' ? 'h-11 w-11' : 'h-8 w-8 sm:h-9 sm:w-9';
-  const textSize = size === 'sm' ? 'text-base' : size === 'lg' ? 'text-2xl' : 'text-base sm:text-xl';
+  const knSize = size === 'sm' ? 'text-sm sm:text-base' : size === 'lg' ? 'text-xl sm:text-2xl' : 'text-sm sm:text-lg';
+  const enSize = size === 'sm' ? 'text-xs sm:text-sm' : size === 'lg' ? 'text-base sm:text-lg' : 'text-xs sm:text-sm';
   const isLight = variant === 'light';
 
   const roleBadgeText =
@@ -59,26 +60,24 @@ export function BrandLogo({
         />
       </span>
       <span className="flex flex-col leading-tight min-w-0 flex-1 overflow-hidden">
-        <span className="flex items-center gap-2 min-w-0">
+        <span className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <span
-            className={`${textSize} font-extrabold tracking-tight truncate ${
+            className={`${knSize} font-extrabold tracking-tight truncate ${
               isLight ? 'text-[#14532D]' : 'text-white'
             }`}
           >
-            {lang === 'kn' ? BRAND_IDENTITY.displayNameKn : brandName}
+            {BRAND_IDENTITY.displayNameKn}
           </span>
-          {showKannada && lang !== 'kn' && (
-            <span
-              className={`hidden sm:inline text-xs font-semibold ${
-                isLight ? 'text-[#087F8C]' : 'text-amber-200'
-              }`}
-            >
-              {BRAND_IDENTITY.displayNameKn}
-            </span>
-          )}
+          <span
+            className={`${enSize} font-bold tracking-tight truncate ${
+              isLight ? 'text-[#087F8C]' : 'text-amber-200'
+            }`}
+          >
+            {brandName}
+          </span>
           {roleBadgeText && (
             <span
-              className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${badgeColors}`}
+              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${badgeColors}`}
             >
               {roleBadgeText}
             </span>

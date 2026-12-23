@@ -58,5 +58,9 @@ export const BRAND_IDENTITY = {
 } as const;
 
 export function getBrandName(): string {
-  return process.env.NEXT_PUBLIC_BRAND_NAME || BRAND_IDENTITY.officialName;
+  const envName = process.env.NEXT_PUBLIC_BRAND_NAME?.trim();
+  if (!envName || /^(way ?basket|local ?mesh)$/i.test(envName)) {
+    return BRAND_IDENTITY.displayNameEn;
+  }
+  return envName;
 }

@@ -131,12 +131,14 @@ export function getSessionCookieOptions(maxAgeSeconds?: number) {
 }
 
 export function getBrandConfig() {
+  const envName = (process.env.NEXT_PUBLIC_BRAND_NAME || process.env.BRAND_NAME || '').trim();
+  const envTagline = (process.env.NEXT_PUBLIC_BRAND_TAGLINE || process.env.BRAND_TAGLINE || '').trim();
   return {
-    name: process.env.NEXT_PUBLIC_BRAND_NAME || process.env.BRAND_NAME || 'NammaPete',
+    name: !envName || /^(way ?basket|local ?mesh)$/i.test(envName) ? 'NammaPete' : envName,
     tagline:
-      process.env.NEXT_PUBLIC_BRAND_TAGLINE ||
-      process.env.BRAND_TAGLINE ||
-      'Local Shops. Local Journeys. Local Connections.',
+      !envTagline || /Smarter Routes/i.test(envTagline)
+        ? 'Local Shops. Local Journeys. Local Connections.'
+        : envTagline,
   };
 }
 

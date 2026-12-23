@@ -19,8 +19,8 @@ export function Footer() {
                 <img src={BRAND_ASSETS.icon} alt={brandName} className="h-full w-full object-contain" />
               </div>
               <div>
-                <span className="text-xl font-bold tracking-tight text-white block leading-none">{brandName}</span>
-                <span className="text-[11px] font-medium text-amber-200">{BRAND_IDENTITY.displayNameKn}</span>
+                <span className="text-lg font-extrabold tracking-tight text-white block leading-none">{BRAND_IDENTITY.displayNameKn}</span>
+                <span className="text-xs font-bold text-amber-200 block mt-0.5">{BRAND_IDENTITY.displayNameEn}</span>
               </div>
             </div>
             <p className="text-xs text-slate-400 leading-relaxed">
