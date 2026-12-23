@@ -31,7 +31,8 @@
     "test:acid": "tsx scripts/test-phase10-qa.ts --mode=acid",
     "test:concurrency": "tsx scripts/test-phase10-qa.ts --mode=concurrency",
     "test:reliability": "tsx scripts/test-phase10-qa.ts --mode=reliability",
-    "test:performance": "tsx scripts/test-phase10-qa.ts --mode=performance"
+    "test:performance": "tsx scripts/test-phase10-qa.ts --mode=performance",
+    "test:on-demand": "tsx scripts/test-on-demand-delivery.ts"
   },
   "dependencies": {
     "@types/leaflet": "^1.9.23",
