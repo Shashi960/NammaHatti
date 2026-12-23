@@ -123,7 +123,7 @@ check('Package labels use NammaPete brand while preserving WB-XXXXX & waybasket:
   assert.equal(buildPackageQrPayload('PK-TEST0001'), 'nammapete:pkg:PK-TEST0001');
   assert.equal(extractPackageIdFromQrOrManual('waybasket:pkg:PK-TEST0001'), 'PK-TEST0001');
   assert.equal(extractPackageIdFromQrOrManual('nammapete:pkg:PK-TEST0001'), 'PK-TEST0001');
-  assert.equal(toBusinessRulesDTO({ version: 1 }).supportEmail, 'support@nammapete.local');
+  assert.equal(toBusinessRulesDTO({ version: 1 })?.supportEmail, 'support@nammapete.local');
 });
 
 async function runAsyncChecks() {
