@@ -8,7 +8,7 @@ import { spawn, ChildProcess } from 'node:child_process';
 import mongoose from 'mongoose';
 import { connectDB, runWithTransaction } from '../lib/mongodb';
 import { hashPassword } from '../lib/auth';
-import { signSessionToken } from '../lib/session';
+import { createSessionToken } from '../lib/session';
 import { UserModel } from '../models/User';
 import { ShopModel } from '../models/Shop';
 import { ProductModel } from '../models/Product';
@@ -139,7 +139,7 @@ async function main() {
     createdUserIds.push(adminU._id.toString(), cust1._id.toString(), cust2._id.toString(), ownerU._id.toString(), part1._id.toString(), part2._id.toString());
 
     const signCookie = async (u: any) => {
-      const tok = await signSessionToken({
+      const tok = await createSessionToken({
         userId: u._id.toString(),
         email: u.email,
         name: u.name,
