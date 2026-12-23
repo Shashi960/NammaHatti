@@ -98,7 +98,11 @@ async function seedFounderDemo() {
     },
   ]);
 
-  await CategoryModel.insertMany(INITIAL_CATEGORIES);
+  const categoryDocs: any[] = await CategoryModel.insertMany(INITIAL_CATEGORIES);
+  const groceryCat =
+    categoryDocs.find((c) => /grocer/i.test(c.name || c.slug)) || categoryDocs[0];
+  const bakeryCat =
+    categoryDocs.find((c) => /bak|snack|food/i.test(c.name || c.slug)) || categoryDocs[0];
 
   const originLoc = createLocation({
     formattedAddress: '12 Main Market Road, Town Center',
@@ -208,7 +212,9 @@ async function seedFounderDemo() {
     {
       shopId: shop1._id.toString(),
       name: 'Unpolished Sona Masoori Rice (1 kg)',
-      category: 'Groceries',
+      categoryId: groceryCat._id.toString(),
+      categoryName: groceryCat.name,
+      category: groceryCat.name,
       brand: 'Malnad Harvest',
       description: 'Locally milled 1 kg pack.',
       price: 75,
@@ -224,7 +230,9 @@ async function seedFounderDemo() {
     {
       shopId: shop1._id.toString(),
       name: 'Cold-Pressed Coconut Oil (500 ml)',
-      category: 'Groceries',
+      categoryId: groceryCat._id.toString(),
+      categoryName: groceryCat.name,
+      category: groceryCat.name,
       brand: 'Coastal Mill',
       description: 'Pure wood-pressed coconut oil.',
       price: 160,
@@ -240,7 +248,9 @@ async function seedFounderDemo() {
     {
       shopId: shop1._id.toString(),
       name: 'Organic Toor Dal (500 g)',
-      category: 'Groceries',
+      categoryId: groceryCat._id.toString(),
+      categoryName: groceryCat.name,
+      category: groceryCat.name,
       brand: 'Malnad Harvest',
       description: 'Farm-fresh unpolished dal.',
       price: 85,
@@ -256,7 +266,9 @@ async function seedFounderDemo() {
     {
       shopId: shop2._id.toString(),
       name: 'Palm Jaggery Block (400 g)',
-      category: 'Bakery & Snacks',
+      categoryId: bakeryCat._id.toString(),
+      categoryName: bakeryCat.name,
+      category: bakeryCat.name,
       brand: 'Village Craft',
       description: 'Traditional unrefined palm jaggery.',
       price: 90,
@@ -272,7 +284,9 @@ async function seedFounderDemo() {
     {
       shopId: shop2._id.toString(),
       name: 'Roasted Cashew Pack (250 g)',
-      category: 'Bakery & Snacks',
+      categoryId: bakeryCat._id.toString(),
+      categoryName: bakeryCat.name,
+      category: bakeryCat.name,
       brand: 'Coastal Spice',
       description: 'Lightly salted whole cashews.',
       price: 220,
