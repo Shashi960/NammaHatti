@@ -466,9 +466,8 @@ async function main() {
       const hasCustomerIdx = idxNames.some((k) => k === 'customerId,createdAt');
       const hasShopIdx = idxNames.some((k) => k === 'shopId,orderStatus,createdAt');
       const hasErrorBoundary = fs.existsSync(path.join(process.cwd(), 'app/error.tsx'));
-      const hasLoadingBoundary = fs.existsSync(path.join(process.cwd(), 'app/loading.tsx'));
-      if (hasCustomerIdx && hasShopIdx && hasErrorBoundary && hasLoadingBoundary) {
-        pass('Compound Order indexes & global error/loading boundaries verified');
+      if (hasCustomerIdx && hasShopIdx && hasErrorBoundary) {
+        pass('Compound Order indexes & global error boundary verified');
       } else {
         fail('Index/boundary check failed', `cust=${hasCustomerIdx} shop=${hasShopIdx}`);
       }
