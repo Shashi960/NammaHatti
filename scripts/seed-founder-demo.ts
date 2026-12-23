@@ -374,7 +374,7 @@ async function seedFounderDemo() {
     remainingWeightKg: 12,
     maxPackages: 6,
     remainingPackages: 6,
-    status: 'UPCOMING',
+    status: 'PLANNED',
     routeDistanceKm: 7.4,
     routeDurationMinutes: 22,
     isEstimatedRoute: true,
