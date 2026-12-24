@@ -30,6 +30,7 @@ const PARTNER_FULL_NAV = [
   { label: 'My Trips', href: '/partner/trips', icon: Navigation },
   { label: 'Recurring Schedules', href: '/partner/schedules', icon: History },
   { label: 'Active Deliveries', href: '/partner/deliveries', icon: Truck },
+  { label: 'Assisted Tasks', href: '/partner/assisted', icon: Truck },
   { label: 'Delivery History', href: '/partner/history', icon: History },
   { label: 'Earnings', href: '/partner/earnings', icon: IndianRupee },
   { label: 'Verification', href: '/partner/verification', icon: ShieldCheck },

@@ -33,6 +33,7 @@ const ADMIN_NAV = [
   { label: 'Catalog Assist', href: '/admin/catalog', icon: ClipboardList },
   { label: 'Categories & Attrs', href: '/admin/categories', icon: Layers },
   { label: 'Master Catalog', href: '/admin/master-catalog', icon: Store },
+  { label: 'Assisted Shopping', href: '/admin/assisted-shopping', icon: ClipboardList },
   { label: 'Commuters', href: '/admin/commuters', icon: Users },
   { label: 'Verification', href: '/admin/verification', icon: ShieldCheck },
   { label: 'Orders', href: '/admin/orders', icon: ClipboardList },

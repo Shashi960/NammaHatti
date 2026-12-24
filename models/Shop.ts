@@ -51,6 +51,17 @@ export interface IShop extends Document {
   location: Location;
   rating: number | null;
   reviewCount: number;
+  managementMode: 'SELF_MANAGED' | 'ASSISTED';
+  assistedAuthorization?: {
+    authorizedByOwner: boolean;
+    authorizedAt?: Date;
+    adminUserId?: string;
+    allowedActions: string[];
+    expiresAt?: Date | null;
+    revokedAt?: Date | null;
+    revocationReason?: string;
+    history?: Array<Record<string, unknown>>;
+  };
   createdAt: Date;
   updatedAt: Date;
 }
@@ -124,6 +135,16 @@ const ShopSchema = new Schema<IShop>(
     location: { type: LocationSubSchema, required: true },
     rating: { type: Number, default: null },
     reviewCount: { type: Number, default: 0 },
+    managementMode: {
+      type: String,
+      enum: ['SELF_MANAGED', 'ASSISTED'],
+      default: 'SELF_MANAGED',
+      index: true,
+    },
+    assistedAuthorization: {
+      type: Schema.Types.Mixed,
+      default: null,
+    },
   },
   { timestamps: true }
 );

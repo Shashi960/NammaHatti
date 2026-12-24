@@ -174,6 +174,25 @@ export interface BusinessRulesConfig {
   reservationCooldownMinutes?: number; // default 15
   reservationAbuseExpiryThreshold?: number; // default 3
   onDemandServiceAreaMode?: 'CONFIGURED_SERVICE_AREA' | 'STRICT_PARTNER_RADIUS';
+  assistedShopping?: {
+    enabled: boolean;
+    assistedMerchantEnabled: boolean;
+    unregisteredMerchantEnabled: boolean;
+    mixedRequestsEnabled: boolean;
+    customerImageUploadsEnabled: boolean;
+    directCallingEnabled: boolean;
+    maxItemsPerRequest: number;
+    maxImagesPerItem: number;
+    maxPickupShops: number;
+    maxPurchaseAmountPaise: number;
+    maxOutstandingRequests: number;
+    quotationValidityMinutes: number;
+    assistedCollectionDeadlineMinutes: number;
+    fixedFeePaise: number;
+    additionalShopFeePaise: number;
+    dailyPurchaseBudgetPaise: number;
+    maxPerTaskAdvancePaise: number;
+  };
   supportEmail: string;
   supportPhone: string;
   supportHours: string;
@@ -444,4 +463,23 @@ export const DEFAULT_FOUNDER_DEMO_RULES: Partial<BusinessRulesConfig> = {
   reservationCooldownMinutes: 15,
   reservationAbuseExpiryThreshold: 3,
   onDemandServiceAreaMode: 'CONFIGURED_SERVICE_AREA',
+  assistedShopping: {
+    enabled: false,
+    assistedMerchantEnabled: false,
+    unregisteredMerchantEnabled: false,
+    mixedRequestsEnabled: false,
+    customerImageUploadsEnabled: true,
+    directCallingEnabled: true,
+    maxItemsPerRequest: 15,
+    maxImagesPerItem: 3,
+    maxPickupShops: 3,
+    maxPurchaseAmountPaise: 500000,
+    maxOutstandingRequests: 3,
+    quotationValidityMinutes: 120,
+    assistedCollectionDeadlineMinutes: 60,
+    fixedFeePaise: 0,
+    additionalShopFeePaise: 0,
+    dailyPurchaseBudgetPaise: 5000000,
+    maxPerTaskAdvancePaise: 500000,
+  },
 };

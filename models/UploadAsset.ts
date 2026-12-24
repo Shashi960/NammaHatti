@@ -1,7 +1,13 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
 export type UploadVisibility = 'public' | 'private';
-export type UploadPurpose = 'store_asset' | 'partner_profile' | 'partner_evidence';
+export type UploadPurpose =
+  | 'store_asset'
+  | 'partner_profile'
+  | 'partner_evidence'
+  | 'assisted_request_ref'
+  | 'assisted_request_thumb'
+  | 'assisted_receipt';
 
 export interface IUploadAsset extends Document {
   filename: string;
@@ -25,7 +31,14 @@ const UploadAssetSchema = new Schema<IUploadAsset>(
     partnerId: { type: String, default: '', index: true },
     purpose: {
       type: String,
-      enum: ['store_asset', 'partner_profile', 'partner_evidence'],
+      enum: [
+        'store_asset',
+        'partner_profile',
+        'partner_evidence',
+        'assisted_request_ref',
+        'assisted_request_thumb',
+        'assisted_receipt',
+      ],
       default: 'store_asset',
     },
     visibility: { type: String, enum: ['public', 'private'], required: true, default: 'public' },

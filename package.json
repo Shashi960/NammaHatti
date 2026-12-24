@@ -36,7 +36,8 @@
     "test:phase11": "tsx scripts/test-phase11.ts",
     "test:phase12": "tsx scripts/test-phase12.ts",
     "test:universal": "tsx scripts/test-universal-catalog.ts",
-    "test:pilot": "tsx scripts/test-phase13-pilot.ts"
+    "test:pilot": "tsx scripts/test-phase13-pilot.ts",
+    "test:assisted": "tsx scripts/test-assisted-shopping.ts"
   },
   "dependencies": {
     "@types/leaflet": "^1.9.23",
@@ -50,6 +51,7 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "recharts": "^2.15.0",
+    "sharp": "^0.35.6",
     "tailwind-merge": "^2.6.0",
     "zod": "^4.6.7"
   },

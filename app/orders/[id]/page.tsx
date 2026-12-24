@@ -7,6 +7,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { Order, OrderStatus } from '@/types/order';
 import { Badge } from '@/components/ui/Badge';
+import { OrderContactButton } from '@/components/calling/OrderContactButton';
 import { DeliveryMap } from '@/components/maps/DeliveryMap';
 import {
   ArrowLeft,
@@ -284,9 +285,19 @@ export default function OrderTrackingPage() {
 
       {/* STATE MACHINE PIPELINE VISUALIZER */}
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm space-y-4">
-        <h3 className="font-bold text-sm text-slate-900 border-b border-slate-100 pb-2">
-          Real-Time Delivery & Route Progress
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+          <h3 className="font-bold text-sm text-slate-900">
+            Real-Time Delivery & Route Progress
+          </h3>
+          {order.travellerId && ['TRAVELLER_ASSIGNED', 'PICKED_UP', 'OUT_FOR_DELIVERY'].includes(order.orderStatus) && (
+            <OrderContactButton
+              orderId={order._id}
+              target="partner"
+              labelEn="Call Partner"
+              labelKn="ಪಾಲುದಾರರಿಗೆ ಕರೆ ಮಾಡಿ"
+            />
+          )}
+        </div>
 
         <div className="relative py-2">
           {/* Stepper Grid */}
