@@ -34,6 +34,8 @@ const CUSTOMER_NAV = [
   { label: 'Shops', href: '/customer/shops', icon: Store, match: ['/customer/shops', '/shops'] },
   { label: 'Search', href: '/customer/search', icon: Search, match: ['/customer/search', '/search'] },
   { label: 'Requests', href: '/customer/requests', icon: ShoppingBag, match: ['/customer/requests'] },
+  { label: 'Offers', href: '/customer/offers', icon: ShoppingBag, match: ['/customer/offers'] },
+  { label: 'Favorites', href: '/customer/favorites', icon: Store, match: ['/customer/favorites'] },
   { label: 'My Orders', href: '/customer/orders', icon: Package, match: ['/customer/orders', '/orders'] },
   { label: 'Profile', href: '/customer/profile', icon: User, match: ['/customer/profile'] },
   { label: 'Support', href: '/customer/support', icon: HelpCircle, match: ['/customer/support', '/help'] },

@@ -18,6 +18,7 @@ import { pricingService } from '@/services/PricingService';
 import { paymentService } from '@/services/PaymentService';
 import { financialLedgerService } from '@/services/FinancialLedgerService';
 import { notificationService } from '@/services/NotificationService';
+import { offerService } from '@/services/OfferService';
 import { createLocation } from '@/types/location';
 import { haversineDistanceKm } from '@/services/MapService';
 import { checkSharedRateLimit, getClientIp } from '@/lib/security';
@@ -335,6 +336,7 @@ export async function POST(req: NextRequest) {
           subtotalPaise: number;
           distanceKm: number;
           totalWeightKg: number;
+          shopOffer: { offerId: string; title: string; discountPaise: number } | null;
         }> = [];
 
         for (const [shopId, lineItems] of shopGroups.entries()) {
@@ -345,6 +347,12 @@ export async function POST(req: NextRequest) {
           if (!isStorePubliclyOrderable(shop)) {
             throw new CheckoutClientError(
               `Shop "${shop.businessName}" is not verified to accept orders`,
+              400
+            );
+          }
+          if (shop.isTemporarilyClosed === true || shop.acceptingOrders === false) {
+            throw new CheckoutClientError(
+              `Shop "${shop.businessName}" is currently closed or not accepting new orders`,
               400
             );
           }
@@ -369,6 +377,17 @@ export async function POST(req: NextRequest) {
             0
           );
 
+          const shopOffer = await offerService.evaluateBestOfferForShopCart({
+            shopId,
+            customerId: session.userId,
+            items: lineItems.map((l) => ({
+              productId: l.dbProduct._id.toString(),
+              categoryId: l.dbProduct.categoryId,
+              unitPricePaise: l.unitPricePaise,
+              quantity: l.quantity,
+            })),
+          });
+
           loadedShopEntries.push({
             shopId,
             shop,
@@ -376,6 +395,9 @@ export async function POST(req: NextRequest) {
             subtotalPaise,
             distanceKm,
             totalWeightKg: Math.round(totalWeightKg * 100) / 100,
+            shopOffer: shopOffer
+              ? { offerId: shopOffer.offerId, title: shopOffer.title, discountPaise: shopOffer.discountPaise }
+              : null,
           });
         }
 
@@ -645,6 +667,22 @@ export async function POST(req: NextRequest) {
                 opt
               );
             }
+            const lowThreshold = Number(updatedProd.lowStockThreshold ?? 5);
+            if (updatedProd.stock <= lowThreshold && !updatedProd.lastLowStockAlertAt && shop.ownerId) {
+              await ProductModel.updateOne(
+                { _id: prodId },
+                { $set: { lastLowStockAlertAt: new Date() } },
+                opt
+              );
+              pendingNotifications.push({
+                userId: shop.ownerId,
+                title: `Low Stock Alert: ${updatedProd.name}`,
+                message: `Only ${updatedProd.stock} ${updatedProd.unit || 'unit'}(s) left in ${shop.businessName}.`,
+                type: 'ORDER_PLACED',
+                entityType: 'ORDER',
+                entityId: prodId,
+              });
+            }
           }
 
           // Process payment (Demo/COD adapter only; live PSP disabled until configured)
@@ -745,11 +783,19 @@ export async function POST(req: NextRequest) {
                 tipPaise: feeCalc.tipPaise,
                 tipAllocationRule: feeCalc.tipAllocationRule,
                 shopCommissionPaise: feeCalc.shopCommissionPaise,
-                shopNetPayablePaise: feeCalc.shopNetPayablePaise,
+                shopNetPayablePaise: Math.max(
+                  0,
+                  feeCalc.shopNetPayablePaise - (entry.shopOffer?.discountPaise || 0)
+                ),
                 travellerEarnings: feeCalc.travellerEarnings,
                 travellerEarningsPaise: feeCalc.travellerEarningsPaise,
-                total: fromPaise(feeCalc.customerPayableWithTipPaise),
-                totalPaise: feeCalc.customerPayableWithTipPaise,
+                total: fromPaise(
+                  Math.max(0, feeCalc.customerPayableWithTipPaise - (entry.shopOffer?.discountPaise || 0))
+                ),
+                totalPaise: Math.max(
+                  0,
+                  feeCalc.customerPayableWithTipPaise - (entry.shopOffer?.discountPaise || 0)
+                ),
                 isUrgentDedicated: quote.isUrgentDedicated,
                 allowRoutePooling: quote.allowRoutePooling,
                 codStatus: paymentMethod === 'COD' ? 'PAYMENT_PENDING' : undefined,
@@ -776,6 +822,21 @@ export async function POST(req: NextRequest) {
             ],
             opt
           );
+
+          if (entry.shopOffer && entry.shopOffer.discountPaise > 0) {
+            await offerService.redeemOfferInTransaction(
+              {
+                offerId: entry.shopOffer.offerId,
+                shopId: entry.shopId,
+                customerId: session.userId,
+                checkoutSessionId: checkoutSessionIdStr,
+                orderId: createdOrder._id.toString(),
+                discountPaise: entry.shopOffer.discountPaise,
+                idempotencyKey,
+              },
+              opt
+            );
+          }
 
           await financialLedgerService.recordCheckoutOrderEntries(
             {

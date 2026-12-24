@@ -1,4 +1,5 @@
 import { NotificationModel } from '@/models/Notification';
+import { NotificationAnnouncementModel } from '@/models/NotificationAnnouncement';
 import { Notification, NotificationType } from '@/types/notification';
 
 export interface CreateNotificationInput {
@@ -10,6 +11,10 @@ export interface CreateNotificationInput {
   entityType?: 'ORDER' | 'TRIP' | 'ROUTE_POOL' | 'SHOP' | 'KYC' | 'PRODUCT_REQUEST' | 'SETTLEMENT' | 'RISK';
   entityId?: string;
   dedupeKey?: string;
+  category?: 'TRANSACTIONAL' | 'PROMOTIONAL' | 'SYSTEM';
+  priority?: 'LOW' | 'NORMAL' | 'HIGH';
+  actionUrl?: string;
+  expiresAt?: Date;
 }
 
 const PIN_PATTERN = /\b(?:pickup\s*pin|delivery\s*pin|otp)\s*[:=#-]?\s*\d{4,6}\b/gi;
@@ -51,6 +56,10 @@ export class InAppNotificationService implements INotificationService {
     }
 
     try {
+      const safeActionUrl =
+        input.actionUrl && input.actionUrl.startsWith('/') && !input.actionUrl.startsWith('//')
+          ? input.actionUrl.slice(0, 200)
+          : '';
       const doc = await NotificationModel.create({
         userId: input.userId,
         roleScope: input.roleScope || 'ALL',
@@ -59,6 +68,11 @@ export class InAppNotificationService implements INotificationService {
         type: input.type,
         entityType: input.entityType,
         entityId: input.entityId,
+        category: input.category || 'TRANSACTIONAL',
+        priority: input.priority || 'NORMAL',
+        actionUrl: safeActionUrl,
+        status: 'ACTIVE',
+        ...(input.expiresAt ? { expiresAt: input.expiresAt } : {}),
         ...(input.dedupeKey ? { dedupeKey: input.dedupeKey } : {}),
         isRead: false,
       });
@@ -75,29 +89,83 @@ export class InAppNotificationService implements INotificationService {
     }
   }
 
-  async getUserNotifications(userId: string, limit: number = 30): Promise<Notification[]> {
-    const docs: any[] = await NotificationModel.find({ userId })
+  async getUserNotifications(userId: string, limit: number = 30, now: Date = new Date()): Promise<Notification[]> {
+    const docs: any[] = await NotificationModel.find({
+      userId,
+      status: { $ne: 'SUPPRESSED' },
+      $or: [{ expiresAt: null }, { expiresAt: { $exists: false } }, { expiresAt: { $gt: now } }],
+    })
       .sort({ createdAt: -1 })
       .limit(Math.min(Math.max(1, limit), 100))
       .lean();
     return docs as unknown as Notification[];
   }
 
-  async getUnreadCount(userId: string): Promise<number> {
-    return NotificationModel.countDocuments({ userId, isRead: false });
+  async getUnreadCount(userId: string, now: Date = new Date()): Promise<number> {
+    return NotificationModel.countDocuments({
+      userId,
+      isRead: false,
+      status: { $ne: 'SUPPRESSED' },
+      $or: [{ expiresAt: null }, { expiresAt: { $exists: false } }, { expiresAt: { $gt: now } }],
+    });
   }
 
   async markAsRead(notificationId: string, userId: string): Promise<boolean> {
     const res = await NotificationModel.updateOne(
       { _id: notificationId, userId },
-      { $set: { isRead: true } }
+      { $set: { isRead: true, readAt: new Date() } }
     );
     return res.modifiedCount > 0;
   }
 
   async markAllAsRead(userId: string): Promise<boolean> {
-    const res = await NotificationModel.updateMany({ userId, isRead: false }, { isRead: true });
+    const res = await NotificationModel.updateMany({ userId, isRead: false }, { isRead: true, readAt: new Date() });
     return res.modifiedCount > 0;
+  }
+
+  async invalidateOfferNotifications(offerId: string): Promise<void> {
+    await Promise.all([
+      NotificationModel.updateMany(
+        { entityId: offerId, category: 'PROMOTIONAL' },
+        { $set: { status: 'SUPPRESSED' } }
+      ),
+      NotificationAnnouncementModel.updateMany(
+        { sourceOfferId: offerId },
+        { $set: { status: 'SUPPRESSED' } }
+      ),
+    ]);
+  }
+
+  /**
+   * Bounded idempotent cleanup of ONLY expired/suppressed PROMOTIONAL notifications.
+   * Never deletes transactional order records, financial ledger entries, or offer redemption history.
+   */
+  async cleanupExpiredNotifications(opts?: { limit?: number; now?: Date }): Promise<{ deletedCount: number }> {
+    const now = opts?.now || new Date();
+    const limit = Math.min(500, Math.max(1, opts?.limit || 200));
+
+    const expiredIds: any[] = await NotificationModel.find({
+      category: 'PROMOTIONAL',
+      $or: [{ expiresAt: { $lte: now } }, { status: 'SUPPRESSED' }],
+    })
+      .select('_id')
+      .limit(limit)
+      .lean();
+
+    let deletedCount = 0;
+    if (expiredIds.length > 0) {
+      const res = await NotificationModel.deleteMany({
+        _id: { $in: expiredIds.map((d) => d._id) },
+      });
+      deletedCount += res.deletedCount || 0;
+    }
+
+    await NotificationAnnouncementModel.updateMany(
+      { status: 'ACTIVE', expiresAt: { $lte: now } },
+      { $set: { status: 'EXPIRED' } }
+    );
+
+    return { deletedCount };
   }
 }
 
