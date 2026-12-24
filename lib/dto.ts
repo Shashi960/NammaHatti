@@ -154,9 +154,17 @@ export function toCategoryDTO(cat: any) {
   return {
     _id: stringifyId(cat._id),
     name: cat.name,
+    nameEn: cat.nameEn || cat.name,
+    nameKn: cat.nameKn || '',
     slug: cat.slug,
     description: cat.description || '',
     iconName: cat.iconName || 'Package',
+    imageUrl: cat.imageUrl || '',
+    parentSlug: cat.parentSlug || null,
+    displayOrder: typeof cat.displayOrder === 'number' ? cat.displayOrder : 100,
+    searchAliases: Array.isArray(cat.searchAliases) ? cat.searchAliases : [],
+    applicableTemplateIds: Array.isArray(cat.applicableTemplateIds) ? cat.applicableTemplateIds : [],
+    attributeSchemaVersion: cat.attributeSchemaVersion || 1,
     isActive: Boolean(cat.isActive),
   };
 }

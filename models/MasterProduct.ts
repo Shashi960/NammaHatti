@@ -36,6 +36,10 @@ export interface IMasterProduct extends Document {
   searchAliases: string[];
   transliterationAliases: string[];
   verifiedMrpPaise?: number;
+  productFamilyId?: string;
+  attributes?: Record<string, unknown>;
+  attributeSchemaVersion?: number;
+  variantSignature?: string;
   source: string;
   verificationStatus: MasterProductVerificationStatus;
   normalizedName: string;
@@ -72,6 +76,10 @@ const MasterProductSchema = new Schema<IMasterProduct>(
     searchAliases: { type: [String], default: [] },
     transliterationAliases: { type: [String], default: [] },
     verifiedMrpPaise: { type: Number, min: 0 },
+    productFamilyId: { type: String, default: '', trim: true, index: true },
+    attributes: { type: Schema.Types.Mixed, default: {} },
+    attributeSchemaVersion: { type: Number, default: 1 },
+    variantSignature: { type: String, default: '', trim: true },
     source: { type: String, default: 'ADMIN_VERIFIED', maxlength: 120 },
     verificationStatus: {
       type: String,

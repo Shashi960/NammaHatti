@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import { connectDB } from '@/lib/mongodb';
 import { ProductModel } from '@/models/Product';
+import { CategoryAttributeModel } from '@/models/CategoryAttribute';
+import { validateProductAttributes } from '@/lib/catalog/attributeEngine';
 import { ShopModel } from '@/models/Shop';
 import { productSchema } from '@/schemas/index';
 import { getAuthenticatedSession, requireAuthenticatedRequest } from '@/lib/auth';
@@ -18,6 +20,7 @@ import { evaluateProductDeliveryEligibility } from '@/lib/deliveryEligibility';
 import { haversineDistanceKm } from '@/services/MapService';
 import { toProductDTO, toPublicShopDTO } from '@/lib/dto';
 import { expandBilingualSearchTokens } from '@/lib/bilingualSearch';
+import { isSafeAttributeKey } from '@/lib/catalog/attributeEngine';
 
 export const dynamic = 'force-dynamic';
 
@@ -227,6 +230,20 @@ export async function GET(req: NextRequest) {
     }
     if (categoryId && categoryId !== 'all') {
       baseMatch.categoryId = categoryId;
+    }
+
+    // Bounded customer category-specific attribute filters (attr_<key>=<val>, max 5)
+    let custAttrCount = 0;
+    for (const [k, v] of url.searchParams.entries()) {
+      if (!k.startsWith('attr_') || !v.trim()) continue;
+      if (custAttrCount >= 5) break;
+      const attrKey = k.slice(5).toLowerCase();
+      if (!isSafeAttributeKey(attrKey)) continue;
+      const valTrim = v.trim();
+      baseMatch[`attributes.${attrKey}`] = /^\d+(\.\d+)?$/.test(valTrim)
+        ? Number(valTrim)
+        : { $regex: `^${escapeRegex(valTrim, 80)}$`, $options: 'i' };
+      custAttrCount++;
     }
     if (brandEscaped && brandRaw.toLowerCase() !== 'all') {
       baseMatch.brand = { $regex: `^${brandEscaped}$`, $options: 'i' };
@@ -473,6 +490,22 @@ export async function POST(req: NextRequest) {
       availability = 'LOW_STOCK';
     }
 
+    let validatedAttributes: Record<string, unknown> = {};
+    if (body?.attributes !== undefined) {
+      const defs = await CategoryAttributeModel.find({
+        categorySlug: parsed.data.categoryId.toLowerCase(),
+        isActive: true,
+      }).lean();
+      const attrCheck = validateProductAttributes(defs as any[], body.attributes);
+      if (!attrCheck.valid) {
+        return NextResponse.json(
+          { error: attrCheck.errors[0] || 'Invalid category attributes', details: attrCheck.errors },
+          { status: 400 }
+        );
+      }
+      validatedAttributes = attrCheck.sanitized;
+    }
+
     const product = await ProductModel.create({
       shopId,
       name: parsed.data.name,
@@ -485,6 +518,7 @@ export async function POST(req: NextRequest) {
       searchAliases: parsed.data.searchAliases || [],
       transliterationAliases: parsed.data.transliterationAliases || [],
       variant: parsed.data.variant || '',
+      attributes: validatedAttributes,
       barcode: parsed.data.barcode || '',
       masterProductId: parsed.data.masterProductId || '',
       lowStockThreshold: parsed.data.lowStockThreshold ?? 5,

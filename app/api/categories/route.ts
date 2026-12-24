@@ -3,16 +3,19 @@ import { connectDB } from '@/lib/mongodb';
 import { CategoryModel } from '@/models/Category';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { INITIAL_CATEGORIES } from '@/lib/categories';
+import { UNIVERSAL_CATEGORIES } from '@/lib/catalog/universalCategories';
 import { toCategoryDTO } from '@/lib/dto';
 
 export async function GET() {
   try {
     await connectDB();
-    let categories = await CategoryModel.find({ isActive: true }).sort({ name: 1 }).lean();
+    let categories = await CategoryModel.find({ isActive: true }).sort({ displayOrder: 1, name: 1 }).lean();
 
     if (!categories.length) {
-      await CategoryModel.insertMany(INITIAL_CATEGORIES);
-      categories = await CategoryModel.find({ isActive: true }).sort({ name: 1 }).lean();
+      await CategoryModel.insertMany(
+        UNIVERSAL_CATEGORIES.length ? UNIVERSAL_CATEGORIES : INITIAL_CATEGORIES
+      );
+      categories = await CategoryModel.find({ isActive: true }).sort({ displayOrder: 1, name: 1 }).lean();
     }
 
     return NextResponse.json({

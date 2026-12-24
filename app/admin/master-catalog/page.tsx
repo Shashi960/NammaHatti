@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { Plus, Download, CheckCircle2, AlertTriangle, Archive, Search } from 'lucide-react';
+import { DynamicAttributeFields } from '@/components/catalog/DynamicAttributeFields';
 
 export default function AdminMasterCatalogPage() {
   const [items, setItems] = useState<any[]>([]);
@@ -21,6 +22,8 @@ export default function AdminMasterCatalogPage() {
   const [variant, setVariant] = useState('');
   const [barcode, setBarcode] = useState('');
   const [aliases, setAliases] = useState('');
+  const [attributes, setAttributes] = useState<Record<string, any>>({});
+  const [categoriesList, setCategoriesList] = useState<any[]>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -28,10 +31,15 @@ export default function AdminMasterCatalogPage() {
       const qs = new URLSearchParams({ limit: '50' });
       if (search.trim()) qs.set('search', search.trim());
       if (statusFilter !== 'all') qs.set('verificationStatus', statusFilter);
-      const [res, subRes] = await Promise.all([
+      const [res, subRes, catRes] = await Promise.all([
         fetch(`/api/admin/master-catalog?${qs.toString()}`, { cache: 'no-store' }),
         fetch('/api/admin/catalog/submissions?status=PENDING_REVIEW', { cache: 'no-store' }),
+        fetch('/api/categories', { cache: 'no-store' }),
       ]);
+      if (catRes.ok) {
+        const cd = await catRes.json();
+        setCategoriesList(cd.categories || []);
+      }
       const d = await res.json();
       if (res.ok) {
         setItems(d.items || []);
@@ -67,6 +75,7 @@ export default function AdminMasterCatalogPage() {
         variant,
         barcode,
         searchAliases: aliases.split(',').map((s) => s.trim()).filter(Boolean),
+        attributes,
         verificationStatus: 'VERIFIED',
       }),
     });
@@ -81,6 +90,7 @@ export default function AdminMasterCatalogPage() {
     setVariant('');
     setBarcode('');
     setAliases('');
+    setAttributes({});
     await load();
   };
 
@@ -133,16 +143,21 @@ export default function AdminMasterCatalogPage() {
           <input required value={nameEn} onChange={(e) => setNameEn(e.target.value)} placeholder="English Name (e.g. Tata Salt)" className="rounded-lg border border-slate-200 px-3 py-2" />
           <input value={nameKn} onChange={(e) => setNameKn(e.target.value)} placeholder="Kannada Name (e.g. ಟಾಟಾ ಉಪ್ಪು)" className="rounded-lg border border-slate-200 px-3 py-2" />
           <input value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="Brand (optional)" className="rounded-lg border border-slate-200 px-3 py-2" />
-          <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 bg-white">
-            <option value="grocery">Grocery &amp; Provisions</option>
-            <option value="snacks">Biscuits, Snacks &amp; Chocolates</option>
-            <option value="personal-care">Personal Care</option>
-            <option value="household">Household Cleaning</option>
-            <option value="vegetables">Vegetables &amp; Fruits</option>
-            <option value="dairy">Dairy &amp; Beverages</option>
-            <option value="stationery">Stationery</option>
-            <option value="bakery">Bakery Products</option>
-            <option value="pooja">Pooja Essentials</option>
+          <select value={categoryId} onChange={(e) => { setCategoryId(e.target.value); setAttributes({}); }} className="rounded-lg border border-slate-200 px-3 py-2 bg-white">
+            {categoriesList.length > 0 ? (
+              categoriesList.map((c: any) => (
+                <option key={c.slug} value={c.slug}>
+                  {c.parentSlug ? `↳ ${c.nameEn || c.name}` : c.nameEn || c.name}
+                </option>
+              ))
+            ) : (
+              <>
+                <option value="groceries">Grocery &amp; Provisions</option>
+                <option value="clothing">Clothing</option>
+                <option value="electrical">Electrical</option>
+                <option value="automobile">Automobile Spare Parts</option>
+              </>
+            )}
           </select>
           <input value={packageSize} onChange={(e) => setPackageSize(e.target.value)} placeholder="Package Size (e.g. 1 kg)" className="rounded-lg border border-slate-200 px-3 py-2" />
           <select value={unit} onChange={(e) => setUnit(e.target.value)} className="rounded-lg border border-slate-200 px-3 py-2 bg-white">
@@ -161,6 +176,7 @@ export default function AdminMasterCatalogPage() {
           <input value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="Barcode (optional)" className="rounded-lg border border-slate-200 px-3 py-2" />
           <input value={aliases} onChange={(e) => setAliases(e.target.value)} placeholder="Search Aliases (uppu, salt)" className="rounded-lg border border-slate-200 px-3 py-2" />
         </div>
+        <DynamicAttributeFields categorySlug={categoryId} values={attributes} onChange={setAttributes} />
         <button type="submit" className="px-4 py-2 rounded-xl bg-[#F97316] text-white text-xs font-bold">
           Add to Master Catalog
         </button>

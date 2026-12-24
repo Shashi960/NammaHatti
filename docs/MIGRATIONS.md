@@ -248,3 +248,11 @@ npx tsx scripts/migrations/009-phase9b-stageb.ts --apply
 
 
 
+
+
+---
+
+## Migration 013 & Migration 014 (Phase 12 & Universal Catalog Extension)
+- **`scripts/migrations/013-phase12-master-catalog.ts`**: Syncs `MasterProduct` and `ShopTemplate` indexes, creates `uniq_shop_master_product`, and backfills additive `isDraft: false` and `catalogSubmissionStatus: 'NONE'` on existing `Product` records. Dry-run by default; `--apply` is idempotent.
+- **`scripts/migrations/014-phase12-universal-catalog.ts`**: Upserts 24 universal categories + subcategories (`UNIVERSAL_CATEGORIES`), seeds `CategoryAttribute` definitions (`$setOnInsert` only so admin edits are preserved), syncs `CategoryAttribute` indexes, and backfills additive `attributeSchemaVersion: 1` on existing `Product` records without altering existing grocery products or orders.
+  - **Backup & Rollback:** Always run `scripts/db-backup.ts` before `--apply`; rollback by restoring the pre-migration snapshot or dropping `CategoryAttribute` / `attributeSchemaVersion` if reverting to pre-extension code.

@@ -53,6 +53,8 @@ function ProductSearchContent() {
 
   const [categories, setCategories] = useState<any[]>([]);
   const [availableBrands, setAvailableBrands] = useState<string[]>([]);
+  const [filterableAttrs, setFilterableAttrs] = useState<any[]>([]);
+  const [attrFilters, setAttrFilters] = useState<Record<string, string>>({});
   const [products, setProducts] = useState<MarketplaceProduct[]>([]);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
@@ -80,6 +82,7 @@ function ProductSearchContent() {
     setQueryInput(q);
     setDebouncedQuery(q);
     setCategory(cat);
+    setAttrFilters({});
     setShopId(sId);
     setDiscountOnly(disc);
     if (m === 'all' || m === 'nearby') setMode(m);
@@ -132,6 +135,9 @@ function ProductSearchContent() {
       if (maxPrice.trim()) params.set('maxPrice', maxPrice.trim());
       if (inStockOnly) params.set('inStockOnly', 'true');
       if (discountOnly) params.set('discountOnly', 'true');
+      for (const [ak, av] of Object.entries(attrFilters)) {
+        if (av.trim()) params.set(`attr_${ak}`, av.trim());
+      }
 
       const res = await fetch(`/api/products?${params.toString()}`, {
         signal: controller.signal,
@@ -166,6 +172,23 @@ function ProductSearchContent() {
   };
 
   useEffect(() => {
+    if (!category || category === 'all') {
+      setFilterableAttrs([]);
+      setAttrFilters({});
+      return;
+    }
+    fetch(`/api/categories/${encodeURIComponent(category)}/attributes`)
+      .then((r) => r.json())
+      .then((d) => {
+        const list = Array.isArray(d.attributes)
+          ? d.attributes.filter((a: any) => a.filterable && a.isActive)
+          : [];
+        setFilterableAttrs(list);
+      })
+      .catch(() => setFilterableAttrs([]));
+  }, [category]);
+
+  useEffect(() => {
     void loadProducts();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -175,6 +198,7 @@ function ProductSearchContent() {
     radiusKm,
     debouncedQuery,
     category,
+    attrFilters,
     shopId,
     brand,
     minPrice,
@@ -431,6 +455,41 @@ function ProductSearchContent() {
                 />
                 <span>In Stock</span>
               </label>
+
+              {filterableAttrs.map((attr) =>
+                attr.allowedValues?.length > 0 ? (
+                  <select
+                    key={attr.attributeKey}
+                    value={attrFilters[attr.attributeKey] || ''}
+                    onChange={(e) => {
+                      setAttrFilters((prev) => ({ ...prev, [attr.attributeKey]: e.target.value }));
+                      setPage(1);
+                    }}
+                    className="bg-emerald-50 border border-[#A3B8A5] rounded-lg px-2 py-1 font-semibold text-[#14532D]"
+                    data-testid={`attr-filter-${attr.attributeKey}`}
+                  >
+                    <option value="">All {attr.labelEn}</option>
+                    {attr.allowedValues.map((opt: string) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    key={attr.attributeKey}
+                    type="text"
+                    placeholder={attr.labelEn}
+                    value={attrFilters[attr.attributeKey] || ''}
+                    onChange={(e) => {
+                      setAttrFilters((prev) => ({ ...prev, [attr.attributeKey]: e.target.value }));
+                      setPage(1);
+                    }}
+                    className="w-28 bg-emerald-50 border border-[#A3B8A5] rounded-lg px-2 py-1 text-xs"
+                    data-testid={`attr-filter-${attr.attributeKey}`}
+                  />
+                )
+              )}
 
               <label className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-semibold text-slate-700 cursor-pointer">
                 <input

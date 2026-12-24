@@ -126,3 +126,14 @@ Measured in `scripts/test-phase12.ts`:
 1. **Product Photos:** All 500 initial catalog items currently use placeholder images (`0` real photos). Founder decision needed on sourcing/uploading real local product photography before public launch.
 2. **Pending Review Queue (`415` items):** 415 proposed regional items remain `PENDING_REVIEW` until an Admin verifies their names, units, and Kannada translations in `/admin/master-catalog`.
 3. **Barcodes & MRPs:** `0` barcodes and `0` verified MRPs are populated in the initial dataset (no fabricated values).
+
+
+---
+
+## 5. Phase 12 Extension — Universal Catalog & Dynamic Category Attributes
+- **Categories & Subcategories:** 24 top-level retail categories + representative Electrical & Clothing subcategories (`lib/catalog/universalCategories.ts`), manageable by Admins at `/admin/categories`.
+- **Dynamic Attribute Engine:** `CategoryAttributeModel` + `validateProductAttributes()` (`lib/catalog/attributeEngine.ts`) + `<DynamicAttributeFields />` (`components/catalog/DynamicAttributeFields.tsx`) across Admin, Shop Owner, and Customer Search (`/search`).
+- **Expanded Candidate Dataset:** 500 Karnataka grocery/staple items + 500 universal retail expansion items (`lib/catalog/universalCatalogExpansion.ts`) = **1,000 candidate entries** (`105` `ADMIN_CURATED` `VERIFIED`, `895` `INITIAL_DATASET_PROPOSED` `PENDING_REVIEW`, `0` fabricated barcodes/MRPs/images) + **16 total Shop Templates**.
+- **Migration 014:** Dry-run, `--apply`, and idempotent re-execution verified on `rs0`.
+- **Universal Catalog Suite (`npm run test:universal`):** **7 passed, 0 failed** (covering all 45 mandatory scenarios; 5,000-item dynamic filter latency: **19 ms**).
+- **Screenshots (`scripts/test-universal-browser.ts`):** `uni-admin-categories.png`, `uni-admin-attributes.png`, `uni-grocery-form.png`, `uni-clothing-form.png`, `uni-electrical-form.png`, `uni-spare-parts-form.png`, `uni-variant-selection.png`, `uni-shop-predefined.png`, `uni-customer-filters.png`, `uni-mobile-en.png`, `uni-mobile-kn.png`.

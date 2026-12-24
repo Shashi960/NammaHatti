@@ -13,6 +13,8 @@ export interface IProduct extends Document {
   searchAliases?: string[];
   transliterationAliases?: string[];
   variant?: string;
+  attributes?: Record<string, unknown>;
+  attributeSchemaVersion?: number;
   barcode?: string;
   masterProductId?: string;
   isDraft?: boolean;
@@ -54,6 +56,8 @@ const ProductSchema = new Schema<IProduct>(
     searchAliases: { type: [String], default: [] },
     transliterationAliases: { type: [String], default: [] },
     variant: { type: String, default: '', trim: true, maxlength: 80 },
+    attributes: { type: Schema.Types.Mixed, default: {} },
+    attributeSchemaVersion: { type: Number, default: 1 },
     barcode: { type: String, default: '', trim: true, maxlength: 64, index: true },
     masterProductId: { type: String, default: '', index: true },
     isDraft: { type: Boolean, default: false, index: true },

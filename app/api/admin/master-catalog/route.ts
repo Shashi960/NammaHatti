@@ -4,8 +4,10 @@ import { z } from 'zod';
 import { connectDB } from '@/lib/mongodb';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { MasterProductModel } from '@/models/MasterProduct';
+import { CategoryAttributeModel } from '@/models/CategoryAttribute';
 import { ProductModel } from '@/models/Product';
 import { AdminActionModel } from '@/models/AdminAction';
+import { validateProductAttributes } from '@/lib/catalog/attributeEngine';
 import { expandBilingualSearchTokens, normalizeSearchTerm } from '@/lib/bilingualSearch';
 import { escapeRegex, normalizePagination } from '@/lib/geospatial';
 import { verifyCsrfOrigin } from '@/lib/security';
@@ -142,10 +144,23 @@ export async function POST(req: NextRequest) {
 
     await connectDB();
     const d = parsed.data;
+    const attrDefs = await CategoryAttributeModel.find({
+      categorySlug: d.categoryId.toLowerCase(),
+      isActive: true,
+    }).lean();
+    const attrValidation = validateProductAttributes(attrDefs as any[], body?.attributes);
+    if (!attrValidation.valid) {
+      return NextResponse.json(
+        { error: attrValidation.errors[0] || 'Invalid category attributes', details: attrValidation.errors },
+        { status: 400 }
+      );
+    }
+
     const normalizedName = normKey(d.nameEn);
     const normalizedBrand = normKey(d.brand);
     const normalizedSize = normKey(d.packageSize);
-    const normalizedVariant = normKey(d.variant);
+    const effectiveVariant = attrValidation.variantSignature || d.variant;
+    const normalizedVariant = normKey(effectiveVariant);
 
     if (d.barcode) {
       const dupBc = await MasterProductModel.findOne({
@@ -179,6 +194,9 @@ export async function POST(req: NextRequest) {
     const created: any = await MasterProductModel.create({
       ...d,
       masterProductId,
+      productFamilyId: typeof body?.productFamilyId === 'string' ? body.productFamilyId.trim() : '',
+      attributes: attrValidation.sanitized,
+      variantSignature: attrValidation.variantSignature,
       normalizedName,
       normalizedBrand,
       normalizedSize,

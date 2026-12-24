@@ -182,3 +182,10 @@ Record each issue with:
    - Click **Add Custom Product (ಉತ್ಪನ್ನಗಳನ್ನು ಸೇರಿಸಿ)** -> enter local item details -> save -> click **Submit to Master** so an Admin can promote it to the shared catalog without altering your store's price, stock, or order history.
 5. **Maintain Stock After Walk-In Sales & Temporary Unavailability**
    - Use the inline stock number input on `/business/products` to decrement stock after walk-in sales (setting `0` automatically marks `OUT_OF_STOCK`), or click **Archive** / set `UNAVAILABLE` to temporarily hide an item from customer checkout without deleting it.
+
+
+---
+
+## Universal Categories & Dynamic Attributes Guide (Admin & Non-Grocery Shops)
+- **Admin Category & Attribute Setup:** Open `/admin/categories` to create categories/subcategories, configure dynamic attributes (English & Kannada labels, type, required, customer filter, variant-defining), and preview the generated form live.
+- **Non-Grocery Shop Onboarding:** Electrical, Clothing, Footwear, Hardware, Mobile Accessories, and Automobile Spare Parts shops can load their category starter template on `/business/products` or select verified variants from **Select from Predefined Catalog** without re-entering shared specifications.

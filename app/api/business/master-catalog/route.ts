@@ -5,6 +5,7 @@ import { authorizeBusinessStoreAccess } from '@/lib/storeAuth';
 import { MasterProductModel } from '@/models/MasterProduct';
 import { ProductModel } from '@/models/Product';
 import { expandBilingualSearchTokens } from '@/lib/bilingualSearch';
+import { isSafeAttributeKey } from '@/lib/catalog/attributeEngine';
 
 export async function GET(req: NextRequest) {
   const { session, errorResponse } = await requireAuthenticatedRequest(req, ['SHOP', 'ADMIN']);
@@ -30,6 +31,20 @@ export async function GET(req: NextRequest) {
     const filter: Record<string, any> = { verificationStatus: 'VERIFIED' };
     if (categoryId) filter.categoryId = categoryId;
     if (brand) filter.brand = { $regex: brand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
+
+    // Bounded dynamic attribute filters (attr_<key>=<val>, max 5)
+    let attrCount = 0;
+    for (const [k, v] of searchParams.entries()) {
+      if (!k.startsWith('attr_') || !v.trim()) continue;
+      if (attrCount >= 5) break;
+      const attrKey = k.slice(5).toLowerCase();
+      if (!isSafeAttributeKey(attrKey)) continue;
+      const numVal = Number(v);
+      filter[`attributes.${attrKey}`] = Number.isFinite(numVal) && v.trim() !== '' && /^\d+(\.\d+)?$/.test(v.trim())
+        ? numVal
+        : { $regex: `^${v.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' };
+      attrCount++;
+    }
 
     if (q) {
       const tokens = expandBilingualSearchTokens(q);
@@ -83,6 +98,8 @@ export async function GET(req: NextRequest) {
         unit: m.unit,
         barcode: m.barcode,
         images: m.images || [],
+        attributes: m.attributes || {},
+        productFamilyId: m.productFamilyId || '',
         verifiedMrpPaise: m.verifiedMrpPaise,
         alreadyListed: Boolean(existing),
         existingProduct: existing

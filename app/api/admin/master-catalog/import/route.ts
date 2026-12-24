@@ -4,8 +4,10 @@ import { z } from 'zod';
 import { connectDB, runWithTransaction } from '@/lib/mongodb';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { MasterProductModel } from '@/models/MasterProduct';
+import { CategoryAttributeModel } from '@/models/CategoryAttribute';
 import { AdminActionModel } from '@/models/AdminAction';
 import { escapeCsvCell, normalizeSearchTerm } from '@/lib/bilingualSearch';
+import { validateProductAttributes } from '@/lib/catalog/attributeEngine';
 import { verifyCsrfOrigin } from '@/lib/security';
 
 export const dynamic = 'force-dynamic';
@@ -44,6 +46,12 @@ export async function GET(req: NextRequest) {
 
   const url = new URL(req.url);
   const doExport = url.searchParams.get('export') === 'true';
+  const categoryIdParam = (url.searchParams.get('categoryId') || '').trim().toLowerCase();
+
+  await connectDB();
+  const catAttrs = categoryIdParam
+    ? await CategoryAttributeModel.find({ categorySlug: categoryIdParam, isActive: true }).sort({ displayOrder: 1 }).lean()
+    : [];
 
   const headers = [
     'MasterProductId',
@@ -62,6 +70,7 @@ export async function GET(req: NextRequest) {
     'Transliteration Aliases',
     'Source',
     'Verification Status',
+    ...catAttrs.map((a: any) => `attr_${a.attributeKey}`),
   ];
 
   const rows: any[][] = [];
@@ -162,6 +171,14 @@ export async function POST(req: NextRequest) {
       existing.map((e) => `${e.normalizedName}|${e.normalizedBrand}|${e.normalizedSize}|${e.unit}|${e.normalizedVariant}`)
     );
 
+    const allCategoryAttrs = await CategoryAttributeModel.find({ isActive: true }).lean();
+    const attrsByCategory = new Map<string, any[]>();
+    for (const a of allCategoryAttrs as any[]) {
+      const list = attrsByCategory.get(a.categorySlug) || [];
+      list.push(a);
+      attrsByCategory.set(a.categorySlug, list);
+    }
+
     const seenKeys = new Set<string>();
     const validRows: any[] = [];
     const duplicateRows: Array<{ rowNumber: number; nameEn: string; reason: string }> = [];
@@ -182,10 +199,24 @@ export async function POST(req: NextRequest) {
       }
 
       const d = rowRes.data;
+      const defs = attrsByCategory.get(d.categoryId.toLowerCase()) || [];
+      const attrInput: Record<string, unknown> =
+        raw?.attributes && typeof raw.attributes === 'object' ? { ...raw.attributes } : {};
+      for (const [rk, rv] of Object.entries((raw || {}) as Record<string, unknown>)) {
+        if (rk.startsWith('attr_') && rv !== '' && rv !== undefined) {
+          attrInput[rk.slice(5)] = rv;
+        }
+      }
+      const attrCheck = validateProductAttributes(defs, attrInput);
+      if (!attrCheck.valid) {
+        invalidRows.push({ rowNumber, error: attrCheck.errors[0] || 'Invalid category attribute' });
+        return;
+      }
+
       const nName = normalizeSearchTerm(d.nameEn).toLowerCase();
       const nBrand = normalizeSearchTerm(d.brand).toLowerCase();
       const nSize = normalizeSearchTerm(d.packageSize).toLowerCase();
-      const nVar = normalizeSearchTerm(d.variant).toLowerCase();
+      const nVar = normalizeSearchTerm(attrCheck.variantSignature || d.variant).toLowerCase();
       const idKey = `${nName}|${nBrand}|${nSize}|${d.unit}|${nVar}`;
 
       if ((d.barcode && existingBarcodes.has(d.barcode)) || existingKeys.has(idKey) || seenKeys.has(idKey)) {
@@ -197,11 +228,12 @@ export async function POST(req: NextRequest) {
       validRows.push({
         ...d,
         masterProductId: `MP-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+        attributes: attrCheck.sanitized,
+        variantSignature: attrCheck.variantSignature,
         normalizedName: nName,
         normalizedBrand: nBrand,
         normalizedSize: nSize,
         normalizedVariant: nVar,
-        // Imported rows stay DRAFT or PENDING_REVIEW unless explicitly verified by admin workflow
         verificationStatus: d.verificationStatus === 'VERIFIED' ? 'PENDING_REVIEW' : d.verificationStatus,
         createdBy: session.userId,
         updatedBy: session.userId,

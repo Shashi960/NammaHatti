@@ -7,6 +7,7 @@ import { useBusinessStore } from '@/context/BusinessStoreContext';
 import { Product } from '@/types/product';
 import { Badge } from '@/components/ui/Badge';
 import { Plus, ArrowLeft, Archive, Pencil, Upload, X, Store, Search, CheckCircle2, Layers, FileSpreadsheet, Sparkles } from 'lucide-react';
+import { DynamicAttributeFields } from '@/components/catalog/DynamicAttributeFields';
 
 export default function BusinessProductsPage() {
   const { user } = useAuth();
@@ -33,6 +34,7 @@ export default function BusinessProductsPage() {
   const [widthCm, setWidthCm] = useState<number>(10);
   const [heightCm, setHeightCm] = useState<number>(10);
   const [sku, setSku] = useState('');
+  const [customAttributes, setCustomAttributes] = useState<Record<string, any>>({});
   const [images, setImages] = useState<string[]>([]);
   const [uploadingImg, setUploadingImg] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -111,6 +113,7 @@ export default function BusinessProductsPage() {
     setWidthCm(10);
     setHeightCm(10);
     setSku('');
+    setCustomAttributes({});
     setImages([]);
     setError('');
     setModalOpen(true);
@@ -186,6 +189,7 @@ export default function BusinessProductsPage() {
           heightCm: Number(heightCm) || 10,
         },
         sku: sku || `SKU-${Date.now().toString().slice(-6)}`,
+        attributes: customAttributes,
         images,
       };
 
@@ -706,6 +710,11 @@ export default function BusinessProductsPage() {
                   ))}
                 </select>
               </div>
+              <DynamicAttributeFields
+                categorySlug={categoryId}
+                values={customAttributes}
+                onChange={setCustomAttributes}
+              />
               <div>
                 <label className="block font-medium text-slate-700 mb-1">Description</label>
                 <textarea

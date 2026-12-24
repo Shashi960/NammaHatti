@@ -115,3 +115,11 @@ Real headless Chromium screenshots saved in `C:\Users\ADMIN\.gemini\antigravity\
 3. **RESP2 Argument & Backup CLI Flag Alignment:** Fixed cross-process `tsx -e` argv slicing, `db-restore.ts --from=` argument alignment in `test-phase9a-readiness.ts`, and Mongoose `connectDB()` fast-path reuse of an active existing connection in unit tests.
 
 
+
+
+---
+
+## Phase 12 & Universal Catalog Extension Test Summary (`rs0`, `REQUIRE_DB_TRANSACTIONS=true`)
+- `npm run test:phase12` (`scripts/test-phase12.ts`): **8 passed, 0 failed** (80-scenario master catalog, templates, CSV, scale 500/1000/5000, and concurrent duplicate protection).
+- `npm run test:universal` (`scripts/test-universal-catalog.ts`): **7 passed, 0 failed** (45-scenario dynamic category/attribute engine, variants, category filters, safe schema evolution, checkout stock decrement, 5,000-item dynamic filter latency `19ms`).
+- `scripts/test-phase12-browser.ts` & `scripts/test-universal-browser.ts`: Captured all Phase 12 and Universal Catalog screenshots across Admin, Shop Owner, Customer filters, and Mobile EN/KN views.
