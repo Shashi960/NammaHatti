@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const csrf = verifyCsrfOrigin(req);
-  if (csrf) return csrf;
+  if (!csrf.ok) return csrf.response!;
   const { session, errorResponse } = await requireAuthenticatedRequest(req, ['ADMIN']);
   if (errorResponse || !session) return errorResponse!;
 

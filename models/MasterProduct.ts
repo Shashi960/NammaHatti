@@ -96,7 +96,7 @@ MasterProductSchema.index(
     unique: true,
     partialFilterExpression: {
       barcode: { $type: 'string', $gt: '' },
-      verificationStatus: { $ne: 'ARCHIVED' },
+      verificationStatus: { $in: ['DRAFT', 'PENDING_REVIEW', 'VERIFIED'] },
     },
     name: 'uniq_master_barcode',
   }
@@ -106,7 +106,7 @@ MasterProductSchema.index(
   {
     unique: true,
     partialFilterExpression: {
-      verificationStatus: { $ne: 'ARCHIVED' },
+      verificationStatus: { $in: ['DRAFT', 'PENDING_REVIEW', 'VERIFIED'] },
     },
     name: 'uniq_master_identity',
   }

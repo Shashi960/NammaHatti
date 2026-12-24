@@ -104,7 +104,7 @@ ProductSchema.index(
     unique: true,
     partialFilterExpression: {
       masterProductId: { $type: 'string', $gt: '' },
-      isArchived: { $ne: true },
+      isArchived: { $eq: false },
     },
     name: 'uniq_shop_master_product',
   }

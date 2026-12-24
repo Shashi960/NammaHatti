@@ -39,9 +39,9 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
     const shops = await ShopModel.find({
       _id: { $in: shopIds },
       verificationStatus: 'VERIFIED',
-      isActive: true,
+      isTemporarilyClosed: { $ne: true },
     })
-      .select('_id businessName shopCode address location isOpenNow')
+      .select('_id businessName address location acceptingOrders isTemporarilyClosed')
       .lean();
 
     const shopMap = new Map<string, any>();
@@ -61,10 +61,9 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
           productId: String(l._id),
           shopId: String(shop._id),
           shopName: shop.businessName,
-          shopCode: shop.shopCode,
-          city: shop.location?.city || shop.address?.city || '',
+          city: shop.location?.city || '',
           locality: shop.location?.formattedAddress || '',
-          isOpenNow: shop.isOpenNow !== false,
+          isOpenNow: !shop.isTemporarilyClosed && shop.acceptingOrders !== false,
           price: l.price,
           discountPrice: l.discountPrice,
           effectivePriceRupees: Math.round(effectivePaise / 100),
