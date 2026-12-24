@@ -8,7 +8,7 @@
 ## 2. Isolated Restore & Verification (`scripts/db-restore.ts`)
 - Never restore directly over production without taking a fresh pre-restore backup first.
 - Verify checksums and restore into an isolated database (`nammamart_restore_test`):
-  `BACKUP_ENCRYPTION_KEY="<64-char-secret>" MONGODB_URI="mongodb://127.0.0.1:27018/nammamart_restore_test?replicaSet=rs0" npx tsx scripts/db-restore.ts --in=./backups/<dir> --confirm-restore`
+  `BACKUP_ENCRYPTION_KEY="<64-char-secret>" MONGODB_URI="mongodb://127.0.0.1:27018/nammamart_restore_test?replicaSet=rs0" npx tsx scripts/db-restore.ts --from=./backups/<dir> --confirm-restore`
 
 ## 3. Measured Backup & Restore Timing (Stage 13B Test)
 - Tested on `rs0` (`nammamart_phase12` dataset): encrypted backup, SHA-256 verification, and full isolated restore recorded in `scripts/test-phase13-pilot.ts`.

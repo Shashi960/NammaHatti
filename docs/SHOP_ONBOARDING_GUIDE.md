@@ -1,8 +1,10 @@
-# NammaPete — Shop Owner Operational Guide
+# NammaPete — Shop Onboarding Guide (Honnavara–Gunavante Pilot)
 
-1. **Registration & Store Submission:** Sign in or register, switch to **Business** (`/business/stores/new`), enter shop details, pin exact coordinates on the map, upload shopfront photos, accept the draft Shop Agreement, and submit for Admin verification.
-2. **While Pending:** Add draft products and stock under `/business/products` and `/business/inventory`. Pending stores are hidden from public customers until verified.
-3. **Managing Orders & QR Labels:** When orders arrive (`/business/orders`), confirm stock, mark `PREPARING` -> `READY_FOR_PICKUP`, and print the QR package label (`PK-...`) containing only opaque IDs and destination locality (customer phone and street address are never shown).
-4. **Pickup Handover (Pickup PIN):** When the verified delivery partner arrives, view their name/live tracking badge, ask for their **6-digit Pickup PIN**, and enter it in **Verify Pickup** to transfer package custody.
-5. **Product Requests & Finances:** View open nearby requests in `/business/requests` to send confirmed price/availability offers, and track net payable sales, commissions, and manual settlements in `/business/finances`.
-6. **Sensitive Changes:** Updating a verified store's name, category, address, coordinates, or phone creates a `pendingChanges` review request while keeping approved store details live.
+## Step-by-Step Shop Onboarding
+1. **Registration & Verification:** Shop owner registers on `/register`, applies to become a shop owner on `/business/stores/new`, enters business name, category, verified phone, landmark, opening/closing hours, and pins accurate GPS/map coordinates. Admin approves the store on `/admin/verification`.
+2. **Select Predefined Products (`/business/products`):**
+   - Click **Load Shop Template** for your shop type (e.g. `TPL-GROCERY-PROVISIONS`, `TPL-ELECTRICAL-SHOP`, `TPL-CLOTHING-SHOP`) and uncheck items you do not sell.
+   - Or click **Select from Predefined Catalog (ಪೂರ್ವನಿರ್ಧರಿತ ಪಟ್ಟಿ)** and search in English, Kannada, or transliteration (`akki`, `bella`, `uppu`) across pages.
+3. **Enter Selling Prices & Stock:** Save unfinished work as **Draft**, or fill prices & stock directly / via **Bulk Upload CSV** (`Download Drafts Price CSV` -> fill `sellingPriceRupees` & `stock` -> `Preview CSV` -> `Import & Publish Prices`).
+4. **Missing Products:** Click **Add New Product** -> save -> click **Submit to Master** for Admin review.
+5. **Daily Inventory Maintenance:** Update stock numbers inline after walk-in sales (setting `0` marks `OUT_OF_STOCK`), or toggle temporary store closure in `/business/settings` during holidays/breaks.

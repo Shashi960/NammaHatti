@@ -35,7 +35,8 @@
     "test:on-demand": "tsx scripts/test-on-demand-delivery.ts",
     "test:phase11": "tsx scripts/test-phase11.ts",
     "test:phase12": "tsx scripts/test-phase12.ts",
-    "test:universal": "tsx scripts/test-universal-catalog.ts"
+    "test:universal": "tsx scripts/test-universal-catalog.ts",
+    "test:pilot": "tsx scripts/test-phase13-pilot.ts"
   },
   "dependencies": {
     "@types/leaflet": "^1.9.23",
