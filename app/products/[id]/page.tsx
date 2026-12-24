@@ -38,6 +38,7 @@ export default function ProductDetailPage() {
   const [eligibility, setEligibility] = useState<ProductDeliveryEligibility | null>(null);
   const [reviews, setReviews] = useState<any[]>([]);
   const [similarProducts, setSimilarProducts] = useState<MarketplaceProduct[]>([]);
+  const [masterOffers, setMasterOffers] = useState<any[]>([]);
   const [quantity, setQuantity] = useState(1);
   const [selectedImage, setSelectedImage] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -70,6 +71,16 @@ export default function ProductDetailPage() {
         setEligibility(data.deliveryEligibility || null);
         setReviews(Array.isArray(data.reviews) ? data.reviews : []);
         setSimilarProducts(Array.isArray(data.similarProducts) ? data.similarProducts : []);
+        if (data.product.masterProductId) {
+          fetch(`/api/master-products/${encodeURIComponent(data.product.masterProductId)}/offers`)
+            .then((r) => r.json())
+            .then((mData) => {
+              if (active && Array.isArray(mData.offers)) setMasterOffers(mData.offers);
+            })
+            .catch(() => {});
+        } else {
+          setMasterOffers([]);
+        }
 
         // Record genuine view history in localStorage
         try {
@@ -464,6 +475,57 @@ export default function ProductDetailPage() {
             <p className="text-xs text-slate-500">No genuine customer reviews recorded yet.</p>
           )}
         </div>
+
+        {/* Compare Identical Master Product Across Verified Shops */}
+        {masterOffers.length > 1 && (
+          <div className="bg-white rounded-2xl border border-[#A3B8A5] shadow-sm p-4 sm:p-6 space-y-3">
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                Compare Same Product Across Verified Shops ({masterOffers.length} stores)
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Independent shop prices &amp; stock for the exact same catalog item.
+              </p>
+            </div>
+            <div className="divide-y divide-slate-100 rounded-xl border border-[#D1DDD3]">
+              {masterOffers.map((offer) => (
+                <div
+                  key={offer.productId}
+                  className={`flex flex-wrap items-center justify-between gap-2 p-3 text-xs ${
+                    offer.productId === product._id ? 'bg-emerald-50/70' : ''
+                  }`}
+                >
+                  <div>
+                    <div className="font-bold text-slate-900">
+                      {offer.shopName}
+                      {offer.productId === product._id && (
+                        <span className="ml-2 rounded bg-[#14532D] px-1.5 py-0.5 text-[10px] text-white">
+                          Viewing
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {offer.city || offer.locality || 'Local Shop'} · Stock: {offer.stock} {offer.unit}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="text-sm font-extrabold text-[#14532D]">
+                      ₹{offer.effectivePriceRupees}
+                    </span>
+                    {offer.productId !== product._id && (
+                      <Link
+                        href={`/products/${offer.productId}`}
+                        className="rounded-full border border-[#A3B8A5] bg-white px-3 py-1 text-[11px] font-bold text-[#14532D] hover:bg-emerald-50"
+                      >
+                        View Offer
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Related Alternatives from Other Verified Shops */}
         {similarProducts.length > 0 && (
