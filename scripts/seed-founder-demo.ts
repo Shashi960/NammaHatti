@@ -4,20 +4,36 @@
  *
  * Strictly restricted to development / local rs0 testing.
  * Seeds a dedicated `nammapete_founder_demo` database with fictional accounts,
- * verified stores, inventory, serviceable localities, and a sample delivery route.
+ * verified stores across grocery, electrical, bakery, and automobile categories,
+ * an assisted shop, an unregistered merchant reference, verified master products,
+ * variants, shop offers, serviceable localities, and simulated assisted-shopping rules.
  */
 import mongoose from 'mongoose';
 import { hashPassword } from '../lib/auth';
 import { UserModel } from '../models/User';
 import { ShopModel } from '../models/Shop';
 import { CategoryModel } from '../models/Category';
+import { CategoryAttributeModel } from '../models/CategoryAttribute';
+import { MasterProductModel } from '../models/MasterProduct';
 import { ProductModel } from '../models/Product';
+import { ShopOfferModel } from '../models/ShopOffer';
+import { UnregisteredMerchantModel } from '../models/UnregisteredMerchant';
+import { MissingProductCandidateModel } from '../models/MissingProductCandidate';
+import { ShopSuggestionModel } from '../models/ShopSuggestion';
+import { ShoppingRequestModel } from '../models/ShoppingRequest';
+import { AssistedTaskModel } from '../models/AssistedTask';
+import { PurchaseAdvanceModel } from '../models/PurchaseAdvance';
+import { PurchaseBudgetBucketModel } from '../models/PurchaseBudgetBucket';
+import { OrderModel } from '../models/Order';
 import { PartnerProfileModel } from '../models/PartnerProfile';
 import { PartnerLocalityModel } from '../models/PartnerLocality';
 import { TravellerTripModel } from '../models/TravellerTrip';
 import { BusinessRulesModel } from '../models/BusinessRules';
 import { createLocation } from '../types/location';
-import { INITIAL_CATEGORIES } from '../lib/categories';
+import {
+  UNIVERSAL_CATEGORIES,
+  UNIVERSAL_CATEGORY_ATTRIBUTES,
+} from '../lib/catalog/universalCategories';
 import {
   DEFAULT_BUSINESS_RULES,
   DEFAULT_FOUNDER_DEMO_RULES,
@@ -44,7 +60,18 @@ async function seedFounderDemo() {
     UserModel.deleteMany({}),
     ShopModel.deleteMany({}),
     CategoryModel.deleteMany({}),
+    CategoryAttributeModel.deleteMany({}),
+    MasterProductModel.deleteMany({}),
     ProductModel.deleteMany({}),
+    ShopOfferModel.deleteMany({}),
+    UnregisteredMerchantModel.deleteMany({}),
+    MissingProductCandidateModel.deleteMany({}),
+    ShopSuggestionModel.deleteMany({}),
+    ShoppingRequestModel.deleteMany({}),
+    AssistedTaskModel.deleteMany({}),
+    PurchaseAdvanceModel.deleteMany({}),
+    PurchaseBudgetBucketModel.deleteMany({}),
+    OrderModel.deleteMany({}),
     PartnerProfileModel.deleteMany({}),
     PartnerLocalityModel.deleteMany({}),
     TravellerTripModel.deleteMany({}),
@@ -101,11 +128,12 @@ async function seedFounderDemo() {
     },
   ]);
 
-  const categoryDocs: any[] = await CategoryModel.insertMany(INITIAL_CATEGORIES);
-  const groceryCat =
-    categoryDocs.find((c) => /grocer/i.test(c.name || c.slug)) || categoryDocs[0];
-  const bakeryCat =
-    categoryDocs.find((c) => /bak|snack|food/i.test(c.name || c.slug)) || categoryDocs[0];
+  await CategoryModel.insertMany(
+    UNIVERSAL_CATEGORIES.map((c) => ({ ...c, isActive: true, attributeSchemaVersion: 1 }))
+  );
+  await CategoryAttributeModel.insertMany(
+    UNIVERSAL_CATEGORY_ATTRIBUTES.map((a) => ({ ...a, isActive: true, schemaVersion: 1 }))
+  );
 
   const originLoc = createLocation({
     formattedAddress: '12 Main Market Road, Town Center',
@@ -140,13 +168,14 @@ async function seedFounderDemo() {
     postalCode: '581348',
   });
 
+  // Isolated Demo BusinessRules: enables assisted shopping & simulated purchase funding ONLY in demo DB
   await BusinessRulesModel.create({
     ...DEFAULT_BUSINESS_RULES,
     ...DEFAULT_FOUNDER_DEMO_RULES,
     version: 1,
     isActive: true,
     supportEmail: 'support@nammapete.local',
-    supportPhone: '+91 9000100001 (Demo Ops)',
+    supportPhone: '+91 9000100001',
     customerOrderingEnabled: true,
     shopOnboardingEnabled: true,
     partnerOnboardingEnabled: true,
@@ -162,69 +191,224 @@ async function seedFounderDemo() {
         isActive: true,
       },
     ],
+    assistedShopping: {
+      ...DEFAULT_BUSINESS_RULES.assistedShopping,
+      enabled: true,
+      allowUnregisteredMerchants: true,
+      dailyPurchaseBudgetPaise: 500000, // ₹5,000 simulated daily advance pool
+      maxPerTaskAdvancePaise: 200000, // ₹2,000 simulated per-task advance cap
+      directCallingEnabled: true,
+    },
     updatedBy: adminUser._id.toString(),
   });
 
-  const [shop1, shop2]: any[] = await ShopModel.insertMany([
+  // 4 Verified Shops across Grocery, Bakery, Electrical, and Automobile Spare Parts (including 1 ASSISTED shop)
+  const [shop1, shop2, shop3, shop4]: any[] = await ShopModel.insertMany([
     {
       ownerId: shopOwner._id.toString(),
+      shopCode: 'SHP-DEMO-GROC',
       businessName: 'Malnad Provisions & Groceries',
       ownerName: shopOwner.name,
       contactName: shopOwner.name,
       phone: '+91 9000100002',
       email: shopOwner.email,
-      category: 'Groceries',
+      category: 'groceries',
       description: 'Fresh grains, cold-pressed oils, and daily household essentials.',
       address: originLoc.formattedAddress,
       location: originLoc,
       operatingHours: { open: '07:30', close: '21:00' },
       verificationStatus: 'VERIFIED',
+      managementMode: 'SELF_MANAGED',
       isVerified: true,
       isActive: true,
+      acceptingOrders: true,
+      verifiedBy: adminUser._id.toString(),
+      verifiedAt: new Date(),
       consentAcceptedAt: new Date(),
     },
     {
       ownerId: shopOwner._id.toString(),
+      shopCode: 'SHP-DEMO-BAKE',
       businessName: 'Coastal Spice & Bakery House',
       ownerName: shopOwner.name,
       contactName: shopOwner.name,
       phone: '+91 9000100002',
       email: shopOwner.email,
-      category: 'Bakery & Snacks',
+      category: 'bakery',
       description: 'Local spices, jaggery, and fresh baked goods.',
       address: midCorridorLoc.formattedAddress,
       location: midCorridorLoc,
       operatingHours: { open: '08:00', close: '20:30' },
       verificationStatus: 'VERIFIED',
+      managementMode: 'SELF_MANAGED',
       isVerified: true,
       isActive: true,
+      acceptingOrders: true,
+      verifiedBy: adminUser._id.toString(),
+      verifiedAt: new Date(),
+      consentAcceptedAt: new Date(),
+    },
+    {
+      ownerId: shopOwner._id.toString(),
+      shopCode: 'SHP-DEMO-ELEC',
+      businessName: 'Karavali Electricals & Hardware',
+      ownerName: shopOwner.name,
+      contactName: shopOwner.name,
+      phone: '+91 9000100002',
+      email: shopOwner.email,
+      category: 'electrical',
+      description: 'LED bulbs, switches, extension boards, and home wiring.',
+      address: originLoc.formattedAddress,
+      location: originLoc,
+      operatingHours: { open: '09:00', close: '20:00' },
+      verificationStatus: 'VERIFIED',
+      managementMode: 'SELF_MANAGED',
+      isVerified: true,
+      isActive: true,
+      acceptingOrders: true,
+      verifiedBy: adminUser._id.toString(),
+      verifiedAt: new Date(),
+      consentAcceptedAt: new Date(),
+    },
+    {
+      ownerId: shopOwner._id.toString(),
+      shopCode: 'SHP-DEMO-AUTO',
+      businessName: 'Ganesh Auto Spares & Service (Assisted)',
+      ownerName: shopOwner.name,
+      contactName: shopOwner.name,
+      phone: '+91 9000100002',
+      email: shopOwner.email,
+      category: 'automobile',
+      description: 'Two-wheeler clutch cables, brake shoes, and lubricants (NammaPete-assisted catalog).',
+      address: midCorridorLoc.formattedAddress,
+      location: midCorridorLoc,
+      operatingHours: { open: '09:00', close: '19:30' },
+      verificationStatus: 'VERIFIED',
+      managementMode: 'ASSISTED',
+      assistedAuthorization: {
+        authorizedByOwner: true,
+        authorizedAt: new Date(),
+        adminUserId: adminUser._id.toString(),
+        allowedActions: ['CATALOG', 'PRICES', 'STOCK', 'ORDERS'],
+        history: [
+          {
+            action: 'GRANTED',
+            at: new Date().toISOString(),
+            adminId: adminUser._id.toString(),
+            allowedActions: ['CATALOG', 'PRICES', 'STOCK', 'ORDERS'],
+          },
+        ],
+      },
+      isVerified: true,
+      isActive: true,
+      acceptingOrders: true,
+      verifiedBy: adminUser._id.toString(),
+      verifiedAt: new Date(),
       consentAcceptedAt: new Date(),
     },
   ]);
 
-  await ShopModel.updateOne(
-    { _id: shop1._id },
-    { $set: { verifiedBy: adminUser._id.toString(), verifiedAt: new Date() } }
-  );
-  await ShopModel.updateOne(
-    { _id: shop2._id },
-    { $set: { verifiedBy: adminUser._id.toString(), verifiedAt: new Date() } }
-  );
+  // Verified Master Products with Variants
+  await MasterProductModel.insertMany([
+    {
+      masterProductId: 'MP-DEMO-RICE-1KG',
+      nameEn: 'Unpolished Sona Masoori Rice (1 kg)',
+      nameKn: 'ಪಾಲಿಶ್ ರಹಿತ ಸೋನಾ ಮಸೂರಿ ಅಕ್ಕಿ (1 ಕೆಜಿ)',
+      brand: 'Malnad Harvest',
+      categoryId: 'groceries',
+      categoryName: 'Grocery & Provisions',
+      unit: 'kg',
+      packageSize: '1 kg',
+      variant: '1 kg Pack',
+      attributes: { net_weight: 1, weight_unit: 'kg' },
+      source: 'ADMIN_CURATED',
+      verificationStatus: 'VERIFIED',
+      normalizedName: 'unpolished sona masoori rice 1 kg',
+      normalizedBrand: 'malnad harvest',
+      normalizedSize: '1 kg',
+      normalizedVariant: '1 kg pack',
+      createdBy: adminUser._id.toString(),
+      updatedBy: adminUser._id.toString(),
+    },
+    {
+      masterProductId: 'MP-DEMO-LED-9W',
+      nameEn: 'LED Bulb 9W Cool White',
+      nameKn: '9W ಎಲ್‌ಇಡಿ ಬಲ್ಬ್ (ಬಿಳಿ ಬೆಳಕು)',
+      brand: 'Karavali Bright',
+      categoryId: 'electrical',
+      categoryName: 'Electrical',
+      unit: 'piece',
+      packageSize: '9W',
+      variant: '9W Cool White',
+      attributes: { wattage: 9, color_temperature: 'Cool White' },
+      source: 'ADMIN_CURATED',
+      verificationStatus: 'VERIFIED',
+      normalizedName: 'led bulb 9w cool white',
+      normalizedBrand: 'karavali bright',
+      normalizedSize: '9w',
+      normalizedVariant: '9w cool white',
+      createdBy: adminUser._id.toString(),
+      updatedBy: adminUser._id.toString(),
+    },
+    {
+      masterProductId: 'MP-DEMO-LED-12W',
+      nameEn: 'LED Bulb 12W Warm White',
+      nameKn: '12W ಎಲ್‌ಇಡಿ ಬಲ್ಬ್',
+      brand: 'Karavali Bright',
+      categoryId: 'electrical',
+      categoryName: 'Electrical',
+      unit: 'piece',
+      packageSize: '12W',
+      variant: '12W Warm White',
+      attributes: { wattage: 12, color_temperature: 'Warm White' },
+      source: 'ADMIN_CURATED',
+      verificationStatus: 'VERIFIED',
+      normalizedName: 'led bulb 12w warm white',
+      normalizedBrand: 'karavali bright',
+      normalizedSize: '12w',
+      normalizedVariant: '12w warm white',
+      createdBy: adminUser._id.toString(),
+      updatedBy: adminUser._id.toString(),
+    },
+    {
+      masterProductId: 'MP-DEMO-BRAKE-01',
+      nameEn: 'Two-Wheeler Rear Brake Shoe Kit',
+      nameKn: 'ದ್ವಿಚಕ್ರ ವಾಹನ ಬ್ರೇಕ್ ಶೂ ಕಿಟ್',
+      brand: 'Sahyadri Spares',
+      categoryId: 'automobile',
+      categoryName: 'Automobile Spare Parts',
+      unit: 'piece',
+      packageSize: '1 Set',
+      variant: 'Rear Drum',
+      attributes: { part_number: 'SYD-BRK-01', compatible_models: ['Honda Activa', 'TVS Jupiter'] },
+      source: 'ADMIN_CURATED',
+      verificationStatus: 'VERIFIED',
+      normalizedName: 'two wheeler rear brake shoe kit',
+      normalizedBrand: 'sahyadri spares',
+      normalizedSize: '1 set',
+      normalizedVariant: 'rear drum',
+      createdBy: adminUser._id.toString(),
+      updatedBy: adminUser._id.toString(),
+    },
+  ]);
 
-  await ProductModel.insertMany([
+  const [pRice]: any[] = await ProductModel.insertMany([
     {
       shopId: shop1._id.toString(),
+      masterProductId: 'MP-DEMO-RICE-1KG',
       name: 'Unpolished Sona Masoori Rice (1 kg)',
-      categoryId: groceryCat._id.toString(),
-      categoryName: groceryCat.name,
-      category: groceryCat.name,
+      nameEn: 'Unpolished Sona Masoori Rice (1 kg)',
+      nameKn: 'ಪಾಲಿಶ್ ರಹಿತ ಸೋನಾ ಮಸೂರಿ ಅಕ್ಕಿ (1 ಕೆಜಿ)',
+      categoryId: 'groceries',
+      categoryName: 'Grocery & Provisions',
+      category: 'groceries',
       brand: 'Malnad Harvest',
       description: 'Locally milled 1 kg pack.',
       price: 75,
       pricePaise: 7500,
       discount: 5,
       stock: 40,
-      unit: '1 kg',
+      unit: 'kg',
       weightKg: 1.0,
       sku: 'NP-DEMO-RICE-1KG',
       isAvailable: true,
@@ -233,52 +417,38 @@ async function seedFounderDemo() {
     {
       shopId: shop1._id.toString(),
       name: 'Cold-Pressed Coconut Oil (500 ml)',
-      categoryId: groceryCat._id.toString(),
-      categoryName: groceryCat.name,
-      category: groceryCat.name,
+      nameEn: 'Cold-Pressed Coconut Oil (500 ml)',
+      nameKn: 'ಶುದ್ಧ ತೆಂಗಿನ ಎಣ್ಣೆ (500 ಮಿಲಿ)',
+      categoryId: 'groceries',
+      categoryName: 'Grocery & Provisions',
+      category: 'groceries',
       brand: 'Coastal Mill',
       description: 'Pure wood-pressed coconut oil.',
       price: 160,
       pricePaise: 16000,
       discount: 10,
       stock: 25,
-      unit: '500 ml',
+      unit: 'ml',
       weightKg: 0.6,
       sku: 'NP-DEMO-OIL-500',
       isAvailable: true,
       isArchived: false,
     },
     {
-      shopId: shop1._id.toString(),
-      name: 'Organic Toor Dal (500 g)',
-      categoryId: groceryCat._id.toString(),
-      categoryName: groceryCat.name,
-      category: groceryCat.name,
-      brand: 'Malnad Harvest',
-      description: 'Farm-fresh unpolished dal.',
-      price: 85,
-      pricePaise: 8500,
-      discount: 0,
-      stock: 30,
-      unit: '500 g',
-      weightKg: 0.5,
-      sku: 'NP-DEMO-DAL-500',
-      isAvailable: true,
-      isArchived: false,
-    },
-    {
       shopId: shop2._id.toString(),
       name: 'Palm Jaggery Block (400 g)',
-      categoryId: bakeryCat._id.toString(),
-      categoryName: bakeryCat.name,
-      category: bakeryCat.name,
+      nameEn: 'Palm Jaggery Block (400 g)',
+      nameKn: 'ತಾಳೆ ಬೆಲ್ಲ (400 ಗ್ರಾಂ)',
+      categoryId: 'bakery',
+      categoryName: 'Bakery',
+      category: 'bakery',
       brand: 'Village Craft',
       description: 'Traditional unrefined palm jaggery.',
       price: 90,
       pricePaise: 9000,
       discount: 0,
       stock: 20,
-      unit: '400 g',
+      unit: 'g',
       weightKg: 0.4,
       sku: 'NP-DEMO-JAG-400',
       isAvailable: true,
@@ -287,22 +457,122 @@ async function seedFounderDemo() {
     {
       shopId: shop2._id.toString(),
       name: 'Roasted Cashew Pack (250 g)',
-      categoryId: bakeryCat._id.toString(),
-      categoryName: bakeryCat.name,
-      category: bakeryCat.name,
+      nameEn: 'Roasted Cashew Pack (250 g)',
+      nameKn: 'ಹುರಿದ ಗೋಡಂಬಿ (250 ಗ್ರಾಂ)',
+      categoryId: 'bakery',
+      categoryName: 'Bakery',
+      category: 'bakery',
       brand: 'Coastal Spice',
       description: 'Lightly salted whole cashews.',
       price: 220,
       pricePaise: 22000,
       discount: 15,
       stock: 15,
-      unit: '250 g',
+      unit: 'g',
       weightKg: 0.3,
       sku: 'NP-DEMO-CASH-250',
       isAvailable: true,
       isArchived: false,
     },
+    {
+      shopId: shop3._id.toString(),
+      masterProductId: 'MP-DEMO-LED-9W',
+      name: 'LED Bulb 9W Cool White',
+      nameEn: 'LED Bulb 9W Cool White',
+      nameKn: '9W ಎಲ್‌ಇಡಿ ಬಲ್ಬ್',
+      categoryId: 'electrical',
+      categoryName: 'Electrical',
+      category: 'electrical',
+      brand: 'Karavali Bright',
+      variant: '9W Cool White',
+      description: 'Energy-saving B22 9W LED bulb.',
+      price: 95,
+      pricePaise: 9500,
+      discount: 0,
+      stock: 30,
+      unit: 'piece',
+      weightKg: 0.15,
+      sku: 'NP-DEMO-LED-9W',
+      isAvailable: true,
+      isArchived: false,
+    },
+    {
+      shopId: shop3._id.toString(),
+      masterProductId: 'MP-DEMO-LED-12W',
+      name: 'LED Bulb 12W Warm White',
+      nameEn: 'LED Bulb 12W Warm White',
+      nameKn: '12W ಎಲ್‌ಇಡಿ ಬಲ್ಬ್',
+      categoryId: 'electrical',
+      categoryName: 'Electrical',
+      category: 'electrical',
+      brand: 'Karavali Bright',
+      variant: '12W Warm White',
+      description: 'Warm white 12W B22 LED bulb.',
+      price: 125,
+      pricePaise: 12500,
+      discount: 5,
+      stock: 20,
+      unit: 'piece',
+      weightKg: 0.18,
+      sku: 'NP-DEMO-LED-12W',
+      isAvailable: true,
+      isArchived: false,
+    },
+    {
+      shopId: shop4._id.toString(),
+      masterProductId: 'MP-DEMO-BRAKE-01',
+      name: 'Two-Wheeler Rear Brake Shoe Kit',
+      nameEn: 'Two-Wheeler Rear Brake Shoe Kit',
+      nameKn: 'ದ್ವಿಚಕ್ರ ವಾಹನ ಬ್ರೇಕ್ ಶೂ ಕಿಟ್',
+      categoryId: 'automobile',
+      categoryName: 'Automobile Spare Parts',
+      category: 'automobile',
+      brand: 'Sahyadri Spares',
+      description: 'Fits Honda Activa and TVS Jupiter.',
+      price: 185,
+      pricePaise: 18500,
+      discount: 0,
+      stock: 12,
+      unit: 'piece',
+      weightKg: 0.45,
+      sku: 'NP-DEMO-BRAKE-01',
+      isAvailable: true,
+      isArchived: false,
+    },
   ]);
+
+  // Sample Shop Offer
+  await ShopOfferModel.create({
+    offerId: 'OFR-DEMO-RICE15',
+    shopId: shop1._id.toString(),
+    shopName: shop1.businessName,
+    title: '₹15 Off on Malnad Rice',
+    titleKn: 'ಮಲೆನಾಡು ಅಕ್ಕಿಯ ಮೇಲೆ ₹15 ರಿಯಾಯಿತಿ',
+    description: 'Flat ₹15 discount on 1 kg unpolished Sona Masoori rice.',
+    offerType: 'PRODUCT_FIXED',
+    discountPercent: 0,
+    discountFixedPaise: 1500,
+    minPurchasePaise: 7000,
+    maxDiscountPaise: 1500,
+    applicableProductIds: [pRice._id.toString()],
+    status: 'ACTIVE',
+    startsAt: new Date(Date.now() - 3600_000),
+    expiresAt: new Date(Date.now() + 30 * 24 * 3600_000),
+    createdBy: shopOwner._id.toString(),
+  });
+
+  // Unregistered Merchant Reference (not a verified marketplace shop)
+  await UnregisteredMerchantModel.create({
+    merchantRefId: 'UM-DEMO-01',
+    shopName: 'Shree Durga Motor Winding & Spares',
+    category: 'automobile',
+    locality: 'Town Center',
+    location: originLoc,
+    contactPhone: '+91 9000100099',
+    contactSource: 'PUBLIC_BUSINESS_LISTING',
+    participationStatus: 'ACTIVE',
+    createdByAdminId: adminUser._id.toString(),
+  });
 
   await PartnerLocalityModel.create({
     partnerId: partnerUser._id.toString(),
@@ -326,6 +596,7 @@ async function seedFounderDemo() {
   });
 
   await PartnerProfileModel.create({
+    userId: partnerUser._id.toString(),
     partnerId: partnerUser._id.toString(),
     verificationStatus: 'VERIFIED',
     fullName: partnerUser.name,
@@ -337,10 +608,12 @@ async function seedFounderDemo() {
     hasValidDrivingLicenceDeclared: true,
     hasVehicleEligibilityDeclared: true,
     maxPackageCapacity: 8,
+    maxPackageCount: 8,
     maxWeightKg: 15,
     preferredTravelAreas: ['Town Center', 'Junction Cross', 'Riverbank Colony'],
     age18PlusDeclared: true,
     age18PlusConfirmed: true,
+    ageConfirmed18Plus: true,
     ageConfirmedBy: adminUser._id.toString(),
     ageConfirmedAt: new Date(),
     identityChecked: true,
@@ -353,6 +626,7 @@ async function seedFounderDemo() {
     contactVerifiedAt: new Date(),
     contactVerificationMethod: 'PHONE_CALL',
     drivingLicenceChecked: true,
+    vehicleChecked: true,
     vehicleDocsChecked: true,
     isDevelopmentMockVerification: false,
     consentVersion: 'DRAFT-2026-12',
@@ -388,9 +662,10 @@ async function seedFounderDemo() {
   console.log('================================================================');
   console.log('DB URI   :', DEMO_URI);
   console.log('Admin    : admin@nammapete.demo    / FounderDemo123!');
-  console.log('Business : shop@nammapete.demo     / FounderDemo123!');
-  console.log('Partner  : partner@nammapete.demo  / FounderDemo123!');
+  console.log('Business : shop@nammapete.demo     / FounderDemo123! (owns Grocery, Bakery, Electrical, Assisted Auto)');
+  console.log('Partner  : partner@nammapete.demo  / FounderDemo123! (verified operational partner)');
   console.log('Customer : customer@nammapete.demo / FounderDemo123!');
+  console.log('Assisted Shopping: ENABLED IN DEMO DB ONLY (₹5,000 simulated daily advance budget)');
   console.log('================================================================\n');
 
   await mongoose.disconnect();

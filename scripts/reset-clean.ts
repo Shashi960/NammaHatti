@@ -36,6 +36,17 @@ function parseArg(flag: string): string {
 }
 
 async function resetClean() {
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Refusing to run reset-clean with NODE_ENV=production.');
+  }
+  const isSafeLocalDemo =
+    /demo|local|test/i.test(MONGODB_URI) &&
+    (MONGODB_URI.includes('127.0.0.1') || MONGODB_URI.includes('localhost'));
+  if (!isSafeLocalDemo && !process.argv.includes('--force-reset')) {
+    throw new Error(
+      `Refusing to wipe non-local/non-demo database (${MONGODB_URI}). Pass --force-reset only on explicit non-production targets.`
+    );
+  }
   await mongoose.connect(MONGODB_URI);
   console.log('Connected to MongoDB:', MONGODB_URI);
 

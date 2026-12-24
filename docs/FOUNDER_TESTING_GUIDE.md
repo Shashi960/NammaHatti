@@ -1,199 +1,168 @@
-# NammaPete (ನಮ್ಮ ಪೇಟೆ) — Founder End-to-End Testing Guide
+# NammaPete (ನಮ್ಮ ಪೇಟೆ) — Founder Demonstration & Private Field Testing Guide
 
-> **Scope & Safety Notice:** This guide uses an isolated local development database (`nammapete_founder_demo`) on MongoDB replica set `rs0`. All demo credentials below are strictly for local development and founder testing — **never** use them in production.
+This guide prepares NammaPete on an **isolated local development database (`nammapete_founder_demo`)** with MongoDB replica-set (`rs0`) transactions enabled, **assisted shopping and simulated purchase advances enabled only in the demo database**, and zero live payments or public deployment.
 
 ---
 
-## 1. Windows PowerShell Startup Commands (MongoDB `rs0` + App)
+## 1. Windows PowerShell Startup Commands
 
-### Step A — Start MongoDB `rs0` (Terminal 1)
-If `rs0` is not already running, start `mongod.exe` on port `27018`:
-```powershell
-New-Item -ItemType Directory -Force -Path "C:\data\nammapete-rs0" | Out-Null
-& "C:\Program Files\MongoDB\Server\8.3\bin\mongod.exe" --replSet rs0 --port 27018 --bind_ip 127.0.0.1 --dbpath "C:\data\nammapete-rs0"
-```
-*(First time only, in another terminal, initialize the replica set:)*
-```powershell
-mongosh --port 27018 --eval "rs.initiate({_id:'rs0', members:[{_id:0, host:'127.0.0.1:27018'}]})"
-```
+Open **4 separate PowerShell terminals** (or run MongoDB + Worker in the background):
 
-### Step B — Seed the Isolated Founder Demo Database (Terminal 2)
+### Terminal 1: Start MongoDB Replica Set (`rs0` on port `27018`)
 ```powershell
-cd C:\NammaMart
-npm run seed:founder
+if (!(Test-Path "C:\data\rs0_27018")) { New-Item -ItemType Directory -Force -Path "C:\data\rs0_27018" | Out-Null }
+& "C:\Program Files\MongoDB\Server\8.3\bin\mongod.exe" --port 27018 --dbpath C:\data\rs0_27018 --replSet rs0 --bind_ip 127.0.0.1
+```
+*(First-time `rs0` initialization only, if never initiated before):*
+```powershell
+npx tsx -e "import mongoose from 'mongoose'; (async () => { const c = await mongoose.createConnection('mongodb://127.0.0.1:27018/admin?directConnection=true').asPromise(); await c.db.admin().command({ replSetInitiate: { _id: 'rs0', members: [{ _id: 0, host: '127.0.0.1:27018' }] } }); await c.close(); })()"
 ```
 
-### Step C — Start NammaPete Against `nammapete_founder_demo`
-```powershell
-$env:MONGODB_URI="mongodb://127.0.0.1:27018/nammapete_founder_demo?replicaSet=rs0"
-$env:REQUIRE_DB_TRANSACTIONS="true"
-$env:ALLOW_HTTP_LOCAL="true"
-$env:ALLOW_LOCAL_UPLOADS="true"
-npm run dev
-```
-Open **http://localhost:3000** in your desktop browser.
-
----
-
-## 2. Testing from an Actual Mobile Device (Private Wi-Fi)
-
-1. Connect your PC and mobile phone to the **same private Wi-Fi network**.
-2. Find your PC's Wi-Fi IPv4 address in PowerShell:
-   ```powershell
-   Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.InterfaceAlias -like "*Wi-Fi*" -or $_.InterfaceAlias -like "*WiFi*" } | Select-Object InterfaceAlias, IPAddress
-   ```
-3. If Windows Firewall blocks incoming port `3000` on your Private Wi-Fi profile, allow it in an elevated PowerShell:
-   ```powershell
-   New-NetFirewallRule -DisplayName "NammaPete Local Dev 3000" -Direction Inbound -Protocol TCP -LocalPort 3000 -Profile Private -Action Allow
-   ```
-4. On your phone browser, open **`http://<YOUR_WIFI_IP>:3000`** (for example `http://192.168.0.6:3000`).
-5. **Note on Mobile GPS & PWA Install:** Modern mobile browsers restrict `navigator.geolocation` and Service Worker / PWA install prompts to HTTPS (or `localhost`). On plain HTTP LAN (`http://<IP>:3000`), use the **Search / Map Pin** picker for location selection; test PWA install & GPS on `localhost` or via a private HTTPS tunnel when needed.
-
----
-
-## 3. Isolated Development Accounts (`Password: FounderDemo123!`)
-
-| Role | Email | Notes |
-| :--- | :--- | :--- |
-| **Administrator** | `admin@nammapete.demo` | Isolated admin console (`/admin/dashboard`) |
-| **Shop Owner** | `shop@nammapete.demo` | Owns 2 verified stores in `Town Center` & `Junction Cross` |
-| **Delivery Partner** | `partner@nammapete.demo` | Verified partner (`Riverbank Colony`, 5 km radius) + 1 scheduled trip |
-| **Customer** | `customer@nammapete.demo` | Fresh customer (`0` prior orders — eligible for first-order free delivery) |
-
----
-
-## 4. Step-by-Step End-to-End Testing Scenarios
-
-### 1. Customer Registration
-- Sign out or open an Incognito window → `/register`.
-- Register a new Customer (`CUSTOMER`) and accept Draft Terms & Privacy.
-- **Expected:** Redirects to `/customer/dashboard` with NammaPete branding and English/Kannada language switcher. Admin role is never selectable.
-
-### 2. Shop Registration & Admin Verification
-- Log in as `shop@nammapete.demo` → `/business/stores/new` → create a 3rd store (starts in `DRAFT`), submit with consent → moves to `PENDING_VERIFICATION`.
-- Log in as `admin@nammapete.demo` → `/admin/verification` → inspect store, record verification checks, and **Approve**.
-- **Expected:** Store becomes `VERIFIED` and appears in public search; other pending stores remain hidden until independently approved.
-
-### 3. Delivery Partner Application & Admin Approval
-- Register a fresh user → `/customer/profile` → apply to become a Delivery Partner → `/partner/verification` → fill residential locality, vehicle type, upload profile photo only, and submit.
-- Log in as `admin@nammapete.demo` → `/admin/commuters` → complete manual identity (in-person or LIVE unrecorded call), contact, age 18+, locality, and vehicle checks → **Approve**.
-- **Expected:** Unverified applicant is blocked (`403`) from trips/pools; after approval, `/partner/home` unlocks operational trip and pooling tools.
-
-### 4. Product Listing
-- As `shop@nammapete.demo` → `/business/products` → select a verified store in the Store Switcher → add a product with price, stock, and `weightKg`.
-- **Expected:** Product appears immediately under that store in customer search (`/search`).
-
-### 5. First-Order Free Delivery
-- As `customer@nammapete.demo` (0 prior orders), set delivery location to `Riverbank Colony` (`14.236, 74.482`), add 1× `Unpolished Sona Masoori Rice` (`₹75`), open `/cart`.
-- **Expected:** Quote shows **First-order free standard delivery (`₹0`)** and generates an `NP-XXXXX` checkout reference on placement.
-
-### 6. Free Standard Delivery Above ₹100
-- Place a second order as `customer@nammapete.demo` with `Cold-Pressed Coconut Oil` (`₹160`, net `> ₹100`).
-- **Expected:** Standard delivery fee is **`₹0`** (free above `₹100`, excluding tips).
-
-### 7. Paid Standard Delivery
-- Place a third order as `customer@nammapete.demo` with `Organic Toor Dal` (`₹85`, `< ₹100`).
-- **Expected:** Standard delivery fee is charged per configured `BusinessRules` (`baseDeliveryFee`).
-
-### 8. Urgent Dedicated Delivery (₹50–₹100)
-- In `/cart`, select **Urgent Dedicated Delivery**.
-- **Expected:** Fee is server-calculated within `₹50–₹100` bounds (configurable in `/admin/settings`).
-
-### 9. Customer Tips
-- In `/cart` (or post-delivery on `/orders/[id]`), add a voluntary partner tip (e.g. `₹20`).
-- **Expected:** `100%` of the tip is allocated to the delivery partner with zero platform commission and does not count toward the `₹100` free-delivery threshold.
-
-### 10. Destination-Wise Delivery Pooling
-- Mark the placed orders `READY_FOR_PICKUP` in `/business/orders` (as `shop@nammapete.demo`).
-- Log in as `partner@nammapete.demo` → `/partner/trips` (or `/partner/available-routes`) → view grouped destination `Riverbank Colony` → select orders across both shops → **Accept**.
-- **Expected:** Exact customer street address is masked before acceptance; atomic acceptance updates trip remaining weight/package capacity.
-
-### 11. Go to Shop Navigation
-- On `/partner/active-deliveries`, click **Navigate to Shop**.
-- **Expected:** Opens Google Maps directions to the pickup shop's verified coordinates.
-
-### 12. Partner GPS Visibility to Shop
-- On `/partner/active-deliveries`, toggle **Share Live GPS** (consent-based).
-- **Expected:** `shop@nammapete.demo` sees the partner's live distance/telemetry on `/business/orders` only while pickup is pending; sharing stops automatically after pickup.
-
-### 13. Customer Destination Navigation
-- After pickup, click **Navigate to Customer** on `/partner/active-deliveries`.
-- **Expected:** Unlocks customer delivery address and opens Google Maps directions to the destination.
-
-### 14. QR Package Labels
-- As `shop@nammapete.demo` → `/business/orders` → click **Package Label / QR**.
-- **Expected:** Printable modal displays NammaPete (ನಮ್ಮ ಪೇಟೆ) header, `NP-XXXXX-01` reference, `PK-...` package ID, destination locality, and QR code — **zero** PINs, phone numbers, or street addresses.
-
-### 15. Pickup PIN
-- `partner@nammapete.demo` views the 6-digit **Pickup PIN** on the accepted route.
-- `shop@nammapete.demo` enters that PIN in `/business/orders` to confirm handover.
-- **Expected:** Wrong PIN increments failure count; valid PIN transfers custody to `PICKED_UP` and logs an append-only `CustodyEvent`.
-
-### 16. Delivery PIN
-- `customer@nammapete.demo` views the 6-digit **Delivery PIN** on `/orders/[id]`.
-- `partner@nammapete.demo` enters the Delivery PIN on `/partner/active-deliveries`.
-- **Expected:** Order transitions to `DELIVERED`, custody completes, and ledger entries are recorded atomically.
-
-### 17. COD Collection
-- On `/partner/earnings`, record COD cash collected for the delivered COD order.
-- **Expected:** Order COD status updates to `CASH_COLLECTED` / `RECONCILIATION_PENDING`.
-
-### 18. Partner Earnings
-- Check `/partner/earnings` (and test on 390px mobile viewport).
-- **Expected:** Displays recognized delivery earnings, tips, COD cash held, and available settlement balance.
-
-### 19. Shop Settlement
-- Check `/business/finances` as `shop@nammapete.demo`.
-- **Expected:** Displays gross sales, commission deduction, and net shop payable for the selected store.
-
-### 20. Administrative Reconciliation
-- Log in as `admin@nammapete.demo` → `/admin/finances` and `/admin/risk-alerts`.
-- **Expected:** Reconcile COD cash collected, create a manual settlement record, and verify balanced ledger entries + CSV export (`nammapete-financial-ledger.csv`).
-
----
-
-## 5. Resetting Demo Promotion Eligibility for Repeat Founder Testing
-To reset first-order promotion usage and daily/monthly demo promo spend in the isolated `nammapete_founder_demo` database without touching real accounts, re-run:
+### Terminal 2: Seed the Isolated Demo Database
 ```powershell
 npm run seed:founder
 ```
 
-## 6. How to Report Bugs Found During Founder Testing
-Record each issue with:
-1. **Scenario # & Role** (e.g., Scenario 15, Shop Owner)
-2. **URL & Viewport** (e.g., `/business/orders`, Mobile 390px)
-3. **Steps to Reproduce & Actual vs. Expected Result**
-4. **Screenshot + Browser Console / Server Terminal Output**
+### Terminal 3: Start the NammaPete Application
+```powershell
+$env:MONGODB_URI = "mongodb://127.0.0.1:27018/nammapete_founder_demo?replicaSet=rs0"
+$env:REQUIRE_DB_TRANSACTIONS = "true"
+npm run build
+npm run start
+```
+*(For hot-reload development instead of production build, replace `npm run build; npm run start` with `npm run dev`.)*
 
-
----
-
-## Real Grocery Shop Onboarding Walkthrough (100-Product Pilot Shop)
-
-1. **Required Shop Information**
-   - Business name, category (`groceries`), owner contact name, verified phone/email, physical address, GPS/map pin coordinates, opening/closing hours, and shopfront photo.
-2. **Identify & Select Predefined Products (`/business/products`)**
-   - Click **Load Shop Template** -> choose **Grocery & Provisions Store Starter (`TPL-GROCERY-PROVISIONS`)** -> uncheck any items the shop does not carry -> click **Load Selected as Drafts** (~20 items in ~15 seconds).
-   - Click **Select from Predefined Catalog (ಪೂರ್ವನಿರ್ಧರಿತ ಪಟ್ಟಿ)** -> search in English, Kannada (`ಅಕ್ಕಿ`), or transliteration (`akki`, `bella`, `uppu`) across pages -> check remaining ~80 items -> click **Save as Draft (ಡ್ರಾಫ್ಟ್ ಉಳಿಸಿ)**.
-3. **Verify Prices & Enter Stock**
-   - Either edit prices/stock directly in the catalog modal or click **Bulk Upload CSV** -> **Download Drafts Price CSV**, fill `sellingPriceRupees` and `stock` in a spreadsheet, click **Preview CSV**, and **Import & Publish Prices**.
-   - **Measured 100-Product Simulation Time:** Bulk draft creation of 100 master-linked items took **185 ms** server-side; filling prices in CSV/UI and publishing in 1 batch took **< 10 minutes** end-to-end (compared to > 90 minutes for manual single-item entry with descriptions and translations).
-4. **Add Missing Custom Products**
-   - Click **Add Custom Product (ಉತ್ಪನ್ನಗಳನ್ನು ಸೇರಿಸಿ)** -> enter local item details -> save -> click **Submit to Master** so an Admin can promote it to the shared catalog without altering your store's price, stock, or order history.
-5. **Maintain Stock After Walk-In Sales & Temporary Unavailability**
-   - Use the inline stock number input on `/business/products` to decrement stock after walk-in sales (setting `0` automatically marks `OUT_OF_STOCK`), or click **Archive** / set `UNAVAILABLE` to temporarily hide an item from customer checkout without deleting it.
-
+### Terminal 4: Start the Background Worker (`pilot-worker.ts`)
+```powershell
+$env:MONGODB_URI = "mongodb://127.0.0.1:27018/nammapete_founder_demo?replicaSet=rs0"
+npx tsx scripts/pilot-worker.ts
+```
+*(Or run a single immediate tick with `npx tsx scripts/pilot-worker.ts --once`.)*
 
 ---
 
-## Universal Categories & Dynamic Attributes Guide (Admin & Non-Grocery Shops)
-- **Admin Category & Attribute Setup:** Open `/admin/categories` to create categories/subcategories, configure dynamic attributes (English & Kannada labels, type, required, customer filter, variant-defining), and preview the generated form live.
-- **Non-Grocery Shop Onboarding:** Electrical, Clothing, Footwear, Hardware, Mobile Accessories, and Automobile Spare Parts shops can load their category starter template on `/business/products` or select verified variants from **Select from Predefined Catalog** without re-entering shared specifications.
+## 2. Demo Credentials & Role-Specific URLs
 
+All demo accounts share password: **`FounderDemo123!`**
 
-## Assisted Shopping & Order-Scoped Calling Testing
-1. Keep `assistedShopping.enabled = false` in production until ready; enable in a local/staging test DB via Admin Settings.
-2. Open `/customer/request-anything` to test mixed listed + unlisted items, dynamic category attributes, camera/gallery WebP upload, and partial quotation approval.
-3. Open `/admin/assisted-shopping` to quote items, register unregistered merchant references, promote missing-product candidates, and authorize/cancel/settle `PurchaseAdvance` records.
-4. Open `/partner/assisted` to accept assisted tasks, upload merchant receipts, test `Call Shop` / `Call Customer` (post-collection only) / `Contact Support`, and complete delivery via Delivery PIN.
-5. Note: Physical camera capture and native `tel:` dialer placement must be verified on a real mobile phone.
+| Role | Email (Username) | Password | Primary Dashboard URL |
+| :--- | :--- | :--- | :--- |
+| **Customer** | `customer@nammapete.demo` | `FounderDemo123!` | `/customer/home` & `/customer/request-anything` |
+| **Shop Owner** | `shop@nammapete.demo` | `FounderDemo123!` | `/business/dashboard` & `/business/orders` |
+| **Verified Delivery Partner** | `partner@nammapete.demo` | `FounderDemo123!` | `/partner/dashboard` & `/partner/assisted` |
+| **Administrator** | `admin@nammapete.demo` | `FounderDemo123!` | `/admin/dashboard` & `/admin/assisted-shopping` |
+
+### Seeded Demo Entities
+- **4 Verified Shops** (all owned by `shop@nammapete.demo`):
+  1. **Malnad Provisions & Groceries** (`groceries`, `SELF_MANAGED`) — Unpolished Sona Masoori Rice (₹75, with ₹15 product offer), Cold-Pressed Coconut Oil (₹160)
+  2. **Coastal Spice & Bakery House** (`bakery`, `SELF_MANAGED`) — Palm Jaggery Block (₹90), Roasted Cashew Pack (₹220)
+  3. **Karavali Electricals & Hardware** (`electrical`, `SELF_MANAGED`) — LED Bulb 9W Cool White (₹95), LED Bulb 12W Warm White (₹125)
+  4. **Ganesh Auto Spares & Service (Assisted)** (`automobile`, `ASSISTED` with owner authorization) — Two-Wheeler Rear Brake Shoe Kit (₹185)
+- **1 Unregistered Merchant Reference:** `Shree Durga Motor Winding & Spares` (`UM-DEMO-01`) — for testing assisted sourcing without a registered merchant account.
+- **Verified Master Products & Variants:** `MP-DEMO-RICE-1KG`, `MP-DEMO-LED-9W`, `MP-DEMO-LED-12W`, `MP-DEMO-BRAKE-01`.
+- **Simulated Assisted Shopping Budget:** Enabled **in this demo DB only** (`assistedShopping.enabled = true`, `allowUnregisteredMerchants = true`, ₹5,000 simulated daily advance limit, ₹2,000 per-task advance cap). Production defaults remain `false`.
+
+---
+
+## 3. Android Mobile Access & Camera / GPS / PWA Requirements
+
+### Option A: Same Wi-Fi Network (`http://<PC-LAN-IP>:3000`)
+1. Find your Windows PC's Wi-Fi IPv4 address (`ipconfig`, e.g., `192.168.1.45` or `192.168.56.1`).
+2. Ensure Windows Firewall allows inbound TCP on port `3000` on your **Private** Wi-Fi profile.
+3. On your Android phone (connected to the **same Wi-Fi**), open Chrome and visit `http://<PC-LAN-IP>:3000`.
+4. **Important Browser Security Note:** Over plain `http://192.168.x.x:3000`, Android Chrome blocks **Geolocation (GPS)**, **`getUserMedia` live camera**, and **PWA "Install App"** because non-localhost HTTP is not a Secure Context (`<input type="file" capture="environment">` may still open the system camera on some Android builds, but GPS & PWA install require a Secure Context).
+
+### Option B: Safe Local Secure Context via USB (`adb reverse` — Recommended for Full Camera, GPS & PWA)
+1. Enable **USB Debugging** on your Android phone and connect via USB cable.
+2. Run in PowerShell:
+   ```powershell
+   adb reverse tcp:3000 tcp:3000
+   ```
+3. On your Android phone, open Chrome and visit **`http://localhost:3000`**.
+4. Chrome treats `http://localhost:3000` as a **Secure Context**, enabling **GPS location permission**, **Camera capture**, and **PWA installation** privately without exposing the app publicly.
+
+---
+
+## 4. Step-by-Step Founder Testing Procedures
+
+### Scenario 1: Normal Marketplace Order
+1. Sign in as `customer@nammapete.demo` at `/login`.
+2. Go to `/customer/home`, set delivery location inside **Riverbank Colony** (`14.236, 74.482`), and add **LED Bulb 9W Cool White** (₹95) from **Karavali Electricals & Hardware** to Cart.
+3. Proceed to Checkout (`/customer/cart`) and place order.
+4. **Expected:** Order created in `PENDING` status; stock decrements atomically from `30` to `29`. First-order free delivery applies if this is Customer's first order; otherwise ₹35 standard delivery fee applies.
+
+### Scenario 2: Multi-Shop Order (Compatible Journey Pricing)
+1. Clear first-order promo (or place a second order) as `customer@nammapete.demo`.
+2. Add **Cold-Pressed Coconut Oil** (₹160, Shop 1) + **Palm Jaggery Block** (₹90, Shop 2) to Cart.
+3. Review quote at `/customer/cart` and place checkout.
+4. **Expected:** One compatible checkout charges **one base delivery fee** (or ₹0 standard delivery above ₹100 threshold), split into 2 child shop orders linked by one `NP-*` parent checkout reference.
+
+### Scenario 3: First-Order Free Delivery
+1. On a fresh `seed:founder` DB, place Customer's very first checkout (even under ₹100, e.g., **LED Bulb 9W** ₹95).
+2. **Expected:** Customer delivery fee = **₹0** (`FIRST_ORDER_FREE_DELIVERY`); platform absorbs the delivery subsidy while Partner compensation remains funded in `FinancialLedger`.
+
+### Scenario 4: Unregistered Shop Purchase (Assisted Shopping)
+1. Customer goes to `/customer/request-anything`, enters `"Hero Splendor Stator Coil"`, category `automobile`, qty `1`, and submits.
+2. Admin signs in at `/admin/assisted-shopping`, clicks **Quote** on the request, selects unregistered merchant `Shree Durga Motor Winding & Spares` (`UM-DEMO-01`), sets unit price `₹450`, and sends quote.
+3. Customer approves quote -> Partner accepts `ATSK-*` at `/partner/assisted` -> uploads receipt photo + actual spend `₹450` -> marks **Collected** -> enters Customer Delivery PIN.
+4. **Expected:** `ShoppingRequest` transitions `SUBMITTED -> QUOTED -> READY_FOR_FULFILLMENT -> IN_FULFILLMENT -> COMPLETED`. Unregistered merchant never appears as a verified marketplace shop.
+
+### Scenario 5: Multi-Item Custom Shopping List with Image Uploads
+1. Customer goes to `/customer/request-anything`, adds 2+ items across different categories (e.g., `electrical` + `automobile`), fills dynamic category attributes (`wattage`, `part_number`), and uploads a JPEG/PNG photo via **Camera / Gallery Photo**.
+2. **Expected:** Upload returns a compressed WebP (`<=1280px`) + `320px` thumbnail stored privately (`/api/uploads/...` requires auth), EXIF/GPS metadata stripped, and missing items create `MissingProductCandidate` records (`PENDING_REVIEW`) for Admin.
+
+### Scenario 6: Mixed Listed & Unlisted Shopping Request
+1. On `/customer/request-anything`, use **Add Existing Catalog Product** to search and add **Unpolished Sona Masoori Rice (1 kg)**, then click **Add Another Item** and add an unlisted item (`"Activa Clutch Cable"`). Submit.
+2. **Expected:** Created `ShoppingRequest` has `requestType: 'MIXED'`. On quotation approval, the listed rice decrements registered `Product` stock atomically while the unlisted item goes into the partner's `AssistedTask` stop list.
+
+### Scenario 7: Partial Quotation Approval
+1. Admin quotes a 2-item request (`Item A` + `Item B`).
+2. Customer unchecks `Item B` in **My Assisted Shopping Requests** and clicks **Approve Selected Items**.
+3. **Expected:** `Item A` becomes `CUSTOMER_APPROVED`, `Item B` becomes `CUSTOMER_REJECTED`, and `AssistedTask` is created only for `Item A` with subtotal matching `Item A` alone.
+
+### Scenario 8: Purchase Funding & Receipt Reconciliation
+1. After Customer approves an assisted quote (`ATSK-*` created), Admin goes to `/admin/assisted-shopping` -> **Purchase Funding & Reconciliation**, enters `ATSK-*` and `₹500`, and clicks **Authorize Advance**.
+2. **Expected Ledger Balances:**
+   - `PURCHASE_ADVANCE_ISSUED`: DEBIT `PARTNER_ADVANCE_HELD` ₹500 / CREDIT `PLATFORM_CASH_CLEARING` ₹500 (does **not** use `SETTLEMENT_PAYOUT` or `PARTNER_PAYABLE`).
+   - When settled at `₹450` (`SETTLE_RECEIPT` via API or reconciliation): `PURCHASE_ADVANCE_SETTLED` (₹450 `CUSTOMER_RECEIVABLE` DEBIT / `PARTNER_ADVANCE_HELD` CREDIT) + `PURCHASE_ADVANCE_RETURNED` (₹50 `PLATFORM_CASH_CLEARING` DEBIT / `PARTNER_ADVANCE_HELD` CREDIT). `PARTNER_ADVANCE_HELD` nets to **₹0**.
+
+### Scenario 9: Two-Way Customer, Shop & Delivery Partner Calling
+1. Assign Partner to an ordinary order (`TRAVELLER_ASSIGNED`) or assisted task (`IN_PROGRESS`).
+2. Before pickup/collection:
+   - Customer -> **Call Partner** (`/orders/[id]` or `/customer/request-anything`): **Allowed (200)**
+   - Shop -> **Call Partner** (`/business/orders`): **Allowed (200)**
+   - Partner -> **Call Shop** (`/partner/assisted`): **Allowed (200)**
+   - Partner -> **Call Customer**: **Blocked (403 — hidden until pickup/collection)**
+3. After pickup/collection: Partner -> **Call Customer** becomes **Allowed (200)**; Shop -> **Call Partner** is **Revoked (403)**.
+4. After `COMPLETED` / `CANCELLED`: all participant calling endpoints return **403** (`Cache-Control: no-store`).
+
+### Scenario 10: Pickup and Delivery PIN Verification
+1. On an ordinary order, Shop marks `PREPARING -> READY_FOR_PICKUP`, Partner takes order, Shop verifies **Pickup PIN** at `/business/orders` (`Packages, QR & Pickup PIN`).
+2. Partner navigates to Customer, enters Customer's 6-digit **Delivery PIN** (shown to Customer on `/orders/[id]`), and completes delivery.
+3. **Expected:** Order transitions `COMPLETED`; partner delivery earnings are credited once in `FinancialLedger` (`ORDER_DELIVERY_EARNING`); Pickup/Delivery PINs are never exposed to unauthorized roles.
+
+### Scenario 11: Cancellation, Expiration & Refund
+1. **Customer Cancellation:** Before fulfillment, Customer cancels a `SUBMITTED` or `QUOTED` shopping request (or pre-pickup ordinary order). Status becomes `CANCELLED`; reserved stock/advances are released cleanly.
+2. **Worker Expiration:** Run `npx tsx scripts/pilot-worker.ts --once` when a `QUOTED` request's `quotationExpiresAt` has passed or an uncollected `ACCEPTED` assisted task's deadline has passed.
+3. **Expected:** Expired `QUOTED` request -> `EXPIRED`; expired uncollected `ACCEPTED` task -> `OPEN` (and **any task with a `COLLECTED` stop is NEVER released**).
+
+---
+
+## 5. Safe Demo Reset Command
+
+To wipe and re-seed **only** the isolated demo database (`nammapete_founder_demo`), run:
+```powershell
+npm run seed:founder
+```
+Or to clear transactional collections cleanly without demo seed data (strictly refuses `NODE_ENV=production` or non-local/non-demo URIs):
+```powershell
+$env:MONGODB_URI = "mongodb://127.0.0.1:27018/nammapete_founder_demo?replicaSet=rs0"
+npm run reset:clean
+```
+
+---
+
+## 6. Remaining Limitations
+- **Simulated Payments & Purchase Funds:** No live payment gateway or real bank/UPI transfers are active; purchase advances are simulated ledger entries only.
+- **Direct Phone Calling Privacy:** `tel:` links initiate ordinary carrier calls, which reveal the caller's actual phone number to the recipient; previously dialed/saved numbers cannot be remotely revoked.
+- **Physical Device Checks (`FOUNDER ACTION REQUIRED`):** Live Android camera capture, native `tel:` dialer placement, and real-world Honnavara–Gunavante GPS/delivery field testing must be verified manually by the founder.
