@@ -115,3 +115,21 @@ Each item required by Phase 0 was verified directly against the current source f
 - **Phase 1 (Immediate before Tier 1 UI work):** Fix `[HIGH-01]`, `[HIGH-02]`, `[HIGH-08]`, `[MED-01]`, `[CRIT-01]` (`mongoose` upgrade evaluation + compatibility check), `semver`, strict `DTO` allowlists on products/reviews/reports/notifications/trips, and add failing HTTP tests for each.
 - **Phases 2–4 (Jan 15 Shop Registration Target):** Execute `[HIGH-04]`, `[HIGH-05]`, `[HIGH-06]` (4 role shells, multi-role switching, multi-store `ownerId` migration, `DRAFT`/`PENDING_VERIFICATION`/`UNDER_REVIEW`/`ADDITIONAL_INFORMATION_REQUIRED` verification workflow, re-review staging for edited approved shops, admin dashboard & red-flag indicators).
 - **Tier 2–3 (Phases 5–9):** Execute `[MED-02]` (`$geoNear` pagination), `[HIGH-07]` (corridor route matching + duplicate pool locks), `[HIGH-03]` (Pickup PIN + package custody), replica set deployment (`[MED-03]`), financial ledger, and adapters.
+
+
+---
+
+## Stage 13A — Phase 13 Security & Completeness Audit (Branch `feat/nammapete-pilot-readiness`)
+
+### Findings Classification
+- **CRITICAL:** `0` open findings.
+  - Public admin registration blocked (`403`). Production startup (`instrumentation.ts` -> `validateProductionEnvironment()`) fails hard if `JWT_SECRET` or `PIN_SECRET` are missing, `<32` chars, identical, or match placeholders, or if `ALLOW_MOCK_INTEGRATIONS=true` or `REQUIRE_DB_TRANSACTIONS !== 'true'`.
+  - Pickup & Delivery PINs use HMAC-SHA256 + AES-256-GCM with domain separation (`PIN_SECRET`), omitted from unauthorized DTOs and logs.
+- **HIGH:** `0` open findings.
+  - Cross-shop isolation enforced via `authorizeBusinessStoreAccess` (`Shop.ownerId === session.userId`, never `JWT.shopId`).
+  - Dynamic category attributes (`lib/catalog/attributeEngine.ts`) reject `$` operator injection, invalid types, out-of-range values, and enforce `uniq_shop_master_product` & `uniq_master_identity`.
+  - Concurrent order acceptance (`OnDemandDeliveryService` + `RouteMatchingService`) and checkout inventory decrement run inside MongoDB `rs0` ACID transactions.
+- **MEDIUM:** `2` operational readiness items (addressed in Stage 13B–13F):
+  - **MED-13A (Background Worker Process):** `reconcileExpiredReservations`, `reconcileOfferSchedules`, and `cleanupExpiredPromotionalNotifications` run on request-time hooks; a dedicated standalone `scripts/pilot-worker.ts` daemon is added in Stage 13B so expired reservations/offers/notifications reconcile even during zero-traffic periods.
+  - **MED-13B (Catalog Verification Queue):** `895` of `1,000` candidate catalog entries are `PENDING_REVIEW` (`105` `VERIFIED`) and `1,000 / 1,000` use placeholder images; public selection of unverified items remains blocked until Admin review.
+- **LOW:** `0` new findings (`87` pre-existing ESLint warnings, `0` errors; `0` `npm audit` vulnerabilities).
