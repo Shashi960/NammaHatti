@@ -189,3 +189,11 @@ Record each issue with:
 ## Universal Categories & Dynamic Attributes Guide (Admin & Non-Grocery Shops)
 - **Admin Category & Attribute Setup:** Open `/admin/categories` to create categories/subcategories, configure dynamic attributes (English & Kannada labels, type, required, customer filter, variant-defining), and preview the generated form live.
 - **Non-Grocery Shop Onboarding:** Electrical, Clothing, Footwear, Hardware, Mobile Accessories, and Automobile Spare Parts shops can load their category starter template on `/business/products` or select verified variants from **Select from Predefined Catalog** without re-entering shared specifications.
+
+
+## Assisted Shopping & Order-Scoped Calling Testing
+1. Keep `assistedShopping.enabled = false` in production until ready; enable in a local/staging test DB via Admin Settings.
+2. Open `/customer/request-anything` to test mixed listed + unlisted items, dynamic category attributes, camera/gallery WebP upload, and partial quotation approval.
+3. Open `/admin/assisted-shopping` to quote items, register unregistered merchant references, promote missing-product candidates, and authorize/cancel/settle `PurchaseAdvance` records.
+4. Open `/partner/assisted` to accept assisted tasks, upload merchant receipts, test `Call Shop` / `Call Customer` (post-collection only) / `Contact Support`, and complete delivery via Delivery PIN.
+5. Note: Physical camera capture and native `tel:` dialer placement must be verified on a real mobile phone.

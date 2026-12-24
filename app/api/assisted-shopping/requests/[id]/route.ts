@@ -11,6 +11,7 @@ import { BusinessRulesModel } from '@/models/BusinessRules';
 import { DEFAULT_BUSINESS_RULES } from '@/types/businessRules';
 import { generateSecureOtp, hashScopedPin, encryptScopedPin } from '@/lib/crypto';
 import { createLocation } from '@/types/location';
+import { verifyCsrfOrigin } from '@/lib/security';
 
 export async function GET(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { session, errorResponse } = await requireAuthenticatedRequest(req);
@@ -29,6 +30,8 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
 }
 
 export async function PATCH(req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const csrf = verifyCsrfOrigin(req);
+  if (!csrf.ok) return csrf.response!;
   const { session, errorResponse } = await requireAuthenticatedRequest(req);
   if (errorResponse || !session) return errorResponse!;
 
@@ -131,6 +134,10 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
             if (!prod) {
               throw new Error(`Listed product "${item.productName}" is out of stock or unavailable`);
             }
+            const currentUnitPaise = Math.round(Number((prod as any).pricePaise ?? (prod as any).price * 100));
+            if (Number.isFinite(currentUnitPaise) && currentUnitPaise > 0 && item.confirmedUnitPricePaise && currentUnitPaise > item.confirmedUnitPricePaise) {
+              throw new Error(`Listed product "${item.productName}" price increased; please request a refreshed quote.`);
+            }
           }
 
           item.status = 'CUSTOMER_APPROVED';
@@ -183,6 +190,16 @@ export async function PATCH(req: NextRequest, context: { params: Promise<{ id: s
 
         if (stopMap.size === 0) {
           throw new Error('At least one available item must be approved');
+        }
+        if (
+          typeof locked.maxTotalBudgetPaise === 'number' &&
+          locked.maxTotalBudgetPaise > 0 &&
+          approvedSubtotalPaise > locked.maxTotalBudgetPaise &&
+          body?.confirmBudgetOverride !== true
+        ) {
+          throw new Error(
+            `Approved subtotal (₹${Math.round(approvedSubtotalPaise / 100)}) exceeds your max budget (₹${Math.round(locked.maxTotalBudgetPaise / 100)})`
+          );
         }
 
         const deliveryPin = generateSecureOtp();

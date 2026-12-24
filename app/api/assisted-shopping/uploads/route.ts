@@ -2,11 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { checkSharedRateLimit } from '@/lib/rateLimit';
-import { getClientIp } from '@/lib/security';
+import { getClientIp, verifyCsrfOrigin } from '@/lib/security';
 import { processAndStoreReferenceImage, MAX_ASSISTED_UPLOAD_BYTES } from '@/lib/imagePipeline';
 import { UploadAssetModel } from '@/models/UploadAsset';
 
 export async function POST(req: NextRequest) {
+  const csrf = verifyCsrfOrigin(req, { allowMultipart: true });
+  if (!csrf.ok) return csrf.response!;
   const { session, errorResponse } = await requireAuthenticatedRequest(req, undefined, {
     allowMultipart: true,
   });

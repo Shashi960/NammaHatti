@@ -4,9 +4,12 @@ import { requireAuthenticatedRequest } from '@/lib/auth';
 import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
 import { AssistedTaskModel } from '@/models/AssistedTask';
 import { ShoppingRequestModel } from '@/models/ShoppingRequest';
+import { verifyCsrfOrigin } from '@/lib/security';
 
 function toSafePartnerTaskDTO(t: any, isAssignedToMe: boolean) {
-  const { deliveryPinHash: _h, deliveryPinEncrypted: _e, ...rest } = t;
+  const rest = { ...t };
+  delete rest.deliveryPinHash;
+  delete rest.deliveryPinEncrypted;
   const anyCollected = Array.isArray(t.shopStops) && t.shopStops.some((s: any) => s.status === 'COLLECTED');
   return {
     ...rest,
@@ -42,6 +45,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const csrf = verifyCsrfOrigin(req);
+  if (!csrf.ok) return csrf.response!;
   const { session, errorResponse } = await requireAuthenticatedRequest(req, ['TRAVELLER']);
   if (errorResponse || !session) return errorResponse!;
   const auth = await authorizeOperationalDeliveryPartner(session);

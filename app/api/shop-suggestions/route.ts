@@ -4,7 +4,7 @@ import { connectDB } from '@/lib/mongodb';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { ShopSuggestionModel } from '@/models/ShopSuggestion';
 import { checkSharedRateLimit } from '@/lib/rateLimit';
-import { getClientIp } from '@/lib/security';
+import { getClientIp, verifyCsrfOrigin } from '@/lib/security';
 import { normalizeSearchTerm } from '@/lib/bilingualSearch';
 
 export async function GET(req: NextRequest) {
@@ -20,6 +20,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const csrf = verifyCsrfOrigin(req);
+  if (!csrf.ok) return csrf.response!;
   const { session, errorResponse } = await requireAuthenticatedRequest(req);
   if (errorResponse || !session) return errorResponse!;
 

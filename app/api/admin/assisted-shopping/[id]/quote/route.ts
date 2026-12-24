@@ -64,6 +64,18 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     const rules = (await BusinessRulesModel.findOne({}).lean()) || DEFAULT_BUSINESS_RULES;
     const limits = (rules as any)?.assistedShopping || DEFAULT_BUSINESS_RULES.assistedShopping || {};
 
+    if (limits?.allowUnregisteredMerchants === false) {
+      const hasUnregistered = doc.items.some(
+        (it: any) => it.status !== 'UNAVAILABLE' && it.selectedMerchantType === 'UNREGISTERED_MERCHANT'
+      );
+      if (hasUnregistered) {
+        return NextResponse.json(
+          { error: 'Purchasing from unregistered merchants is currently disabled.' },
+          { status: 403 }
+        );
+      }
+    }
+
     if (distinctShops.size > (limits?.maxPickupShops || 3)) {
       return NextResponse.json(
         { error: `Combined delivery supports at most ${limits?.maxPickupShops || 3} pickup shops` },

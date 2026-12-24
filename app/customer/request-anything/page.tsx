@@ -2,15 +2,19 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { DynamicAttributeFields } from '@/components/catalog/DynamicAttributeFields';
-import { Plus, Trash2, Upload, Send, Save, Store, CheckCircle2, Sparkles } from 'lucide-react';
+import { OrderContactButton } from '@/components/calling/OrderContactButton';
+import { Plus, Trash2, Upload, Send, Save, Store, CheckCircle2, Sparkles, Search } from 'lucide-react';
 
 interface ListItemDraft {
+  productId?: string;
+  masterProductId?: string;
   productName: string;
   categoryId: string;
   quantity: number;
   unit: string;
   brand: string;
   specifications: string;
+  preferredShopId: string;
   attributes: Record<string, any>;
   referenceImageUrls: string[];
   allowAlternative: boolean;
@@ -23,6 +27,7 @@ const emptyItem = (): ListItemDraft => ({
   unit: 'piece',
   brand: '',
   specifications: '',
+  preferredShopId: '',
   attributes: {},
   referenceImageUrls: [],
   allowAlternative: true,
@@ -31,8 +36,12 @@ const emptyItem = (): ListItemDraft => ({
 export default function RequestAnythingPage() {
   const [items, setItems] = useState<ListItemDraft[]>([emptyItem()]);
   const [categories, setCategories] = useState<any[]>([]);
+  const [shops, setShops] = useState<any[]>([]);
   const [requests, setRequests] = useState<any[]>([]);
   const [maxTotalBudgetRupees, setMaxTotalBudgetRupees] = useState('');
+  const [catalogQuery, setCatalogQuery] = useState('');
+  const [catalogResults, setCatalogResults] = useState<any[]>([]);
+  const [selectedQuoteItems, setSelectedQuoteItems] = useState<Record<string, Record<string, boolean>>>({});
   const [submitting, setSubmitting] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
@@ -44,23 +53,65 @@ export default function RequestAnythingPage() {
   const [suggestReason, setSuggestReason] = useState('');
 
   const loadData = useCallback(async () => {
-    const [cRes, rRes] = await Promise.all([
+    const [cRes, rRes, sRes] = await Promise.all([
       fetch('/api/categories'),
       fetch('/api/assisted-shopping/requests', { cache: 'no-store' }),
+      fetch('/api/shops?limit=50'),
     ]);
-    if (cRes.ok) {
-      const cd = await cRes.json();
-      setCategories(cd.categories || []);
-    }
+    if (cRes.ok) setCategories((await cRes.json()).categories || []);
+    if (sRes.ok) setShops((await sRes.json()).shops || []);
     if (rRes.ok) {
       const rd = await rRes.json();
-      setRequests(rd.requests || []);
+      const list = rd.requests || [];
+      setRequests(list);
+      const initSel: Record<string, Record<string, boolean>> = {};
+      for (const r of list) {
+        initSel[r._id] = {};
+        for (const it of r.items || []) {
+          initSel[r._id][it.itemId] = it.status === 'AVAILABLE' || it.status === 'ALTERNATIVE_PROPOSED';
+        }
+      }
+      setSelectedQuoteItems(initSel);
     }
   }, []);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  const handleCatalogSearch = async () => {
+    if (!catalogQuery.trim()) {
+      setCatalogResults([]);
+      return;
+    }
+    const res = await fetch(`/api/products?q=${encodeURIComponent(catalogQuery.trim())}&limit=8`);
+    if (res.ok) {
+      const d = await res.json();
+      setCatalogResults(d.products || []);
+    }
+  };
+
+  const addListedProduct = (prod: any) => {
+    setItems((prev) => [
+      ...prev.filter((i) => i.productName.trim() || i.referenceImageUrls.length > 0),
+      {
+        productId: prod._id,
+        masterProductId: prod.masterProductId || undefined,
+        productName: prod.nameEn || prod.name,
+        categoryId: prod.category || 'groceries',
+        quantity: 1,
+        unit: prod.unit || 'piece',
+        brand: prod.brand || '',
+        specifications: '',
+        preferredShopId: prod.shopId || '',
+        attributes: prod.attributes || {},
+        referenceImageUrls: [],
+        allowAlternative: true,
+      },
+    ]);
+    setCatalogResults([]);
+    setCatalogQuery('');
+  };
 
   const handleImageUpload = async (idx: number, file: File) => {
     setErr('');
@@ -106,7 +157,31 @@ export default function RequestAnythingPage() {
     }
   };
 
-  const handleApproveQuote = async (reqDoc: any, approvedItemIds?: string[]) => {
+  const handleSubmitDraft = async (reqId: string) => {
+    setErr('');
+    const res = await fetch(`/api/assisted-shopping/requests/${reqId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'SUBMIT_DRAFT' }),
+    });
+    const d = await res.json();
+    if (!res.ok) {
+      setErr(d.error || 'Failed to submit draft');
+      return;
+    }
+    setMsg(`Draft ${d.request?.requestCode || ''} submitted for sourcing.`);
+    await loadData();
+  };
+
+  const handleApproveQuote = async (reqDoc: any, partial = false) => {
+    setErr('');
+    const selMap = selectedQuoteItems[reqDoc._id] || {};
+    const approvedItemIds = partial
+      ? Object.entries(selMap)
+          .filter(([, v]) => v)
+          .map(([k]) => k)
+      : undefined;
+
     const res = await fetch(`/api/assisted-shopping/requests/${reqDoc._id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -158,19 +233,56 @@ export default function RequestAnythingPage() {
           <span>Request Anything (ಬೇಕಾದ ವಸ್ತುಗಳನ್ನು ಕೇಳಿ)</span>
         </div>
         <p className="text-xs text-slate-600 mt-1">
-          Build a multi-item shopping list across any category or shop, upload reference photos, and review an itemized quotation before paying.
+          Combine listed catalog products and custom missing items across any category or shop, upload reference photos, and confirm an itemized quotation before paying.
         </p>
       </div>
 
       {err && <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-700">{err}</div>}
       {msg && <div className="rounded-xl border border-[#A3B8A5] bg-emerald-50 p-3 text-xs font-semibold text-[#14532D]">{msg}</div>}
 
+      {/* Add Listed Catalog Product for Mixed Lists */}
+      <div className="rounded-2xl border border-[#A3B8A5] bg-white p-4 space-y-2 text-xs shadow-sm">
+        <div className="font-bold text-slate-800">Optional: Add Existing Catalog Product (Mixed Request)</div>
+        <div className="flex gap-2">
+          <input
+            type="text"
+            placeholder="Search listed products to include in this request..."
+            value={catalogQuery}
+            onChange={(e) => setCatalogQuery(e.target.value)}
+            className="flex-1 rounded-lg border border-[#A3B8A5] px-3 py-2"
+          />
+          <button
+            type="button"
+            onClick={() => void handleCatalogSearch()}
+            className="inline-flex items-center gap-1 rounded-full border border-[#A3B8A5] bg-emerald-50 px-4 py-2 font-bold text-[#14532D]"
+          >
+            <Search className="h-3.5 w-3.5" /> Search
+          </button>
+        </div>
+        {catalogResults.length > 0 && (
+          <div className="flex flex-wrap gap-2 pt-1">
+            {catalogResults.map((p) => (
+              <button
+                key={p._id}
+                type="button"
+                onClick={() => addListedProduct(p)}
+                className="rounded-full border border-[#A3B8A5] bg-slate-50 px-3 py-1 text-[11px] font-semibold text-slate-800 hover:bg-emerald-50"
+              >
+                + {p.nameEn || p.name} (₹{p.price})
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Shopping List Builder */}
       <div className="space-y-4">
         {items.map((item, idx) => (
           <div key={idx} className="rounded-2xl border border-[#A3B8A5] bg-white p-4 space-y-3 text-xs shadow-sm">
             <div className="flex items-center justify-between">
-              <strong className="text-sm text-slate-900">Item #{idx + 1}</strong>
+              <strong className="text-sm text-slate-900">
+                Item #{idx + 1} {item.productId ? '(Catalog Listed)' : '(Custom / Unlisted)'}
+              </strong>
               {items.length > 1 && (
                 <button type="button" onClick={() => setItems((p) => p.filter((_, i) => i !== idx))} className="text-rose-600 hover:text-rose-800 flex items-center gap-1">
                   <Trash2 className="h-3.5 w-3.5" /> Remove
@@ -223,7 +335,33 @@ export default function RequestAnythingPage() {
                 onChange={(e) => setItems((p) => p.map((x, i) => (i === idx ? { ...x, brand: e.target.value } : x)))}
                 className="rounded-lg border border-[#A3B8A5] px-3 py-2"
               />
+              <input
+                type="text"
+                placeholder="Specifications / model / size notes"
+                value={item.specifications}
+                onChange={(e) => setItems((p) => p.map((x, i) => (i === idx ? { ...x, specifications: e.target.value } : x)))}
+                className="sm:col-span-2 rounded-lg border border-[#A3B8A5] px-3 py-2"
+              />
+              <select
+                value={item.preferredShopId}
+                onChange={(e) => setItems((p) => p.map((x, i) => (i === idx ? { ...x, preferredShopId: e.target.value } : x)))}
+                className="rounded-lg border border-[#A3B8A5] px-3 py-2 bg-white"
+              >
+                <option value="">Any Nearby Shop (Optional)</option>
+                {shops.map((sh) => (
+                  <option key={sh._id} value={sh._id}>{sh.businessName}</option>
+                ))}
+              </select>
             </div>
+
+            <label className="inline-flex items-center gap-2 text-slate-700 font-medium">
+              <input
+                type="checkbox"
+                checked={item.allowAlternative}
+                onChange={(e) => setItems((p) => p.map((x, i) => (i === idx ? { ...x, allowAlternative: e.target.checked } : x)))}
+              />
+              <span>Allow admin to propose an alternative product if unavailable</span>
+            </label>
 
             <DynamicAttributeFields
               categorySlug={item.categoryId}
@@ -303,7 +441,7 @@ export default function RequestAnythingPage() {
         {requests.map((r) => (
           <div key={r._id} className="rounded-xl border border-[#D1DDD3] p-3 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <strong className="text-slate-900">{r.requestCode} · {r.status}</strong>
+              <strong className="text-slate-900">{r.requestCode} · {r.requestType} · {r.status}</strong>
               {r.status === 'QUOTED' && (
                 <span className="font-bold text-[#14532D]">
                   Quote v{r.quotationVersion}: ₹{Math.round((r.quotedGrandTotalPaise || 0) / 100)}
@@ -311,22 +449,61 @@ export default function RequestAnythingPage() {
               )}
             </div>
             <div className="space-y-1">
-              {(r.items || []).map((it: any) => (
-                <div key={it.itemId} className="flex justify-between text-[11px] text-slate-600">
-                  <span>{it.productName} × {it.quantity} ({it.status})</span>
-                  {it.confirmedTotalPaise > 0 && <span>₹{Math.round(it.confirmedTotalPaise / 100)}</span>}
-                </div>
-              ))}
+              {(r.items || []).map((it: any) => {
+                const selectable = r.status === 'QUOTED' && (it.status === 'AVAILABLE' || it.status === 'ALTERNATIVE_PROPOSED');
+                return (
+                  <label key={it.itemId} className="flex items-center justify-between text-[11px] text-slate-600 gap-2">
+                    <span className="flex items-center gap-1.5">
+                      {selectable && (
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedQuoteItems[r._id]?.[it.itemId])}
+                          onChange={(e) =>
+                            setSelectedQuoteItems((prev) => ({
+                              ...prev,
+                              [r._id]: { ...(prev[r._id] || {}), [it.itemId]: e.target.checked },
+                            }))
+                          }
+                        />
+                      )}
+                      <span>{it.productName} × {it.quantity} ({it.status})</span>
+                    </span>
+                    {it.confirmedTotalPaise > 0 && <span>₹{Math.round(it.confirmedTotalPaise / 100)}</span>}
+                  </label>
+                );
+              })}
             </div>
+            {r.status === 'DRAFT' && (
+              <button
+                type="button"
+                onClick={() => void handleSubmitDraft(r._id)}
+                className="rounded-full bg-[#14532D] px-4 py-1.5 font-bold text-white"
+              >
+                Submit Draft
+              </button>
+            )}
             {r.status === 'QUOTED' && (
               <div className="flex flex-wrap gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => void handleApproveQuote(r)}
+                  onClick={() => void handleApproveQuote(r, false)}
                   className="inline-flex items-center gap-1 rounded-full bg-[#14532D] px-4 py-1.5 font-bold text-white"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" /> Approve Full Quote
                 </button>
+                <button
+                  type="button"
+                  onClick={() => void handleApproveQuote(r, true)}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#14532D] px-4 py-1.5 font-bold text-[#14532D]"
+                >
+                  Approve Selected Items
+                </button>
+              </div>
+            )}
+            {r.linkedTaskId && r.status === 'IN_FULFILLMENT' && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                <OrderContactButton orderId={r.linkedTaskId} target="partner" labelEn="Call Delivery Partner" />
+                <OrderContactButton orderId={r.linkedTaskId} target="support" labelEn="Contact Support" />
               </div>
             )}
           </div>

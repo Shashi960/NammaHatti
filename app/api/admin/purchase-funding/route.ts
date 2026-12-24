@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { connectDB, runWithTransaction } from '@/lib/mongodb';
 import { requireAuthenticatedRequest } from '@/lib/auth';
 import { PurchaseAdvanceModel } from '@/models/PurchaseAdvance';
+import { PurchaseBudgetBucketModel } from '@/models/PurchaseBudgetBucket';
 import { AssistedTaskModel } from '@/models/AssistedTask';
 import { BusinessRulesModel } from '@/models/BusinessRules';
 import { FinancialLedgerModel } from '@/models/FinancialLedger';
@@ -37,7 +38,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const action = body?.action as 'AUTHORIZE_ADVANCE' | 'SETTLE_RECEIPT';
+    const action = body?.action as 'AUTHORIZE_ADVANCE' | 'SETTLE_RECEIPT' | 'CANCEL_ADVANCE';
     await connectDB();
 
     if (action === 'AUTHORIZE_ADVANCE') {
@@ -57,22 +58,43 @@ export async function POST(req: NextRequest) {
       }
 
       const todayKey = new Date().toISOString().slice(0, 10);
+      const dailyLimitPaise = Number(limits?.dailyPurchaseBudgetPaise || 0);
+
+      // Ensure bucket document exists outside/before atomic conditional increment
+      await PurchaseBudgetBucketModel.updateOne(
+        { budgetDateKey: todayKey },
+        { $setOnInsert: { budgetDateKey: todayKey, reservedPaise: 0 } },
+        { upsert: true }
+      );
+
       const { result } = await runWithTransaction(async (dbSession) => {
         const task = await AssistedTaskModel.findOne({ taskId }).session(dbSession).lean();
         if (!task || !task.assignedPartnerId) {
           throw new Error('Assigned assisted task not found');
         }
 
-        const dayAgg = await PurchaseAdvanceModel.aggregate([
-          { $match: { budgetDateKey: todayKey, reimbursementStatus: { $ne: 'CANCELLED' } } },
-          { $group: { _id: null, total: { $sum: '$authorizedAmountPaise' } } },
-        ]).session(dbSession);
-        const currentSpend = dayAgg[0]?.total || 0;
-        if ((limits?.dailyPurchaseBudgetPaise || 0) > 0 && currentSpend + amountPaise > limits.dailyPurchaseBudgetPaise) {
+        const existingAdv = await PurchaseAdvanceModel.findOne({ taskId }).session(dbSession).lean();
+        if (existingAdv && existingAdv.reimbursementStatus !== 'CANCELLED') {
+          throw new Error('CONFLICT: Purchase advance already authorized for this task');
+        }
+
+        // Atomic conditional daily budget reservation (prevents concurrent overspend)
+        const bucketFilter: Record<string, unknown> = { budgetDateKey: todayKey };
+        if (dailyLimitPaise > 0) {
+          bucketFilter.reservedPaise = { $lte: dailyLimitPaise - amountPaise };
+        }
+        const reservedBucket = await PurchaseBudgetBucketModel.findOneAndUpdate(
+          bucketFilter,
+          { $inc: { reservedPaise: amountPaise } },
+          { session: dbSession, returnDocument: 'after' }
+        );
+        if (!reservedBucket) {
           throw new Error('Daily company purchase budget exceeded');
         }
 
         const advanceId = `ADV-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+        const txRef = `FIN-ADV-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+
         const [adv] = await PurchaseAdvanceModel.create(
           [
             {
@@ -85,6 +107,40 @@ export async function POST(req: NextRequest) {
               advancedAmountPaise: amountPaise,
               reimbursementStatus: 'ADVANCED',
               authorizedByAdminId: session.userId,
+              ledgerEntryId: txRef,
+            },
+          ],
+          { session: dbSession }
+        );
+
+        // Balanced journal entry: Advance issued to partner (held in custody, NOT settled expense or partner earning)
+        await FinancialLedgerModel.create(
+          [
+            {
+              transactionRef: txRef,
+              idempotencyKey: `assisted-advance:${advanceId}`,
+              transactionType: 'PURCHASE_ADVANCE_ISSUED',
+              amountPaise,
+              lines: [
+                {
+                  account: 'PARTNER_ADVANCE_HELD',
+                  entityType: 'PARTNER',
+                  entityId: task.assignedPartnerId,
+                  direction: 'DEBIT',
+                  amountPaise,
+                },
+                {
+                  account: 'PLATFORM_CASH_CLEARING',
+                  entityType: 'PLATFORM',
+                  entityId: 'PLATFORM',
+                  direction: 'CREDIT',
+                  amountPaise,
+                },
+              ],
+              actorId: session.userId,
+              actorRole: 'ADMIN',
+              partnerId: task.assignedPartnerId,
+              reason: `Purchase advance authorized & issued for ${taskId} (${advanceId})`,
             },
           ],
           { session: dbSession }
@@ -111,6 +167,9 @@ export async function POST(req: NextRequest) {
         if (adv.reimbursementStatus === 'SETTLED') {
           throw new Error('CONFLICT: Advance already settled');
         }
+        if (adv.reimbursementStatus === 'CANCELLED') {
+          throw new Error('CONFLICT: Cancelled advance cannot be settled');
+        }
 
         const dupReceipt = await PurchaseAdvanceModel.findOne({
           receiptHash,
@@ -123,6 +182,9 @@ export async function POST(req: NextRequest) {
         }
 
         const unusedAdvancePaise = Math.max(0, adv.advancedAmountPaise - actualPurchasePaise);
+        const reimbursementPaise = Math.max(0, actualPurchasePaise - adv.advancedAmountPaise);
+        const advanceUsedPaise = Math.min(adv.advancedAmountPaise, actualPurchasePaise);
+
         adv.actualPurchasePaise = actualPurchasePaise;
         adv.unusedAdvancePaise = unusedAdvancePaise;
         adv.receiptHash = receiptHash;
@@ -131,26 +193,107 @@ export async function POST(req: NextRequest) {
         adv.settledByAdminId = session.userId;
 
         const txRef = `FIN-AST-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-        if (actualPurchasePaise > 0) {
+        if (advanceUsedPaise > 0) {
           await FinancialLedgerModel.create(
             [
               {
                 transactionRef: txRef,
                 idempotencyKey: `assisted-settle:${advanceId}`,
-                transactionType: 'SETTLEMENT_PAYOUT',
-                amountPaise: actualPurchasePaise,
+                transactionType: 'PURCHASE_ADVANCE_SETTLED',
+                amountPaise: advanceUsedPaise,
                 lines: [
-                  { account: 'CUSTOMER_RECEIVABLE', entityType: 'CUSTOMER', entityId: adv.requestId, direction: 'DEBIT', amountPaise: actualPurchasePaise, memo: `Assisted purchase ${adv.taskId}` },
-                  { account: 'SHOP_PAYABLE', entityType: 'SHOP', entityId: adv.taskId, direction: 'CREDIT', amountPaise: actualPurchasePaise, memo: `Merchant purchase settled ${adv.taskId}` },
+                  {
+                    account: 'CUSTOMER_RECEIVABLE',
+                    entityType: 'CUSTOMER',
+                    entityId: adv.requestId,
+                    direction: 'DEBIT',
+                    amountPaise: advanceUsedPaise,
+                  },
+                  {
+                    account: 'PARTNER_ADVANCE_HELD',
+                    entityType: 'PARTNER',
+                    entityId: adv.partnerId,
+                    direction: 'CREDIT',
+                    amountPaise: advanceUsedPaise,
+                  },
                 ],
                 actorId: session.userId,
                 actorRole: 'ADMIN',
-                reason: `Assisted purchase receipt settlement (${advanceId})`,
+                partnerId: adv.partnerId,
+                reason: `Assisted purchase receipt settled (${advanceId})`,
               },
             ],
             { session: dbSession }
           );
           adv.ledgerEntryId = txRef;
+        }
+
+        if (unusedAdvancePaise > 0) {
+          await FinancialLedgerModel.create(
+            [
+              {
+                transactionRef: `FIN-RET-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+                idempotencyKey: `assisted-return:${advanceId}`,
+                transactionType: 'PURCHASE_ADVANCE_RETURNED',
+                amountPaise: unusedAdvancePaise,
+                lines: [
+                  {
+                    account: 'PLATFORM_CASH_CLEARING',
+                    entityType: 'PLATFORM',
+                    entityId: 'PLATFORM',
+                    direction: 'DEBIT',
+                    amountPaise: unusedAdvancePaise,
+                  },
+                  {
+                    account: 'PARTNER_ADVANCE_HELD',
+                    entityType: 'PARTNER',
+                    entityId: adv.partnerId,
+                    direction: 'CREDIT',
+                    amountPaise: unusedAdvancePaise,
+                  },
+                ],
+                actorId: session.userId,
+                actorRole: 'ADMIN',
+                partnerId: adv.partnerId,
+                reason: `Unused purchase advance returned (${advanceId})`,
+              },
+            ],
+            { session: dbSession }
+          );
+        }
+
+        if (reimbursementPaise > 0) {
+          await FinancialLedgerModel.create(
+            [
+              {
+                transactionRef: `FIN-RMB-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+                idempotencyKey: `assisted-reimburse:${advanceId}`,
+                transactionType: 'PARTNER_REIMBURSEMENT',
+                amountPaise: reimbursementPaise,
+                lines: [
+                  {
+                    account: 'CUSTOMER_RECEIVABLE',
+                    entityType: 'CUSTOMER',
+                    entityId: adv.requestId,
+                    direction: 'DEBIT',
+                    amountPaise: reimbursementPaise,
+                  },
+                  {
+                    account: 'PARTNER_PAYABLE',
+                    entityType: 'PARTNER',
+                    entityId: adv.partnerId,
+                    direction: 'CREDIT',
+                    amountPaise: reimbursementPaise,
+                  },
+                ],
+                actorId: session.userId,
+                actorRole: 'ADMIN',
+                partnerId: adv.partnerId,
+                reason: `Approved partner purchase reimbursement (${advanceId})`,
+              },
+            ],
+            { session: dbSession }
+          );
         }
 
         await adv.save({ session: dbSession });
@@ -160,11 +303,78 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ advance: result });
     }
 
+    if (action === 'CANCEL_ADVANCE') {
+      const advanceId = typeof body?.advanceId === 'string' ? body.advanceId.trim() : '';
+      const reason = typeof body?.reason === 'string' ? body.reason.trim() : 'Cancelled before purchase';
+      if (!advanceId) {
+        return NextResponse.json({ error: 'advanceId is required' }, { status: 400 });
+      }
+
+      const { result } = await runWithTransaction(async (dbSession) => {
+        const adv = await PurchaseAdvanceModel.findOne({ advanceId }).session(dbSession);
+        if (!adv) throw new Error('Purchase advance not found');
+        if (adv.reimbursementStatus === 'SETTLED') {
+          throw new Error('CONFLICT: Settled advance cannot be cancelled; use refund/reversal');
+        }
+        if (adv.reimbursementStatus === 'CANCELLED') {
+          throw new Error('CONFLICT: Advance already cancelled');
+        }
+
+        adv.reimbursementStatus = 'CANCELLED';
+        adv.unusedAdvancePaise = adv.advancedAmountPaise;
+        await adv.save({ session: dbSession });
+
+        if (adv.advancedAmountPaise > 0) {
+          await PurchaseBudgetBucketModel.updateOne(
+            { budgetDateKey: adv.budgetDateKey, reservedPaise: { $gte: adv.authorizedAmountPaise } },
+            { $inc: { reservedPaise: -adv.authorizedAmountPaise } },
+            { session: dbSession ?? undefined }
+          );
+
+          await FinancialLedgerModel.create(
+            [
+              {
+                transactionRef: `FIN-CXL-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+                idempotencyKey: `assisted-cancel:${advanceId}`,
+                transactionType: 'PURCHASE_ADVANCE_CANCELLED',
+                amountPaise: adv.advancedAmountPaise,
+                lines: [
+                  {
+                    account: 'PLATFORM_CASH_CLEARING',
+                    entityType: 'PLATFORM',
+                    entityId: 'PLATFORM',
+                    direction: 'DEBIT',
+                    amountPaise: adv.advancedAmountPaise,
+                  },
+                  {
+                    account: 'PARTNER_ADVANCE_HELD',
+                    entityType: 'PARTNER',
+                    entityId: adv.partnerId,
+                    direction: 'CREDIT',
+                    amountPaise: adv.advancedAmountPaise,
+                  },
+                ],
+                actorId: session.userId,
+                actorRole: 'ADMIN',
+                partnerId: adv.partnerId,
+                reason: `Advance cancelled: ${reason} (${advanceId})`,
+              },
+            ],
+            { session: dbSession }
+          );
+        }
+
+        return adv.toObject();
+      });
+
+      return NextResponse.json({ advance: result });
+    }
+
     return NextResponse.json({ error: 'Unsupported action' }, { status: 400 });
   } catch (err: any) {
-    if (err?.code === 11000 || err?.message?.startsWith('CONFLICT:')) {
-      return NextResponse.json({ error: err?.message || 'Duplicate funding or receipt submission' }, { status: 409 });
+    if (err?.message?.startsWith('CONFLICT:')) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
     }
-    return NextResponse.json({ error: err?.message || 'Purchase funding error' }, { status: 400 });
+    return NextResponse.json({ error: err?.message || 'Purchase funding operation failed' }, { status: 400 });
   }
 }

@@ -77,7 +77,10 @@ async function main() {
   const { ShoppingRequestModel } = await import('../models/ShoppingRequest');
   const { AssistedTaskModel } = await import('../models/AssistedTask');
   const { PurchaseAdvanceModel } = await import('../models/PurchaseAdvance');
+  const { PurchaseBudgetBucketModel } = await import('../models/PurchaseBudgetBucket');
+  const { BusinessRulesModel } = await import('../models/BusinessRules');
   const { FinancialLedgerModel } = await import('../models/FinancialLedger');
+  const { runPilotMaintenanceTick } = await import('../lib/pilotWorker');
   const { createSessionToken } = await import('../lib/session');
   const { createLocation } = await import('../types/location');
   const { decryptScopedPin } = await import('../lib/crypto');
@@ -95,6 +98,7 @@ async function main() {
     ShoppingRequestModel.syncIndexes(),
     AssistedTaskModel.syncIndexes(),
     PurchaseAdvanceModel.syncIndexes(),
+    PurchaseBudgetBucketModel.syncIndexes(),
   ]);
 
   await CategoryModel.insertMany(UNIVERSAL_CATEGORIES.map((c) => ({ ...c, isActive: true, attributeSchemaVersion: 1 })));
@@ -204,6 +208,28 @@ async function main() {
 
   try {
     await waitForServer(BASE_URL);
+
+    // Scenario: Assisted shopping disabled by default (403), then enabled for pilot test
+    await test('Feature toggle: Assisted shopping disabled by default (403) before admin enable', async () => {
+      const blocked = await fetch(`${BASE_URL}/api/assisted-shopping/requests`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...cookieFor(cust1Token) },
+        body: JSON.stringify({ items: [{ productName: 'Test Bulb', categoryId: 'electrical', quantity: 1 }] }),
+      });
+      assert.strictEqual(blocked.status, 403);
+      await BusinessRulesModel.findOneAndUpdate(
+        {},
+        {
+          $set: {
+            'assistedShopping.enabled': true,
+            'assistedShopping.allowUnregisteredMerchants': true,
+            'assistedShopping.dailyPurchaseBudgetPaise': 50000,
+            'assistedShopping.maxPerTaskAdvancePaise': 30000,
+          },
+        },
+        { upsert: true }
+      );
+    });
 
     // Scenarios 1-12: Assisted Merchant Onboarding, Unregistered Merchant & Suggest a Shop
     let unregMerchantRefId = '';
@@ -342,6 +368,7 @@ async function main() {
         headers: { 'Content-Type': 'application/json', ...cookieFor(adminToken) },
         body: JSON.stringify({ candidateId: cand.candidateId, action: 'PROMOTE', authorizePublicImageReuse: false }),
       });
+      if (promRes.status !== 200) console.log('  [DEBUG promRes]', promRes.status, await promRes.clone().text());
       assert.strictEqual(promRes.status, 200);
       const promData = await promRes.json();
       const promotedMaster = await MasterProductModel.findOne({ masterProductId: promData.masterProductId }).lean();
@@ -388,6 +415,7 @@ async function main() {
         }),
       ]);
       const statuses = [a1.status, a2.status].sort();
+      if (statuses[0] !== 200) console.log('  [DEBUG a1/a2]', a1.status, await a1.clone().text(), a2.status, await a2.clone().text());
       assert.deepStrictEqual(statuses, [200, 409]);
 
       const updatedReq = await ShoppingRequestModel.findById(mixedReqId).lean();
@@ -458,6 +486,20 @@ async function main() {
 
       const ledgerCount = await FinancialLedgerModel.countDocuments({ transactionRef: /^FIN-AST-/ });
       assert.strictEqual(ledgerCount, 1);
+      const issuedCount = await FinancialLedgerModel.countDocuments({ transactionType: 'PURCHASE_ADVANCE_ISSUED' });
+      const settledCount = await FinancialLedgerModel.countDocuments({ transactionType: 'PURCHASE_ADVANCE_SETTLED' });
+      const returnedCount = await FinancialLedgerModel.countDocuments({ transactionType: 'PURCHASE_ADVANCE_RETURNED' });
+      const misclassifiedCount = await FinancialLedgerModel.countDocuments({ transactionType: 'SETTLEMENT_PAYOUT' });
+      assert.strictEqual(issuedCount, 1);
+      assert.strictEqual(settledCount, 1);
+      assert.strictEqual(returnedCount, 1);
+      assert.strictEqual(misclassifiedCount, 0);
+
+      // Assisted task calling (Partner->Customer allowed post-collection; Support allowed)
+      const astCustCall = await fetch(`${BASE_URL}/api/orders/${createdTaskId}/contact?target=customer`, { headers: cookieFor(partner1Token) });
+      assert.strictEqual(astCustCall.status, 200);
+      const astSupportCall = await fetch(`${BASE_URL}/api/orders/${createdTaskId}/contact?target=support`, { headers: cookieFor(cust1Token) });
+      assert.strictEqual(astSupportCall.status, 200);
 
       // Delivery PIN completion
       const rawTask = await AssistedTaskModel.findOne({ taskId: createdTaskId }).lean();
@@ -469,6 +511,25 @@ async function main() {
       });
       if (compRes.status !== 200) console.log('  [DEBUG compRes]', compRes.status, await compRes.clone().text());
       assert.strictEqual(compRes.status, 200);
+
+      // Completed assisted task revokes calling access (403)
+      assert.strictEqual((await fetch(`${BASE_URL}/api/orders/${createdTaskId}/contact?target=customer`, { headers: cookieFor(partner1Token) })).status, 403);
+
+      // Worker tick expires old QUOTED request safely
+      const expiredReq = await ShoppingRequestModel.create({
+        requestCode: 'NP-REQ-EXP1',
+        customerId: String(customer1._id),
+        customerName: customer1.name,
+        requestType: 'CUSTOM_ONLY',
+        status: 'QUOTED',
+        quotationVersion: 1,
+        quotationExpiresAt: new Date(Date.now() - 60_000),
+        items: [{ itemId: 'ITM-EXP', productName: 'Old Item', categoryId: 'groceries', quantity: 1, unit: 'piece', status: 'AVAILABLE' }],
+      });
+      const tickRes = await runPilotMaintenanceTick(new Date());
+      assert.ok(tickRes.expiredQuotationsClosed >= 1);
+      const reloadedExp = await ShoppingRequestModel.findById(expiredReq._id).lean();
+      assert.strictEqual(reloadedExp?.status, 'EXPIRED');
     });
 
     // Scenarios 90-100: Order-Scoped Calling & Contact Privacy

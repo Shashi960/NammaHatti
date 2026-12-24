@@ -12,3 +12,9 @@
 - [ ] Weak network during Pickup PIN & Delivery PIN entry.
 - [ ] Real GPS navigation from partner phone to Shop and from Shop to Customer in Honnavara–Gunavante.
 - [ ] Physical COD cash collection & manual settlement reconciliation.
+
+
+## Assisted Shopping Field Checks (FOUNDER ACTION REQUIRED)
+- [ ] Verify mobile camera capture (`capture="environment"`) and WebP upload on `/customer/request-anything` over mobile data.
+- [ ] Verify native `tel:` dialer launch for Customer->Partner, Partner->Shop, Shop->Partner, and post-collection Partner->Customer.
+- [ ] Confirm receipt photograph upload and physical cash advance settlement in Honnavara–Gunavante pilot dry-run.

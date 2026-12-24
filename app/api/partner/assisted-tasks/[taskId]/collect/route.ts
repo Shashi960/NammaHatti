@@ -5,8 +5,11 @@ import { authorizeOperationalDeliveryPartner } from '@/lib/partnerAuth';
 import { AssistedTaskModel } from '@/models/AssistedTask';
 import { ShoppingRequestModel } from '@/models/ShoppingRequest';
 import { verifyScopedPinHash } from '@/lib/crypto';
+import { verifyCsrfOrigin } from '@/lib/security';
 
 export async function POST(req: NextRequest, context: { params: Promise<{ taskId: string }> }) {
+  const csrf = verifyCsrfOrigin(req);
+  if (!csrf.ok) return csrf.response!;
   const { session, errorResponse } = await requireAuthenticatedRequest(req, ['TRAVELLER']);
   if (errorResponse || !session) return errorResponse!;
   const auth = await authorizeOperationalDeliveryPartner(session);

@@ -8,6 +8,7 @@ import { Order, OrderStatus } from '@/types/order';
 import { GoogleMap, MapMarker } from '@/components/maps/GoogleMap';
 import { PackageLabelModal } from '@/components/packages/PackageLabelModal';
 import { PackageLabelData } from '@/types/package';
+import { OrderContactButton } from '@/components/calling/OrderContactButton';
 import {
   ClipboardList,
   Truck,
@@ -454,9 +455,14 @@ export default function BusinessOrdersPage() {
                       {ord.deliveryType}
                     </p>
                     {ord.travellerName && (
-                      <p className="text-[11px] text-[#0f766e] font-semibold flex items-center gap-1">
-                        <Truck className="h-3.5 w-3.5" /> Partner: {ord.travellerName}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        <p className="text-[11px] text-[#0f766e] font-semibold flex items-center gap-1">
+                          <Truck className="h-3.5 w-3.5" /> Partner: {ord.travellerName}
+                        </p>
+                        {ord.orderStatus === 'TRAVELLER_ASSIGNED' && (
+                          <OrderContactButton orderId={ord._id} target="partner" labelEn="Call Partner" />
+                        )}
+                      </div>
                     )}
                   </div>
 

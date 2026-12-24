@@ -123,3 +123,10 @@ Real headless Chromium screenshots saved in `C:\Users\ADMIN\.gemini\antigravity\
 - `npm run test:phase12` (`scripts/test-phase12.ts`): **8 passed, 0 failed** (80-scenario master catalog, templates, CSV, scale 500/1000/5000, and concurrent duplicate protection).
 - `npm run test:universal` (`scripts/test-universal-catalog.ts`): **7 passed, 0 failed** (45-scenario dynamic category/attribute engine, variants, category filters, safe schema evolution, checkout stock decrement, 5,000-item dynamic filter latency `19ms`).
 - `scripts/test-phase12-browser.ts` & `scripts/test-universal-browser.ts`: Captured all Phase 12 and Universal Catalog screenshots across Admin, Shop Owner, Customer filters, and Mobile EN/KN views.
+
+
+## Phase 13 Extension — Assisted Shopping Acceptance Run
+- **Commit / Branch:** `feat/nammapete-assisted-shopping` (post-`abca725` audit fixes)
+- **Checks:** `tsc --noEmit` (0 errors), `npm run lint` (0 errors, 87 warnings), `npm run build` (60/60 routes), `npm audit` (0 vulnerabilities).
+- **All 27 `package.json` test suites under `rs0` (`REQUIRE_DB_TRANSACTIONS=true`):** All exited `0`, including `test:assisted` (**7 passed, 0 failed**).
+- **Migration 015 (`015-phase13-assisted-shopping.ts`):** Dry-run, `--apply`, and idempotent re-execution verified on isolated `rs0` database.

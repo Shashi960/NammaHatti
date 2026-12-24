@@ -7,3 +7,4 @@
 | **LB-03: Physical Mobile Field Testing** | QA / Field | FOUNDER ACTION REQUIRED | Execute `PILOT_FIELD_TEST_CHECKLIST.md` on real Android Chrome / PWA in Honnavara–Gunavante |
 | **LB-04: Legal & Tax Sign-Off** | Legal | FOUNDER ACTION REQUIRED | Complete `LEGAL_READINESS_CHECKLIST.md` with qualified CA / legal counsel |
 | **LB-05: Support Contacts & Service Area Activation** | Operations | FOUNDER ACTION REQUIRED | Configure real `NEXT_PUBLIC_SUPPORT_WHATSAPP`, `NEXT_PUBLIC_SUPPORT_EMAIL`, and enable `customerOrderingEnabled` when ready |
+| **LB-06: Assisted Shopping Feature Gate & Field Checks** | Operations / QA | FOUNDER ACTION REQUIRED | Keep `assistedShopping.enabled = false` in production until physical camera/dialer/advance SOPs are field-verified |

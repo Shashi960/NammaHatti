@@ -13,7 +13,7 @@ import { checkRestrictedProductPolicy } from '@/lib/catalog/restrictedProducts';
 import { validateProductAttributes } from '@/lib/catalog/attributeEngine';
 import { normalizeSearchTerm } from '@/lib/bilingualSearch';
 import { checkSharedRateLimit } from '@/lib/rateLimit';
-import { getClientIp } from '@/lib/security';
+import { getClientIp, verifyCsrfOrigin } from '@/lib/security';
 
 export async function GET(req: NextRequest) {
   const { session, errorResponse } = await requireAuthenticatedRequest(req);
@@ -37,6 +37,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const csrf = verifyCsrfOrigin(req);
+  if (!csrf.ok) return csrf.response!;
   const { session, errorResponse } = await requireAuthenticatedRequest(req);
   if (errorResponse || !session) return errorResponse!;
 
@@ -64,15 +66,28 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const rules = (await BusinessRulesModel.findOne({}).lean()) || DEFAULT_BUSINESS_RULES;
-    const limits = (rules as any)?.assistedShopping ||
+    const rules: any = (await BusinessRulesModel.findOne({}).lean()) || DEFAULT_BUSINESS_RULES;
+    const limits = rules?.assistedShopping ||
       DEFAULT_BUSINESS_RULES.assistedShopping || {
+        enabled: false,
         maxItemsPerRequest: 15,
         maxImagesPerItem: 3,
         maxPickupShops: 3,
         maxPurchaseAmountPaise: 500000,
         maxOutstandingRequests: 3,
       };
+    if (limits.enabled !== true) {
+      return NextResponse.json(
+        { error: 'Assisted shopping is currently disabled by administrator configuration.' },
+        { status: 403 }
+      );
+    }
+    if (rules?.emergencyOrderingPaused) {
+      return NextResponse.json(
+        { error: 'Ordering is temporarily paused for maintenance.' },
+        { status: 503 }
+      );
+    }
 
     const rawItems = Array.isArray(body?.items) ? body.items : [];
     if (rawItems.length === 0) {
