@@ -17,6 +17,7 @@ import {
 import { evaluateProductDeliveryEligibility } from '@/lib/deliveryEligibility';
 import { haversineDistanceKm } from '@/services/MapService';
 import { toProductDTO, toPublicShopDTO } from '@/lib/dto';
+import { expandBilingualSearchTokens } from '@/lib/bilingualSearch';
 
 export const dynamic = 'force-dynamic';
 
@@ -239,13 +240,24 @@ export async function GET(req: NextRequest) {
     }
 
     if (searchEscaped) {
-      baseMatch.$or = [
-        { name: { $regex: searchEscaped, $options: 'i' } },
-        { brand: { $regex: searchEscaped, $options: 'i' } },
-        { description: { $regex: searchEscaped, $options: 'i' } },
-        { sku: { $regex: searchEscaped, $options: 'i' } },
-        { categoryName: { $regex: searchEscaped, $options: 'i' } },
-      ];
+      const tokens = expandBilingualSearchTokens(searchRaw);
+      const tokenRegexes = (tokens.length > 0 ? tokens : [searchRaw]).map((t) => ({
+        $regex: escapeRegex(t, 80),
+        $options: 'i',
+      }));
+      baseMatch.$or = tokenRegexes.flatMap((rx) => [
+        { name: rx },
+        { nameEn: rx },
+        { nameKn: rx },
+        { brand: rx },
+        { description: rx },
+        { descriptionKn: rx },
+        { variant: rx },
+        { sku: rx },
+        { categoryName: rx },
+        { searchAliases: rx },
+        { transliterationAliases: rx },
+      ]);
     }
 
     const distBranches = Array.from(shopDistanceMetersMap.entries()).map(([sid, meters]) => ({
@@ -463,8 +475,18 @@ export async function POST(req: NextRequest) {
     const product = await ProductModel.create({
       shopId,
       name: parsed.data.name,
+      nameEn: parsed.data.nameEn || parsed.data.name,
+      nameKn: parsed.data.nameKn || '',
       brand: parsed.data.brand || '',
       description: parsed.data.description,
+      descriptionEn: parsed.data.descriptionEn || parsed.data.description,
+      descriptionKn: parsed.data.descriptionKn || '',
+      searchAliases: parsed.data.searchAliases || [],
+      transliterationAliases: parsed.data.transliterationAliases || [],
+      variant: parsed.data.variant || '',
+      barcode: parsed.data.barcode || '',
+      masterProductId: parsed.data.masterProductId || '',
+      lowStockThreshold: parsed.data.lowStockThreshold ?? 5,
       categoryId: parsed.data.categoryId,
       categoryName: parsed.data.categoryName,
       price: parsed.data.price,

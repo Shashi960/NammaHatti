@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
 import { Shop } from '@/types/shop';
 import { Product } from '@/types/product';
 import { Badge } from '@/components/ui/Badge';
@@ -28,9 +29,16 @@ export default function ShopDetailPage() {
   const params = useParams<{ id: string }>();
   const shopId = params?.id;
   const { user } = useAuth();
+  const { language } = useLanguage();
   const { addItem } = useCart();
   const [shop, setShop] = useState<Shop | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
+  const [shopSearch, setShopSearch] = useState('');
+  const [shopCategory, setShopCategory] = useState('all');
+  const [shopSort, setShopSort] = useState('relevance');
+  const [searchingProducts, setSearchingProducts] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [totalProducts, setTotalProducts] = useState(0);
   const [reviews, setReviews] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [addedItem, setAddedItem] = useState<string | null>(null);
@@ -90,6 +98,7 @@ export default function ShopDetailPage() {
         if (data.shop) {
           setShop(data.shop);
           setProducts(data.products || []);
+          setTotalProducts((data.products || []).length);
         }
 
         // Fetch reviews
@@ -107,6 +116,36 @@ export default function ShopDetailPage() {
 
     loadShop();
   }, [shopId]);
+
+  useEffect(() => {
+    if (!shopId || !shop) return;
+    const timer = setTimeout(async () => {
+      setSearchingProducts(true);
+      setSearchError('');
+      try {
+        const qs = new URLSearchParams({
+          shopId: String(shopId),
+          limit: '24',
+          sort: shopSort,
+        });
+        if (shopSearch.trim()) qs.set('search', shopSearch.trim());
+        if (shopCategory !== 'all') qs.set('categoryId', shopCategory);
+        const res = await fetch(`/api/products?${qs.toString()}`);
+        const data = await res.json();
+        if (!res.ok) {
+          setSearchError(data.error || 'Failed to search shop products');
+        } else {
+          setProducts(data.products || []);
+          setTotalProducts(data.total ?? (data.products || []).length);
+        }
+      } catch {
+        setSearchError('Network error searching shop products.');
+      } finally {
+        setSearchingProducts(false);
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [shopId, shop, shopSearch, shopCategory, shopSort]);
 
   const handleAddToCart = (product: Product) => {
     if (product.availability === 'OUT_OF_STOCK') return;
@@ -270,24 +309,97 @@ export default function ShopDetailPage() {
       </div>
 
       {/* Products Catalog */}
-      <div className="space-y-6">
-        <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+      <div className="space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
           <div>
-            <h2 className="text-2xl font-bold tracking-tight text-slate-900">Products & Inventory</h2>
-            <p className="text-xs text-slate-500">Live verified stock available for pickup & pooling</p>
+            <h2 className="text-2xl font-bold tracking-tight text-slate-900">Products &amp; Inventory</h2>
+            <p className="text-xs text-slate-500">Live verified stock available in this shop</p>
           </div>
           <span className="text-xs text-slate-500 font-medium">
-            {products.length} Products Listed
+            {totalProducts} Products Listed
           </span>
         </div>
 
+        {/* Shop-Specific Bilingual Search Bar */}
+        <div className="bg-white rounded-2xl border border-slate-200 p-3 flex flex-col sm:flex-row gap-2.5 shadow-sm">
+          <input
+            type="text"
+            data-testid="shop-product-search-input"
+            value={shopSearch}
+            onChange={(e) => setShopSearch(e.target.value)}
+            placeholder={language === 'kn' ? 'ಈ ಅಂಗಡಿಯಲ್ಲಿ ಹುಡುಕಿ' : 'Search within this shop'}
+            className="flex-1 rounded-xl border border-slate-200 px-3.5 py-2 text-xs"
+          />
+          <select
+            value={shopCategory}
+            onChange={(e) => setShopCategory(e.target.value)}
+            className="rounded-xl border border-slate-200 px-3 py-2 text-xs bg-white"
+            aria-label="Filter shop category"
+          >
+            <option value="all">All Categories</option>
+            <option value="grocery">Grocery &amp; Essentials</option>
+            <option value="vegetables">Vegetables &amp; Fruits</option>
+            <option value="dairy">Dairy &amp; Bakery</option>
+            <option value="beverages">Beverages</option>
+          </select>
+          <select
+            value={shopSort}
+            onChange={(e) => setShopSort(e.target.value)}
+            className="rounded-xl border border-slate-200 px-3 py-2 text-xs bg-white"
+            aria-label="Sort shop products"
+          >
+            <option value="relevance">Relevance</option>
+            <option value="price_asc">Price: Low to High</option>
+            <option value="price_desc">Price: High to Low</option>
+          </select>
+        </div>
+
+        {searchError && (
+          <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700 font-semibold">
+            {searchError}
+          </div>
+        )}
+
+        {searchingProducts ? (
+          <div className="text-xs text-slate-500 py-8 text-center">Searching within {shop.businessName}...</div>
+        ) : products.length === 0 ? (
+          <div
+            data-testid="shop-search-empty-state"
+            className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-3"
+          >
+            <p className="text-sm font-bold text-slate-900">
+              No matching products found in {shop.businessName}.
+            </p>
+            <p className="text-xs text-slate-600">
+              Product not found? Request it from nearby shops.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <Link
+                href={`/customer/requests?q=${encodeURIComponent(shopSearch.trim())}`}
+                data-testid="shop-empty-request-product-btn"
+                className="px-4 py-2 rounded-full bg-[#F97316] text-white text-xs font-bold hover:bg-orange-600"
+              >
+                Request Product
+              </Link>
+              <Link
+                href={`/search?q=${encodeURIComponent(shopSearch.trim())}`}
+                className="px-4 py-2 rounded-full border border-slate-200 bg-white text-xs font-bold text-[#14532D] hover:bg-slate-50"
+              >
+                Search all nearby shops →
+              </Link>
+            </div>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
-          {products.map((prod) => (
+          {products.map((prod: any) => (
             <div
               key={prod._id}
               className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4 shadow-sm hover:shadow-md transition-all"
             >
               <div className="space-y-2.5">
+                {prod.nameKn && (
+                  <p className="text-[11px] font-semibold text-[#14532D]">{prod.nameKn}</p>
+                )}
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-medium text-slate-400">{prod.categoryName}</span>
                   <Badge

@@ -68,6 +68,16 @@ export const productSchema = z.object({
   dimensions: productDimensionsSchema.optional(),
   availability: z.enum(['IN_STOCK', 'LOW_STOCK', 'OUT_OF_STOCK', 'UNAVAILABLE']).default('IN_STOCK'),
   isArchived: z.boolean().optional(),
+  nameEn: z.string().max(160).optional(),
+  nameKn: z.string().max(160).optional(),
+  descriptionEn: z.string().max(2000).optional(),
+  descriptionKn: z.string().max(2000).optional(),
+  searchAliases: z.array(z.string().max(80)).max(20).optional(),
+  transliterationAliases: z.array(z.string().max(80)).max(20).optional(),
+  variant: z.string().max(80).optional(),
+  barcode: z.string().max(64).optional(),
+  masterProductId: z.string().max(64).optional(),
+  lowStockThreshold: z.number().int().min(0).max(1000).optional(),
 });
 
 export const travellerTripSchema = z.object({

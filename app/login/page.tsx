@@ -15,6 +15,7 @@ function LoginForm() {
   const { login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [intendedRole, setIntendedRole] = useState<'CUSTOMER' | 'SHOP' | 'TRAVELLER' | 'ADMIN'>('CUSTOMER');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -45,7 +46,12 @@ function LoginForm() {
       if (safeTarget) {
         router.push(safeTarget);
       } else {
-        router.push(getDashboardPathForRole(data.user.activeRole || data.user.role));
+        const userRoles: string[] = Array.isArray(data.user.roles) ? data.user.roles : [data.user.activeRole || data.user.role];
+        const targetRole =
+          intendedRole !== 'ADMIN' && userRoles.includes(intendedRole)
+            ? intendedRole
+            : data.user.activeRole || data.user.role;
+        router.push(getDashboardPathForRole(targetRole));
       }
     } catch (err: any) {
       setError('An error occurred during sign in');
@@ -66,7 +72,32 @@ function LoginForm() {
             WB
           </div>
           <h2 className="text-2xl font-bold tracking-tight text-slate-900">Sign in to {brandName}</h2>
-          <p className="text-xs text-slate-500">Access your local shopping, shop inventory, or route trips</p>
+          <p className="text-xs text-slate-500">Access your local shopping, shop inventory, or delivery orders</p>
+        </div>
+
+        {/* Role-Specific Entry Selector */}
+        <div className="grid grid-cols-4 gap-1.5 rounded-xl bg-[#F8F9F5] border border-[#A3B8A5] p-1 text-[11px] font-bold">
+          {(
+            [
+              { key: 'CUSTOMER', label: 'Customer' },
+              { key: 'SHOP', label: 'Business' },
+              { key: 'TRAVELLER', label: 'Partner' },
+              { key: 'ADMIN', label: 'Admin' },
+            ] as const
+          ).map((r) => (
+            <button
+              key={r.key}
+              type="button"
+              onClick={() => setIntendedRole(r.key)}
+              className={`py-1.5 rounded-lg transition-all ${
+                intendedRole === r.key
+                  ? 'bg-white text-[#14532D] border border-[#14532D] shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {r.label}
+            </button>
+          ))}
         </div>
 
         {error && (

@@ -4,8 +4,19 @@ import { InventoryState } from '@/types/product';
 export interface IProduct extends Document {
   shopId: string;
   name: string;
+  nameEn?: string;
+  nameKn?: string;
   brand?: string;
   description: string;
+  descriptionEn?: string;
+  descriptionKn?: string;
+  searchAliases?: string[];
+  transliterationAliases?: string[];
+  variant?: string;
+  barcode?: string;
+  masterProductId?: string;
+  lowStockThreshold?: number;
+  lastLowStockAlertAt?: Date;
   categoryId: string;
   categoryName: string;
   price: number;
@@ -31,8 +42,19 @@ const ProductSchema = new Schema<IProduct>(
   {
     shopId: { type: String, required: true, index: true },
     name: { type: String, required: true, index: 'text' },
+    nameEn: { type: String, default: '', trim: true },
+    nameKn: { type: String, default: '', trim: true },
     brand: { type: String, default: '', trim: true, maxlength: 120, index: true },
     description: { type: String, default: '' },
+    descriptionEn: { type: String, default: '' },
+    descriptionKn: { type: String, default: '' },
+    searchAliases: { type: [String], default: [] },
+    transliterationAliases: { type: [String], default: [] },
+    variant: { type: String, default: '', trim: true, maxlength: 80 },
+    barcode: { type: String, default: '', trim: true, maxlength: 64, index: true },
+    masterProductId: { type: String, default: '', index: true },
+    lowStockThreshold: { type: Number, default: 5, min: 0 },
+    lastLowStockAlertAt: { type: Date },
     categoryId: { type: String, required: true, index: true },
     categoryName: { type: String, required: true },
     price: { type: Number, required: true, min: 0 },
