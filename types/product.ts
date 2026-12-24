@@ -9,8 +9,10 @@ export interface ProductDimensions {
 export interface Product {
   _id: string;
   shopId: string;
+  masterProductId?: string;
   shopName?: string;
   name: string;
+  nameKn?: string;
   brand?: string;
   description: string;
   categoryId: string;
@@ -24,6 +26,8 @@ export interface Product {
   weightKg: number;
   dimensions?: ProductDimensions;
   availability: InventoryState;
+  isDraft?: boolean;
+  catalogSubmissionStatus?: string;
   isArchived?: boolean;
   archivedAt?: Date | null;
   reservedStock?: number;
