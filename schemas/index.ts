@@ -19,6 +19,7 @@ export const locationInputSchema = z.object({
 
 export const shopRegisterSchema = z.object({
   businessName: z.string().min(2, 'Business name is required'),
+  businessNameKn: z.string().max(160).optional().default(''),
   contactName: z.string().min(2, 'Contact name is required'),
   phone: z.string().min(8, 'Phone number is required'),
   email: z.string().email('Invalid email address'),

@@ -567,10 +567,17 @@ function ProductSearchContent() {
             <p className="font-bold text-slate-800">No matching products found</p>
             <p className="text-xs text-slate-500">
               {mode === 'nearby'
-                ? 'Try switching to All Products to search distant verified stores, or clear active filters.'
-                : 'No active listings matched these filters across verified stores.'}
+                ? 'Product not found? Request it from nearby shops, or try switching to All Products.'
+                : 'Product not found? Request it from nearby shops.'}
             </p>
             <div className="flex flex-wrap justify-center gap-2 pt-2">
+              <Link
+                href={`/customer/requests?q=${encodeURIComponent(query.trim())}`}
+                data-testid="search-empty-request-product-btn"
+                className="bg-[#F97316] text-white px-4 py-1.5 rounded-full text-xs font-bold hover:bg-orange-600"
+              >
+                Request Product
+              </Link>
               {mode === 'nearby' && (
                 <button
                   type="button"

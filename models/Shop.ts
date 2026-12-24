@@ -10,6 +10,7 @@ import { Location } from '@/types/location';
 export interface IShop extends Document {
   ownerId: string;
   businessName: string;
+  businessNameKn?: string;
   contactName: string;
   phone: string;
   email: string;
@@ -19,6 +20,13 @@ export interface IShop extends Document {
   landmark?: string;
   openingTime: string;
   closingTime: string;
+  weeklyDaysOpen?: string[];
+  isTemporarilyClosed?: boolean;
+  closureReason?: string;
+  acceptingOrders?: boolean;
+  locationAccuracyMeters?: number;
+  locationConfirmedAt?: Date;
+  locationSelectionMethod?: 'GPS' | 'MAP_PIN' | 'MANUAL';
   images: string[];
   verificationEvidenceImages: string[];
   verificationStatus: ShopVerificationStatus;
@@ -51,6 +59,7 @@ const ShopSchema = new Schema<IShop>(
   {
     ownerId: { type: String, required: true, index: true },
     businessName: { type: String, required: true, index: 'text' },
+    businessNameKn: { type: String, default: '', trim: true },
     contactName: { type: String, required: true },
     phone: { type: String, required: true },
     email: { type: String, required: true },
@@ -60,6 +69,20 @@ const ShopSchema = new Schema<IShop>(
     landmark: { type: String, default: '' },
     openingTime: { type: String, default: '08:00' },
     closingTime: { type: String, default: '21:00' },
+    weeklyDaysOpen: {
+      type: [String],
+      default: ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'],
+    },
+    isTemporarilyClosed: { type: Boolean, default: false },
+    closureReason: { type: String, default: '', maxlength: 200 },
+    acceptingOrders: { type: Boolean, default: true },
+    locationAccuracyMeters: { type: Number },
+    locationConfirmedAt: { type: Date },
+    locationSelectionMethod: {
+      type: String,
+      enum: ['GPS', 'MAP_PIN', 'MANUAL'],
+      default: 'MAP_PIN',
+    },
     images: { type: [String], default: [] },
     verificationEvidenceImages: { type: [String], default: [] },
     verificationStatus: {
