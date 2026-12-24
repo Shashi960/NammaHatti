@@ -49,18 +49,17 @@ async function main() {
 
   if (apply) {
     await Promise.all([
-      ProductModel.syncIndexes(),
-      ShopModel.syncIndexes(),
       ShopOfferModel.syncIndexes(),
       OfferRedemptionModel.syncIndexes(),
       FavoriteShopModel.syncIndexes(),
-      NotificationModel.syncIndexes(),
       NotificationAnnouncementModel.syncIndexes(),
+      NotificationModel.createIndexes(),
     ]);
 
     await ProductModel.updateMany(
       { $or: [{ nameEn: { $exists: false } }, { nameEn: '' }] },
-      [{ $set: { nameEn: '$name', lowStockThreshold: { $ifNull: ['$lowStockThreshold', 5] } } }]
+      [{ $set: { nameEn: '$name', lowStockThreshold: { $ifNull: ['$lowStockThreshold', 5] } } }],
+      { updatePipeline: true }
     );
 
     await ShopModel.updateMany(

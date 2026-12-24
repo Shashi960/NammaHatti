@@ -46,7 +46,7 @@ export async function PATCH(
 
     await connectDB();
     const storeAccess = await authorizeBusinessStoreAccess(req, session, {
-      explicitStoreId: id,
+      body: { storeId: id },
       allowAdmin: true,
     });
     if (storeAccess.errorResponse) return storeAccess.errorResponse;

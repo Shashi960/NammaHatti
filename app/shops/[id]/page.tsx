@@ -465,12 +465,6 @@ export default function ShopDetailPage() {
             </div>
           ))}
         </div>
-
-        {products.length === 0 && (
-          <div className="rounded-xl border border-dashed border-slate-300 p-12 text-center text-slate-500">
-            <ShoppingBag className="mx-auto h-8 w-8 text-slate-400 mb-2" />
-            <p className="font-semibold text-slate-800">No products uploaded yet by merchant</p>
-          </div>
         )}
       </div>
 

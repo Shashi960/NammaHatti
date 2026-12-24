@@ -572,7 +572,7 @@ function ProductSearchContent() {
             </p>
             <div className="flex flex-wrap justify-center gap-2 pt-2">
               <Link
-                href={`/customer/requests?q=${encodeURIComponent(query.trim())}`}
+                href={`/customer/requests?q=${encodeURIComponent(queryInput.trim())}`}
                 data-testid="search-empty-request-product-btn"
                 className="bg-[#F97316] text-white px-4 py-1.5 rounded-full text-xs font-bold hover:bg-orange-600"
               >

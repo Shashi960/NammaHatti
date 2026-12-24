@@ -119,15 +119,15 @@ export async function POST(req: NextRequest) {
     // Check idempotency key for import
     if (parsed.data.mode === 'import' && parsed.data.idempotencyKey) {
       const existingAction: any = await AdminActionModel.findOne({
-        actionType: 'BULK_PRODUCT_IMPORT',
+        action: 'BULK_PRODUCT_IMPORT',
         targetId: targetShopId,
-        'metadata.idempotencyKey': parsed.data.idempotencyKey,
+        'details.idempotencyKey': parsed.data.idempotencyKey,
       }).lean();
       if (existingAction) {
         return NextResponse.json({
           success: true,
           idempotentReplay: true,
-          summary: existingAction.metadata?.summary || { created: 0, skippedDuplicates: 0, invalid: 0 },
+          summary: existingAction.details?.summary || { created: 0, skippedDuplicates: 0, invalid: 0 },
         });
       }
     }
@@ -236,12 +236,13 @@ export async function POST(req: NextRequest) {
         [
           {
             adminId: session.userId,
-            adminName: session.name,
-            actionType: 'BULK_PRODUCT_IMPORT',
+            adminEmail: session.email,
+            actorRole: session.activeRole || 'SHOP',
+            action: 'BULK_PRODUCT_IMPORT',
             targetType: 'SHOP',
             targetId: targetShopId,
             reason: `Bulk CSV import: ${createdCount} created, ${duplicateRows.length} skipped`,
-            metadata: {
+            details: {
               idempotencyKey: parsed.data.idempotencyKey || '',
               summary: { ...summary, created: createdCount },
             },

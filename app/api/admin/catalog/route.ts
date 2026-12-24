@@ -163,12 +163,13 @@ export async function POST(req: NextRequest) {
         [
           {
             adminId: session.userId,
-            adminName: session.name,
-            actionType: 'ADMIN_CATALOG_CREATE',
+            adminEmail: session.email,
+            actorRole: session.activeRole || 'ADMIN',
+            action: 'ADMIN_CATALOG_CREATE',
             targetType: 'PRODUCT',
             targetId: prod._id.toString(),
             reason: parsed.data.reason,
-            metadata: {
+            details: {
               shopId: parsed.data.shopId,
               shopAuthorizationRef: parsed.data.shopAuthorizationRef,
               newValues: { name: prod.name, nameKn: prod.nameKn, price: prod.price, stock: prod.stock },
@@ -283,12 +284,13 @@ export async function PATCH(req: NextRequest) {
         [
           {
             adminId: session.userId,
-            adminName: session.name,
-            actionType: 'ADMIN_CATALOG_UPDATE',
+            adminEmail: session.email,
+            actorRole: session.activeRole || 'ADMIN',
+            action: 'ADMIN_CATALOG_UPDATE',
             targetType: 'PRODUCT',
             targetId: prod._id.toString(),
             reason: parsed.data.reason,
-            metadata: {
+            details: {
               shopId: prod.shopId,
               shopAuthorizationRef: parsed.data.shopAuthorizationRef || '',
               previousValues,
