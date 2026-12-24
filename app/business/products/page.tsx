@@ -44,6 +44,8 @@ export default function BusinessProductsPage() {
   const [catalogQuery, setCatalogQuery] = useState('');
   const [catalogCategory, setCatalogCategory] = useState('');
   const [catalogItems, setCatalogItems] = useState<any[]>([]);
+  const [catalogPage, setCatalogPage] = useState(1);
+  const [catalogTotalPages, setCatalogTotalPages] = useState(1);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [selectedMasterMap, setSelectedMasterMap] = useState<
     Record<string, { priceRupees: string; stock: string }>
@@ -242,17 +244,19 @@ export default function BusinessProductsPage() {
     if (res.ok) await loadData();
   };
 
-  const loadMasterCatalog = useCallback(async (qStr = catalogQuery, catStr = catalogCategory) => {
+  const loadMasterCatalog = useCallback(async (qStr = catalogQuery, catStr = catalogCategory, pageNum = 1) => {
     if (!selectedStoreId) return;
     setCatalogLoading(true);
     try {
-      const sp = new URLSearchParams({ storeId: selectedStoreId, limit: '40' });
+      const sp = new URLSearchParams({ storeId: selectedStoreId, limit: '25', page: String(pageNum) });
       if (qStr.trim()) sp.set('q', qStr.trim());
       if (catStr) sp.set('categoryId', catStr);
       const res = await fetch(`/api/business/master-catalog?${sp.toString()}`);
       const data = await res.json();
       if (res.ok && Array.isArray(data.items)) {
         setCatalogItems(data.items);
+        setCatalogPage(data.page || pageNum);
+        setCatalogTotalPages(data.totalPages || 1);
       }
     } finally {
       setCatalogLoading(false);
@@ -263,8 +267,9 @@ export default function BusinessProductsPage() {
     setError('');
     setBannerMsg('');
     setSelectedMasterMap({});
+    setCatalogPage(1);
     setCatalogModalOpen(true);
-    void loadMasterCatalog('', '');
+    void loadMasterCatalog('', '', 1);
   };
 
   const toggleMasterSelect = (masterProductId: string) => {
@@ -507,7 +512,7 @@ export default function BusinessProductsPage() {
             className="flex items-center space-x-1.5 rounded-full bg-[#0f766e] px-4 py-2 text-xs font-bold text-white shadow hover:bg-teal-800"
           >
             <Plus className="h-4 w-4" />
-            <span>Add Custom Product (ಉತ್ಪನ್ನಗಳನ್ನು ಸೇರಿಸಿ)</span>
+            <span>Add New Product (ಉತ್ಪನ್ನಗಳನ್ನು ಸೇರಿಸಿ)</span>
           </button>
         </div>
       </div>
@@ -978,9 +983,28 @@ export default function BusinessProductsPage() {
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-                <span className="text-xs font-semibold text-slate-600">
-                  Selected: {Object.keys(selectedMasterMap).length}
-                </span>
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+                  <span>Selected: {Object.keys(selectedMasterMap).length}</span>
+                  <button
+                    type="button"
+                    disabled={catalogLoading || catalogPage <= 1}
+                    onClick={() => void loadMasterCatalog(catalogQuery, catalogCategory, catalogPage - 1)}
+                    className="rounded border border-[#A3B8A5] px-2 py-1 text-[11px] disabled:opacity-40"
+                  >
+                    Prev
+                  </button>
+                  <span className="text-[11px]">
+                    Page {catalogPage} / {catalogTotalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={catalogLoading || catalogPage >= catalogTotalPages}
+                    onClick={() => void loadMasterCatalog(catalogQuery, catalogCategory, catalogPage + 1)}
+                    className="rounded border border-[#A3B8A5] px-2 py-1 text-[11px] disabled:opacity-40"
+                  >
+                    Next
+                  </button>
+                </div>
                 <div className="flex gap-2">
                   <button
                     type="button"

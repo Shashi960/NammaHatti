@@ -438,6 +438,51 @@ const CORE_SPECS: CoreItemSpec[] = [
     aliases: ['detergent', 'washing powder', 'ಬಟ್ಟೆ ಒಗೆಯುವ ಪುಡಿ'],
     translit: ['surf excel', 'batte ogeyuva pudi'],
   },
+  {
+    id: 'BAKERY-BREAD',
+    nameEn: 'Fresh Milk Bread',
+    nameKn: 'ಹಾಲಿನ ಬ್ರೆಡ್',
+    brand: 'Local Bakery',
+    categoryId: 'bakery',
+    categoryName: 'Bakery & Snacks',
+    subcategory: 'Bread & Buns',
+    sizes: [
+      { size: '400', unit: 'g', variant: 'Milk' },
+      { size: '400', unit: 'g', variant: 'Whole Wheat' },
+    ],
+    aliases: ['bread', 'milk bread', 'ಬ್ರೆಡ್'],
+    translit: ['bread', 'halina bread'],
+  },
+  {
+    id: 'STAT-NOTE-CORE',
+    nameEn: 'Classmate Ruled Notebook',
+    nameKn: 'ಕ್ಲಾಸ್‌ಮೇಟ್ ನೋಟ್‌ಬುಕ್',
+    brand: 'Classmate',
+    categoryId: 'stationery',
+    categoryName: 'Stationery & Books',
+    subcategory: 'Notebooks',
+    sizes: [
+      { size: '1', unit: 'piece', variant: '172 Pages' },
+      { size: '1', unit: 'piece', variant: '300 Pages' },
+    ],
+    aliases: ['notebook', 'book', 'ನೋಟ್‌ಬುಕ್'],
+    translit: ['notebook', 'book'],
+  },
+  {
+    id: 'POOJA-AGARBATTI',
+    nameEn: 'Cycle Pure Agarbatti',
+    nameKn: 'ಸೈಕಲ್ ಪ್ಯೂರ್ ಅಗರಬತ್ತಿ',
+    brand: 'Cycle',
+    categoryId: 'pooja',
+    categoryName: 'Pooja Essentials',
+    subcategory: 'Incense & Camphor',
+    sizes: [
+      { size: '1', unit: 'box', variant: 'Three in One' },
+      { size: '1', unit: 'box', variant: 'Sandal' },
+    ],
+    aliases: ['agarbatti', 'incense', 'ಅಗರಬತ್ತಿ'],
+    translit: ['agarbatti', 'udubatti', 'pooja'],
+  },
 ];
 
 // Extended Karnataka regional staples & everyday essentials to reach ~500 items
@@ -468,7 +513,6 @@ const EXTENDED_BASE: Array<{
   { code: 'PEPPER', nameEn: 'Malnad Black Pepper', nameKn: 'ಕರಿಮೆಣಸು', brand: 'Malnad Farms', categoryId: 'groceries', categoryName: 'Groceries & Staples', sub: 'Spices', unit: 'g', sizes: ['50', '100', '250'], variants: ['Whole', 'Crushed'], translit: ['karimenasu', 'kalimirch'] },
   { code: 'OIL-GROUNDNUT', nameEn: 'Cold Pressed Groundnut Oil', nameKn: 'ಶೇಂಗಾ ಎಣ್ಣೆ', brand: 'Karavali Pure', categoryId: 'groceries', categoryName: 'Groceries & Staples', sub: 'Cooking Oils', unit: 'ml', sizes: ['500', '1000'], variants: ['Wood Pressed', 'Refined'], translit: ['shenga enne', 'kadalekayi enne'] },
   { code: 'OIL-MUSTARD', nameEn: 'Kachi Ghani Mustard Oil', nameKn: 'ಸಾಸಿವೆ ಎಣ್ಣೆ', brand: 'Fortune', categoryId: 'groceries', categoryName: 'Groceries & Staples', sub: 'Cooking Oils', unit: 'ml', sizes: ['500', '1000'], variants: ['Pure'], translit: ['sasive enne'] },
-  { code: 'BREAD-MILK', nameEn: 'Fresh Milk Bread', nameKn: 'ಹಾಲಿನ ಬ್ರೆಡ್', brand: 'Local Bakery', categoryId: 'dairy', categoryName: 'Dairy & Bakery', sub: 'Bakery', unit: 'packet', sizes: ['1'], variants: ['White', 'Whole Wheat', 'Sandwich'], translit: ['bread', 'bun'] },
   { code: 'PANEER-NAN', nameEn: 'Nandini Fresh Paneer', nameKn: 'ನಂದಿನಿ ಪನೀರ್', brand: 'Nandini', categoryId: 'dairy', categoryName: 'Dairy & Bakery', sub: 'Dairy', unit: 'g', sizes: ['200', '500'], variants: ['Block', 'Cubes'], translit: ['paneer'] },
   { code: 'BUTTER-AMUL', nameEn: 'Amul Pasteurised Butter', nameKn: 'ಅಮುಲ್ ಬೆಣ್ಣೆ', brand: 'Amul', categoryId: 'dairy', categoryName: 'Dairy & Bakery', sub: 'Ghee & Butter', unit: 'g', sizes: ['100', '500'], variants: ['Salted', 'Unsalted'], translit: ['benne', 'butter'] },
   { code: 'VEG-BRINJAL', nameEn: 'Coastal Green Brinjal', nameKn: 'ಬದನೆಕಾಯಿ', brand: 'Farm Fresh', categoryId: 'vegetables', categoryName: 'Vegetables & Fruits', sub: 'Daily Vegetables', unit: 'g', sizes: ['250', '500', '1000'], variants: ['Udupi Gulla', 'Long Green'], translit: ['badanekayi', 'gulla'] },
@@ -484,8 +528,6 @@ const EXTENDED_BASE: Array<{
   { code: 'CARE-SHAMPOO', nameEn: 'Clinic Plus Strong & Long Shampoo', nameKn: 'ಕ್ಲಿನಿಕ್ ಪ್ಲಸ್ ಶಾಂಪೂ', brand: 'Clinic Plus', categoryId: 'personal-care', categoryName: 'Personal Care', sub: 'Hair Care', unit: 'ml', sizes: ['80', '175', '340'], variants: ['Milk Protein', 'Egg'], translit: ['shampoo'] },
   { code: 'HOME-DISH', nameEn: 'Vim Dishwash Gel', nameKn: 'ವಿಮ್ ಪಾತ್ರೆ ತೊಳೆಯುವ ಜೆಲ್', brand: 'Vim', categoryId: 'household', categoryName: 'Household & Cleaning', sub: 'Dishwash', unit: 'ml', sizes: ['250', '500', '750'], variants: ['Lemon', 'Bar'], translit: ['vim', 'patre soap'] },
   { code: 'HOME-FLOOR', nameEn: 'Lizol Disinfectant Surface Cleaner', nameKn: 'ಲೈಜೋಲ್ ಫ್ಲೋರ್ ಕ್ಲೀನರ್', brand: 'Lizol', categoryId: 'household', categoryName: 'Household & Cleaning', sub: 'Cleaners', unit: 'ml', sizes: ['500', '1000', '2000'], variants: ['Citrus', 'Floral', 'Pine'], translit: ['lizol', 'floor cleaner'] },
-  { code: 'HOME-AGARBATTI', nameEn: 'Cycle Pure Agarbatti', nameKn: 'ಸೈಕಲ್ ಪ್ಯೂರ್ ಅಗರಬತ್ತಿ', brand: 'Cycle', categoryId: 'household', categoryName: 'Household & Cleaning', sub: 'Pooja Needs', unit: 'box', sizes: ['1'], variants: ['Three in One', 'Sandal', 'Dasara'], translit: ['agarbatti', 'udubatti', 'pooja'] },
-  { code: 'STAT-NOTE', nameEn: 'Classmate Ruled Notebook', nameKn: 'ಕ್ಲಾಸ್‌ಮೇಟ್ ನೋಟ್‌ಬುಕ್', brand: 'Classmate', categoryId: 'stationery', categoryName: 'Stationery & Books', sub: 'Notebooks', unit: 'piece', sizes: ['1', '6'], variants: ['172 Pages', '300 Pages', 'Unruled'], translit: ['notebook', 'book'] },
   { code: 'STAT-PEN', nameEn: 'Reynolds Trimax Gel Pen', nameKn: 'ಪೆನ್', brand: 'Reynolds', categoryId: 'stationery', categoryName: 'Stationery & Books', sub: 'Pens', unit: 'piece', sizes: ['1', '5'], variants: ['Blue', 'Black'], translit: ['pen'] },
   { code: 'HARD-BULB', nameEn: 'Philips LED Bulb', nameKn: 'ಫಿಲಿಪ್ಸ್ ಎಲ್‌ಇಡಿ ಬಲ್ಬ್', brand: 'Philips', categoryId: 'hardware', categoryName: 'Hardware & Electrical', sub: 'Lighting', unit: 'piece', sizes: ['1', '2'], variants: ['9W Cool Day', '12W Cool Day', '15W'], translit: ['bulb', 'led bulb', 'light'] },
   { code: 'HARD-TAPE', nameEn: 'Electrical Insulation Tape', nameKn: 'ವೈರ್ ಟೇಪ್', brand: 'Steelgrip', categoryId: 'hardware', categoryName: 'Hardware & Electrical', sub: 'Electrical', unit: 'piece', sizes: ['1', '5'], variants: ['Black', 'Red'], translit: ['tape', 'wire tape'] },
@@ -602,47 +644,105 @@ export const INITIAL_KARNATAKA_CATALOG: InitialMasterProductSeed[] = buildCatalo
 
 export const INITIAL_SHOP_TEMPLATES = [
   {
-    templateId: 'TPL-KIRANA-ESSENTIALS',
-    nameEn: 'Kirana & Daily Staples Starter',
-    nameKn: 'ಕಿರಾಣಿ ಅಂಗಡಿ ಆರಂಭಿಕ ಪಟ್ಟಿ',
-    shopType: 'kirana',
-    descriptionEn: 'Core rice, dal, salt, sugar, jaggery, cooking oils, flours, and tea/coffee.',
+    templateId: 'TPL-GROCERY-PROVISIONS',
+    nameEn: 'Grocery & Provisions Store Starter',
+    nameKn: 'ಕಿರಾಣಿ ಮತ್ತು ದಿನಸಿ ಅಂಗಡಿ ಪಟ್ಟಿ',
+    shopType: 'grocery',
+    descriptionEn: 'Rice, dal, salt, sugar, jaggery, cooking oils, and flours.',
     masterProductIds: INITIAL_KARNATAKA_CATALOG.filter(
       (i) => i.verificationStatus === 'VERIFIED' && i.categoryId === 'groceries'
-    )
-      .slice(0, 20)
-      .map((i) => i.masterProductId),
+    ).slice(0, 20).map((i) => i.masterProductId),
   },
   {
-    templateId: 'TPL-DAIRY-BAKERY',
+    templateId: 'TPL-GENERAL-STORE',
+    nameEn: 'General Store Starter',
+    nameKn: 'ಸಾಮಾನ್ಯ ಅಂಗಡಿ ಪಟ್ಟಿ',
+    shopType: 'general',
+    descriptionEn: 'Mixed daily essentials: groceries, tea/coffee, biscuits, soaps, and household.',
+    masterProductIds: [
+      ...INITIAL_KARNATAKA_CATALOG.filter((i) => i.verificationStatus === 'VERIFIED' && i.categoryId === 'groceries').slice(0, 8),
+      ...INITIAL_KARNATAKA_CATALOG.filter((i) => i.verificationStatus === 'VERIFIED' && i.categoryId === 'beverages').slice(0, 5),
+      ...INITIAL_KARNATAKA_CATALOG.filter((i) => i.verificationStatus === 'VERIFIED' && i.categoryId === 'personal-care').slice(0, 4),
+    ].map((i) => i.masterProductId),
+  },
+  {
+    templateId: 'TPL-VEGETABLE-SHOP',
+    nameEn: 'Vegetable Shop Starter',
+    nameKn: 'ತರಕಾರಿ ಅಂಗಡಿ ಪಟ್ಟಿ',
+    shopType: 'vegetable',
+    descriptionEn: 'Daily tomatoes, red onions, and fresh potatoes.',
+    masterProductIds: INITIAL_KARNATAKA_CATALOG.filter(
+      (i) => i.verificationStatus === 'VERIFIED' && i.categoryId === 'vegetables' && i.subcategory === 'Daily Vegetables'
+    ).map((i) => i.masterProductId),
+  },
+  {
+    templateId: 'TPL-FRUIT-SHOP',
+    nameEn: 'Fruit Shop Starter',
+    nameKn: 'ಹಣ್ಣಿನ ಅಂಗಡಿ ಪಟ್ಟಿ',
+    shopType: 'fruit',
+    descriptionEn: 'Yelakki bananas and fresh seasonal fruits.',
+    masterProductIds: INITIAL_KARNATAKA_CATALOG.filter(
+      (i) => i.verificationStatus === 'VERIFIED' && i.categoryId === 'vegetables' && i.subcategory === 'Fresh Fruits'
+    ).map((i) => i.masterProductId),
+  },
+  {
+    templateId: 'TPL-BAKERY',
+    nameEn: 'Bakery Shop Starter',
+    nameKn: 'ಬೇಕರಿ ಅಂಗಡಿ ಪಟ್ಟಿ',
+    shopType: 'bakery',
+    descriptionEn: 'Fresh milk bread, whole wheat bread, and tea-time biscuits.',
+    masterProductIds: INITIAL_KARNATAKA_CATALOG.filter(
+      (i) => i.verificationStatus === 'VERIFIED' && (i.categoryId === 'bakery' || i.subcategory === 'Biscuits & Snacks')
+    ).map((i) => i.masterProductId),
+  },
+  {
+    templateId: 'TPL-STATIONERY-SHOP',
+    nameEn: 'Stationery Shop Starter',
+    nameKn: 'ಸ್ಟೇಷನರಿ ಅಂಗಡಿ ಪಟ್ಟಿ',
+    shopType: 'stationery',
+    descriptionEn: 'Notebooks and everyday school/office stationery.',
+    masterProductIds: INITIAL_KARNATAKA_CATALOG.filter(
+      (i) => i.verificationStatus === 'VERIFIED' && i.categoryId === 'stationery'
+    ).map((i) => i.masterProductId),
+  },
+  {
+    templateId: 'TPL-DAIRY-SHOP',
     nameEn: 'Dairy & Milk Parlour Starter',
     nameKn: 'ಹಾಲು ಮತ್ತು ಡೈರಿ ಅಂಗಡಿ ಪಟ್ಟಿ',
     shopType: 'dairy',
-    descriptionEn: 'Nandini milk, curd, ghee, and daily dairy essentials.',
+    descriptionEn: 'Nandini milk, curd, and pure cow ghee.',
     masterProductIds: INITIAL_KARNATAKA_CATALOG.filter(
       (i) => i.verificationStatus === 'VERIFIED' && i.categoryId === 'dairy'
     ).map((i) => i.masterProductId),
   },
   {
-    templateId: 'TPL-VEG-FRUITS',
-    nameEn: 'Vegetable & Fruit Stall Starter',
-    nameKn: 'ತರಕಾರಿ ಮತ್ತು ಹಣ್ಣಿನ ಅಂಗಡಿ ಪಟ್ಟಿ',
-    shopType: 'vegetable',
-    descriptionEn: 'Daily tomatoes, onions, potatoes, and Yelakki bananas.',
+    templateId: 'TPL-PERSONAL-CARE-SHOP',
+    nameEn: 'Personal Care Shop Starter',
+    nameKn: 'ವೈಯಕ್ತಿಕ ಆರೈಕೆ ಅಂಗಡಿ ಪಟ್ಟಿ',
+    shopType: 'personal_care',
+    descriptionEn: 'Bath soaps and oral care essentials.',
     masterProductIds: INITIAL_KARNATAKA_CATALOG.filter(
-      (i) => i.verificationStatus === 'VERIFIED' && i.categoryId === 'vegetables'
+      (i) => i.verificationStatus === 'VERIFIED' && i.categoryId === 'personal-care'
     ).map((i) => i.masterProductId),
   },
   {
-    templateId: 'TPL-HOUSEHOLD-CARE',
-    nameEn: 'Personal Care & Household Starter',
-    nameKn: 'ಗೃಹೋಪಯೋಗಿ ಮತ್ತು ವೈಯಕ್ತಿಕ ಆರೈಕೆ ಪಟ್ಟಿ',
+    templateId: 'TPL-HOUSEHOLD-ESSENTIALS',
+    nameEn: 'Household Essentials Shop Starter',
+    nameKn: 'ಗೃಹೋಪಯೋಗಿ ಅಂಗಡಿ ಪಟ್ಟಿ',
     shopType: 'household',
-    descriptionEn: 'Soaps, toothpaste, and laundry essentials.',
+    descriptionEn: 'Laundry detergents and daily cleaning supplies.',
     masterProductIds: INITIAL_KARNATAKA_CATALOG.filter(
-      (i) =>
-        i.verificationStatus === 'VERIFIED' &&
-        (i.categoryId === 'personal-care' || i.categoryId === 'household')
+      (i) => i.verificationStatus === 'VERIFIED' && i.categoryId === 'household'
+    ).map((i) => i.masterProductId),
+  },
+  {
+    templateId: 'TPL-POOJA-ESSENTIALS',
+    nameEn: 'Pooja Essentials Shop Starter',
+    nameKn: 'ಪೂಜಾ ಸಾಮಗ್ರಿ ಅಂಗಡಿ ಪಟ್ಟಿ',
+    shopType: 'pooja',
+    descriptionEn: 'Agarbatti and daily pooja essentials.',
+    masterProductIds: INITIAL_KARNATAKA_CATALOG.filter(
+      (i) => i.verificationStatus === 'VERIFIED' && i.categoryId === 'pooja'
     ).map((i) => i.masterProductId),
   },
 ];

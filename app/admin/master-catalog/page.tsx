@@ -5,6 +5,7 @@ import { Plus, Download, CheckCircle2, AlertTriangle, Archive, Search } from 'lu
 
 export default function AdminMasterCatalogPage() {
   const [items, setItems] = useState<any[]>([]);
+  const [submissions, setSubmissions] = useState<any[]>([]);
   const [counts, setCounts] = useState({ verified: 0, pendingReview: 0, draft: 0 });
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -27,11 +28,18 @@ export default function AdminMasterCatalogPage() {
       const qs = new URLSearchParams({ limit: '50' });
       if (search.trim()) qs.set('search', search.trim());
       if (statusFilter !== 'all') qs.set('verificationStatus', statusFilter);
-      const res = await fetch(`/api/admin/master-catalog?${qs.toString()}`, { cache: 'no-store' });
+      const [res, subRes] = await Promise.all([
+        fetch(`/api/admin/master-catalog?${qs.toString()}`, { cache: 'no-store' }),
+        fetch('/api/admin/catalog/submissions?status=PENDING_REVIEW', { cache: 'no-store' }),
+      ]);
       const d = await res.json();
       if (res.ok) {
         setItems(d.items || []);
         setCounts(d.counts || { verified: 0, pendingReview: 0, draft: 0 });
+      }
+      if (subRes.ok) {
+        const sd = await subRes.json();
+        setSubmissions(sd.submissions || []);
       }
     } finally {
       setLoading(false);
@@ -200,6 +208,56 @@ export default function AdminMasterCatalogPage() {
                       <Archive className="h-3 w-3" /> Archive
                     </button>
                   )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="bg-white rounded-2xl border border-[#A3B8A5] p-4 space-y-3" data-testid="admin-submissions-queue">
+        <h2 className="text-sm font-extrabold text-slate-900">
+          Shop Custom Product Submissions ({submissions.length} pending)
+        </h2>
+        {submissions.length === 0 ? (
+          <p className="text-xs text-slate-500">No pending shop custom product submissions.</p>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {submissions.map((sub) => (
+              <div key={sub._id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div>
+                  <strong className="text-slate-900">{sub.name}</strong>
+                  <span className="ml-2 text-slate-500">{sub.categoryName} · ₹{sub.price} / {sub.unit}</span>
+                </div>
+                <div className="flex gap-1.5">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await fetch('/api/admin/catalog/submissions', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ productId: sub._id, action: 'promote' }),
+                      });
+                      await load();
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-[#14532D] text-white font-bold"
+                  >
+                    Promote to Master
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await fetch('/api/admin/catalog/submissions', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ productId: sub._id, action: 'reject', note: 'Needs clearer details' }),
+                      });
+                      await load();
+                    }}
+                    className="px-2.5 py-1 rounded-lg border border-rose-200 text-rose-700 font-semibold"
+                  >
+                    Reject
+                  </button>
                 </div>
               </div>
             ))}

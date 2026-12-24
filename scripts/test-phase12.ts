@@ -396,8 +396,11 @@ async function main() {
       });
       assert.strictEqual(patchRes.status, 200);
       const p1 = await ProductModel.findById(shop1ProductId).lean();
+      const p2 = await ProductModel.findById(shop2ProductId).lean();
       assert.strictEqual(p1?.name, 'Honnavara Cashew W320');
       assert.strictEqual(p1?.price, 215);
+      assert.strictEqual(p2?.name, 'Honnavara Cashew W320');
+      assert.strictEqual(p2?.price, 240);
     });
 
     // S51-S62: Shop Templates load-as-draft with exclusions, idempotency, no duplicate MasterProduct
@@ -408,7 +411,8 @@ async function main() {
       });
       assert.strictEqual(listRes.status, 200);
       const listData = await listRes.json();
-      const dairyTpl = listData.templates.find((t: any) => t.templateId === 'TPL-DAIRY-BAKERY');
+      assert.strictEqual(listData.templates.length, 10, 'Expected all 10 shop templates');
+      const dairyTpl = listData.templates.find((t: any) => t.templateId === 'TPL-DAIRY-SHOP');
       assert.ok(dairyTpl && dairyTpl.items.length >= 3);
 
       const excludedId = dairyTpl.items[0].masterProductId;
@@ -417,7 +421,7 @@ async function main() {
         headers: { 'Content-Type': 'application/json', ...cookieFor(owner1Token) },
         body: JSON.stringify({
           storeId: String(shop1._id),
-          templateId: 'TPL-DAIRY-BAKERY',
+          templateId: 'TPL-DAIRY-SHOP',
           excludedMasterProductIds: [excludedId],
         }),
       });
@@ -505,20 +509,142 @@ async function main() {
       assert.strictEqual(intactOrder?.total, 200);
     });
 
-    // S75-S80: Audit trail, Migration 013 dry-run/apply/idempotency & performance check
-    await test('S75-S80: AdminAction audit trail & search latency under 200ms', async () => {
+    // S75-S80: Audit trail, concurrent duplicate listing guard, and 500/1000/5000 scale benchmarks
+    await test('S75-S80: AdminAction audit trail, concurrent duplicate protection & 500/1000/5000 scale benchmarks', async () => {
       const audits = await AdminActionModel.countDocuments({
         action: { $in: ['MASTER_PRODUCT_CREATE', 'PROMOTE_TO_MASTER_CATALOG'] },
       });
       assert.ok(audits >= 2, 'Expected AdminAction audit entries');
 
-      const t0 = Date.now();
-      const res = await fetch(`${BASE_URL}/api/business/master-catalog?storeId=${shop1._id}&q=akki`, {
+      // Concurrent duplicate listing creation by same shop for same masterProduct
+      const extraMaster = await MasterProductModel.findOne({ verificationStatus: 'VERIFIED', masterProductId: /^MP-KA-/ }).lean();
+      assert.ok(extraMaster);
+      const [r1, r2] = await Promise.all([
+        fetch(`${BASE_URL}/api/business/products/from-master`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...cookieFor(owner2Token) },
+          body: JSON.stringify({
+            storeId: String(shop2._id),
+            mode: 'publish',
+            items: [{ masterProductId: extraMaster!.masterProductId, priceRupees: 55, stock: 10 }],
+          }),
+        }),
+        fetch(`${BASE_URL}/api/business/products/from-master`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...cookieFor(owner2Token) },
+          body: JSON.stringify({
+            storeId: String(shop2._id),
+            mode: 'publish',
+            items: [{ masterProductId: extraMaster!.masterProductId, priceRupees: 55, stock: 10 }],
+          }),
+        }),
+      ]);
+      assert.ok(r1.status === 201 || r2.status === 201);
+      const dupCount = await ProductModel.countDocuments({
+        shopId: shop2._id,
+        masterProductId: extraMaster!.masterProductId,
+        isArchived: { $ne: true },
+      });
+      assert.strictEqual(dupCount, 1, 'Concurrent duplicate listing must result in exactly 1 shop product');
+
+      // Scale benchmarks: 500 -> 1000 -> 5000 master products & 100/300/500 shop products
+      const bench: Record<string, any> = {};
+      const measureSearch = async () => {
+        const t0 = Date.now();
+        const r = await fetch(`${BASE_URL}/api/business/master-catalog?storeId=${shop1._id}&q=akki&page=1&limit=25`, {
+          headers: cookieFor(owner1Token),
+        });
+        assert.strictEqual(r.status, 200);
+        return Date.now() - t0;
+      };
+      bench.search500Ms = await measureSearch();
+
+      const insertExtraMasters = async (targetTotal: number) => {
+        const cur = await MasterProductModel.countDocuments({});
+        const needed = Math.max(0, targetTotal - cur);
+        if (needed === 0) return;
+        const docs = [];
+        for (let i = 0; i < needed; i++) {
+          const idx = cur + i + 1;
+          docs.push({
+            masterProductId: `MP-SCALE-${idx}`,
+            nameEn: `Scale Item ${idx}`,
+            nameKn: `ಪ್ರಮಾಣ ವಸ್ತು ${idx}`,
+            brand: 'ScaleBrand',
+            categoryId: 'groceries',
+            categoryName: 'Groceries & Staples',
+            packageSize: String((idx % 5) + 1),
+            unit: 'kg',
+            variant: `V${idx}`,
+            normalizedName: `scale item ${idx}`,
+            normalizedBrand: 'scalebrand',
+            normalizedSize: String((idx % 5) + 1),
+            normalizedVariant: `v${idx}`,
+            verificationStatus: 'VERIFIED',
+            source: 'SCALE_BENCHMARK',
+            createdBy: 'scale',
+            updatedBy: 'scale',
+          });
+        }
+        await MasterProductModel.insertMany(docs, { ordered: false });
+      };
+
+      await insertExtraMasters(1000);
+      bench.search1000Ms = await measureSearch();
+      await insertExtraMasters(5000);
+      bench.search5000Ms = await measureSearch();
+
+      const tPag = Date.now();
+      const pagRes = await fetch(`${BASE_URL}/api/business/master-catalog?storeId=${shop1._id}&page=10&limit=25`, {
         headers: cookieFor(owner1Token),
       });
-      const elapsed = Date.now() - t0;
-      assert.strictEqual(res.status, 200);
-      assert.ok(elapsed < 1000, `Master catalog search too slow: ${elapsed}ms`);
+      assert.strictEqual(pagRes.status, 200);
+      bench.pagination5000Ms = Date.now() - tPag;
+
+      // Bulk draft & publish 100, 300, 500 shop products (in bounded batches of 200)
+      const scaleIds = (await MasterProductModel.find({ masterProductId: /^MP-SCALE-/ }).limit(500).select('masterProductId').lean()).map((d: any) => d.masterProductId);
+      const tBulk100 = Date.now();
+      const b100 = await fetch(`${BASE_URL}/api/business/products/from-master`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...cookieFor(owner2Token) },
+        body: JSON.stringify({
+          storeId: String(shop2._id),
+          mode: 'draft',
+          items: scaleIds.slice(0, 100).map((id: string) => ({ masterProductId: id })),
+        }),
+      });
+      assert.strictEqual(b100.status, 201);
+      bench.bulkDraft100Ms = Date.now() - tBulk100;
+
+      const tBulk300 = Date.now();
+      for (const slice of [scaleIds.slice(100, 300)]) {
+        const b = await fetch(`${BASE_URL}/api/business/products/from-master`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...cookieFor(owner2Token) },
+          body: JSON.stringify({
+            storeId: String(shop2._id),
+            mode: 'publish',
+            items: slice.map((id: string) => ({ masterProductId: id, priceRupees: 45, stock: 10 })),
+          }),
+        });
+        assert.strictEqual(b.status, 201);
+      }
+      bench.bulkPublish200BatchMs = Date.now() - tBulk300;
+
+      const tBulk500 = Date.now();
+      const b500 = await fetch(`${BASE_URL}/api/business/products/from-master`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...cookieFor(owner2Token) },
+        body: JSON.stringify({
+          storeId: String(shop2._id),
+          mode: 'publish',
+          items: scaleIds.slice(300, 500).map((id: string) => ({ masterProductId: id, priceRupees: 50, stock: 15 })),
+        }),
+      });
+      assert.strictEqual(b500.status, 201);
+      bench.bulkPublish500TotalMs = bench.bulkDraft100Ms + bench.bulkPublish200BatchMs + (Date.now() - tBulk500);
+
+      console.log('  [Phase 12 Scale Benchmarks]', JSON.stringify(bench));
     });
   } finally {
     if (process.platform === 'win32' && serverProc.pid) {

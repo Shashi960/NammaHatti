@@ -53,3 +53,76 @@ Phase 12 implements the **Shared Master Product Catalog & Rapid Shop Onboarding*
 | **S51–S62** | Shop Templates preview, item exclusion, load-as-draft (`isDraft: true`), zero `MasterProduct` duplication | `S51-S62: Shop Templates load as Draft with exclusions and zero MasterProduct duplication` | PASS |
 | **S63–S74** | Custom product submission, Admin promotion to `MasterProduct` preserving `Product._id`, price, stock, and historical `Order` snapshots | `S63-S74: Custom product submission & Admin promotion preserves Product._id, price, stock, and Order snapshots` | PASS |
 | **S75–S80** | `AdminAction` audit trail verification & bilingual search latency under 1s | `S75-S80: AdminAction audit trail & search latency under 200ms` | PASS |
+
+
+---
+
+## 4. Final Completeness & Acceptance Audit (Commit `checkpoint-nammapete-phase12-final-acceptance`)
+
+### 4.1 Initial 500-Item Karnataka Catalog Audit
+- **Total Master Products:** `500`
+- **VERIFIED:** `85` (`ADMIN_CURATED` core retail staples — note: seed-curated, **not** externally barcode/GS1-verified)
+- **PENDING_REVIEW:** `415` (`INITIAL_DATASET_PROPOSED` — blocked from ordinary shop predefined selection until an Admin reviews and verifies)
+- **DRAFT:** `0`
+- **ARCHIVED:** `0`
+- **Category Breakdown:** `groceries: 305`, `beverages: 50`, `dairy: 42`, `vegetables: 41`, `household: 18`, `personal-care: 17`, `hardware: 10`, `medical: 7`, `stationery: 6`, `bakery: 2`, `pooja: 2`
+- **With Kannada Name (`nameKn`):** `500 / 500`
+- **With Transliteration Aliases:** `500 / 500`
+- **Legitimate Product Images / Placeholders:** `0` legitimate photos / `500` using placeholders
+- **Verified Barcodes / Verified MRP:** `0` / `0` (none fabricated)
+- **Duplicate Candidates:** `0` (verified via `uniq_master_identity` insert test across all 500 items)
+
+### 4.2 Complete 10-Template Inventory
+All 10 requested shop templates reference existing `VERIFIED` `MasterProduct`s without duplicating master records, and load as `isDraft: true`:
+1. `TPL-GROCERY-PROVISIONS` (20 items)
+2. `TPL-GENERAL-STORE` (17 items)
+3. `TPL-VEGETABLE-SHOP` (10 items)
+4. `TPL-FRUIT-SHOP` (3 items)
+5. `TPL-BAKERY` (5 items)
+6. `TPL-STATIONERY-SHOP` (2 items)
+7. `TPL-DAIRY-SHOP` (11 items)
+8. `TPL-PERSONAL-CARE-SHOP` (5 items)
+9. `TPL-HOUSEHOLD-ESSENTIALS` (3 items)
+10. `TPL-POOJA-ESSENTIALS` (2 items)
+
+### 4.3 Scale & Performance Benchmarks (MongoDB `rs0`, `REQUIRE_DB_TRANSACTIONS=true`)
+Measured in `scripts/test-phase12.ts`:
+- **500 Master Products — Search (`q=akki`, `limit=25`):** `17 ms`
+- **1,000 Master Products — Search (`q=akki`, `limit=25`):** `30 ms`
+- **5,000 Master Products — Search (`q=akki`, `limit=25`):** `211 ms`
+- **5,000 Master Products — Pagination (`page=10`, `limit=25`):** `20 ms`
+- **100 Shop Products — Bulk Draft Creation:** `250 ms`
+- **200-Item Bounded Batch — Bulk Publish:** `394 ms`
+- **500 Shop Products — Total Bulk Onboard (100 + 200 + 200):** `998 ms`
+
+### 4.4 ACID & Concurrency Boundaries
+- **Single-Transaction Atomic Operations:** Single-store bulk `from-master` (`<=200` items), shop price CSV import (`<=200` rows), template load-as-draft, custom product promotion/linking (`POST /api/admin/catalog/submissions`), checkout inventory locking, offer redemption, order cancellation, and financial ledger journal entries all execute inside `runWithTransaction` on `rs0`.
+- **Bounded Batch Operations:** Catalogs larger than 200 items (e.g., 300 or 500 shop items) are processed in bounded atomic batches of `<=200` items per HTTP call so transactions remain fast and never exceed MongoDB transaction time/size limits.
+- **Concurrent Duplicate Protection:** Enforced by `uniq_shop_master_product` (`{ shopId: 1, masterProductId: 1 }`, `isArchived: { $eq: false }`) and verified via parallel `Promise.all` requests resulting in exactly 1 shop listing.
+
+### 4.5 Lint Warning Investigation (87 -> 88 -> 87)
+- The 88th warning was an unused `shop2ProductId` variable in `scripts/test-phase12.ts`. It is now asserted (`p2?.price === 240`) and lint warnings are back to `87` (`0` errors).
+
+### 4.6 Migration 013 Backup & Rollback
+- Before running `npx tsx scripts/migrations/013-phase12-master-catalog.ts --apply`, run `scripts/db-backup.ts` to capture a snapshot.
+- Rollback: Migration 013 only adds `MasterProduct`/`ShopTemplate` indexes, `uniq_shop_master_product`, and additive `isDraft: false` / `catalogSubmissionStatus: 'NONE'` defaults; rolling back requires only restoring from the pre-migration backup or dropping `uniq_shop_master_product` if reverting to pre-Phase-12 schema.
+
+### 4.7 Captured Browser Screenshots (`scripts/test-phase12-browser.ts`)
+- `phase12-admin-master-catalog.png`
+- `phase12-admin-create-master.png`
+- `phase12-admin-submissions-review.png`
+- `phase12-shop-products-overview.png`
+- `phase12-shop-custom-submit.png`
+- `phase12-shop-predefined-catalog.png`
+- `phase12-shop-multi-select-prices.png`
+- `phase12-shop-draft-recovery.png`
+- `phase12-shop-bulk-csv.png`
+- `phase12-shop-template-preview.png`
+- `phase12-customer-price-comparison.png`
+- `phase12-mobile-en.png`
+- `phase12-mobile-kn.png`
+
+### 4.8 Remaining Limitations & Founder Decisions Required
+1. **Product Photos:** All 500 initial catalog items currently use placeholder images (`0` real photos). Founder decision needed on sourcing/uploading real local product photography before public launch.
+2. **Pending Review Queue (`415` items):** 415 proposed regional items remain `PENDING_REVIEW` until an Admin verifies their names, units, and Kannada translations in `/admin/master-catalog`.
+3. **Barcodes & MRPs:** `0` barcodes and `0` verified MRPs are populated in the initial dataset (no fabricated values).
