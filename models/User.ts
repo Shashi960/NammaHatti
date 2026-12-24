@@ -20,6 +20,7 @@ export interface IUser extends Document {
     productRequests: boolean;
     commuteReminders: boolean;
     financeUpdates: boolean;
+    promotionalOffers?: boolean;
     browserPushConsent: boolean;
   };
   createdAt: Date;
@@ -69,6 +70,7 @@ const UserSchema = new Schema<IUser>(
       productRequests: { type: Boolean, default: true },
       commuteReminders: { type: Boolean, default: true },
       financeUpdates: { type: Boolean, default: true },
+      promotionalOffers: { type: Boolean, default: true },
       browserPushConsent: { type: Boolean, default: false },
     },
   },

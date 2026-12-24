@@ -40,6 +40,8 @@ export default function ShopDetailPage() {
   const [searchError, setSearchError] = useState('');
   const [totalProducts, setTotalProducts] = useState(0);
   const [reviews, setReviews] = useState<any[]>([]);
+  const [isFavorite, setIsFavorite] = useState(false);
+  const [favLoading, setFavLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [addedItem, setAddedItem] = useState<string | null>(null);
 
@@ -274,6 +276,38 @@ export default function ShopDetailPage() {
                 <MapPin className="h-3.5 w-3.5 text-slate-400" />
                 <span>{shop.address}, {shop.location.city}</span>
               </div>
+              {user && (
+                <button
+                  type="button"
+                  data-testid="favorite-shop-btn"
+                  disabled={favLoading}
+                  onClick={async () => {
+                    setFavLoading(true);
+                    try {
+                      if (isFavorite) {
+                        await fetch(`/api/customer/favorites?shopId=${encodeURIComponent(shop._id)}`, { method: 'DELETE' });
+                        setIsFavorite(false);
+                      } else {
+                        const r = await fetch('/api/customer/favorites', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ shopId: shop._id }),
+                        });
+                        if (r.ok) setIsFavorite(true);
+                      }
+                    } finally {
+                      setFavLoading(false);
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[11px] font-semibold ${
+                    isFavorite
+                      ? 'border-[#14532D] bg-[#14532D] text-white'
+                      : 'border-slate-200 bg-white text-[#14532D] hover:bg-slate-50'
+                  }`}
+                >
+                  <span>{isFavorite ? 'Following Shop ✓' : 'Follow Shop'}</span>
+                </button>
+              )}
               {user && (
                 <button
                   type="button"

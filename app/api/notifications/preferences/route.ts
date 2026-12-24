@@ -13,6 +13,7 @@ const prefsSchema = z.object({
   productRequests: z.boolean().optional(),
   commuteReminders: z.boolean().optional(),
   financeUpdates: z.boolean().optional(),
+  promotionalOffers: z.boolean().optional(),
   browserPushConsent: z.boolean().optional(),
 });
 
@@ -22,6 +23,7 @@ const DEFAULT_PREFS = {
   productRequests: true,
   commuteReminders: true,
   financeUpdates: true,
+  promotionalOffers: true,
   browserPushConsent: false,
 };
 

@@ -2,8 +2,9 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
+import { useCart } from '@/context/CartContext';
 import { Order, OrderStatus } from '@/types/order';
 import { Badge } from '@/components/ui/Badge';
 import { DeliveryMap } from '@/components/maps/DeliveryMap';
@@ -37,6 +38,9 @@ export default function OrderTrackingPage() {
   const params = useParams<{ id: string }>();
   const orderId = params?.id;
   const { user } = useAuth();
+  const { addItem } = useCart();
+  const router = useRouter();
+  const [reordering, setReordering] = useState(false);
   const [order, setOrder] = useState<Order | null>(null);
   const [packages, setPackages] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -151,6 +155,36 @@ export default function OrderTrackingPage() {
             type={order.orderStatus.toLowerCase().replace(/_/g, '-') as any}
             customLabel={order.orderStatus.replace(/_/g, ' ')}
           />
+          {user && ['DELIVERED', 'COMPLETED', 'CANCELLED'].includes(order.orderStatus) && (
+            <button
+              type="button"
+              data-testid="quick-reorder-btn"
+              disabled={reordering}
+              onClick={async () => {
+                setReordering(true);
+                setActionError('');
+                try {
+                  const res = await fetch(`/api/orders/${order._id}/reorder`, { method: 'POST' });
+                  const data = await res.json();
+                  if (!res.ok) {
+                    setActionError(data.error || 'Could not reorder');
+                    return;
+                  }
+                  for (const item of data.itemsToAdd || []) {
+                    addItem(item);
+                  }
+                  router.push('/cart');
+                } catch {
+                  setActionError('Network error preparing reorder.');
+                } finally {
+                  setReordering(false);
+                }
+              }}
+              className="px-3.5 py-1.5 rounded-full bg-[#14532D] text-white text-xs font-bold hover:bg-green-900 disabled:opacity-50"
+            >
+              {reordering ? 'Preparing...' : 'Quick Reorder'}
+            </button>
+          )}
         </div>
       </div>
 

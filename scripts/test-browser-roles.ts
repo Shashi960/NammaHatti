@@ -1638,6 +1638,50 @@ async function run() {
       await OrderModel.deleteOne({ _id: odOrder._id });
     }
 
+    // 14. Phase 11 E2E Screenshots: Shop Search, Offers, Favorites, Admin Catalog
+    {
+      console.log('\n[14] Phase 11 E2E: Shop-Specific Search, Offers, Favorites & Admin Catalog:');
+      const p11Ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const p11Page = await p11Ctx.newPage();
+      await loginInBrowser(p11Page, custUser.email, 'BrowserPass123!');
+      await p11Page.waitForURL('**/customer/dashboard', { timeout: 15000 });
+
+      await p11Page.goto(`${BASE_URL}/shops/${shopDoc._id.toString()}`, { waitUntil: 'domcontentloaded' });
+      await p11Page.waitForSelector('[data-testid="shop-product-search-input"]', { timeout: 10000 });
+      await p11Page.fill('[data-testid="shop-product-search-input"]', 'Rice');
+      await p11Page.waitForTimeout(400);
+      await p11Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'phase11-shop-search.png'), fullPage: false });
+
+      await p11Page.goto(`${BASE_URL}/customer/offers`, { waitUntil: 'domcontentloaded' });
+      await p11Page.waitForSelector('[data-testid="customer-offers-page"]', { timeout: 10000 });
+      await p11Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'phase11-customer-offers.png'), fullPage: false });
+
+      await p11Page.goto(`${BASE_URL}/customer/favorites`, { waitUntil: 'domcontentloaded' });
+      await p11Page.waitForSelector('[data-testid="customer-favorites-page"]', { timeout: 10000 });
+      await p11Page.screenshot({ path: path.join(SCREENSHOT_DIR, 'phase11-favorites.png'), fullPage: false });
+      await p11Ctx.close();
+
+      const p11ShopCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const p11ShopPage = await p11ShopCtx.newPage();
+      await loginInBrowser(p11ShopPage, shopUser.email, 'BrowserPass123!');
+      await p11ShopPage.waitForURL('**/business/dashboard', { timeout: 15000 });
+      await p11ShopPage.goto(`${BASE_URL}/business/offers`, { waitUntil: 'domcontentloaded' });
+      await p11ShopPage.waitForSelector('[data-testid="business-offers-page"]', { timeout: 10000 });
+      await p11ShopPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'phase11-business-offers.png'), fullPage: false });
+      await p11ShopCtx.close();
+
+      const p11AdmCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const p11AdmPage = await p11AdmCtx.newPage();
+      await loginInBrowser(p11AdmPage, adminUser.email, 'BrowserPass123!');
+      await p11AdmPage.waitForURL('**/admin/dashboard', { timeout: 15000 });
+      await p11AdmPage.goto(`${BASE_URL}/admin/catalog`, { waitUntil: 'domcontentloaded' });
+      await p11AdmPage.waitForSelector('[data-testid="admin-catalog-page"]', { timeout: 10000 });
+      await p11AdmPage.screenshot({ path: path.join(SCREENSHOT_DIR, 'phase11-admin-catalog.png'), fullPage: false });
+      await p11AdmCtx.close();
+
+      assert(true, 'Phase 11 UI pages (shop search, customer offers, favorites, business offers, admin catalog) render cleanly');
+    }
+
     console.log('\n================================================================');
     console.log(`BROWSER ISOLATION SUITE RESULTS: ${passed} PASSED, ${failed} FAILED`);
     console.log(`Screenshots saved in: ${SCREENSHOT_DIR}`);

@@ -12,6 +12,7 @@ import { evaluateProductDeliveryEligibility } from '@/lib/deliveryEligibility';
 import { haversineDistanceKm } from '@/services/MapService';
 import { productUpdateSchema } from '@/schemas/index';
 import { toOwnerOrAdminShopDTO, toProductDTO, toPublicShopDTO } from '@/lib/dto';
+import { notificationService } from '@/services/NotificationService';
 
 export async function GET(
   req: NextRequest,
@@ -195,18 +196,47 @@ export async function PUT(
     }
 
     const data = parsed.data;
-    if (data.name !== undefined) product.name = data.name;
+    if (data.name !== undefined) {
+      product.name = data.name;
+      if (data.nameEn === undefined) product.nameEn = data.name;
+    }
+    if (data.nameEn !== undefined) product.nameEn = data.nameEn;
+    if (data.nameKn !== undefined) product.nameKn = data.nameKn;
     if (data.brand !== undefined) product.brand = data.brand;
     if (data.description !== undefined) product.description = data.description;
+    if (data.descriptionEn !== undefined) product.descriptionEn = data.descriptionEn;
+    if (data.descriptionKn !== undefined) product.descriptionKn = data.descriptionKn;
+    if (data.searchAliases !== undefined) product.searchAliases = data.searchAliases;
+    if (data.transliterationAliases !== undefined) product.transliterationAliases = data.transliterationAliases;
+    if (data.variant !== undefined) product.variant = data.variant;
+    if (data.barcode !== undefined) product.barcode = data.barcode;
+    if (data.lowStockThreshold !== undefined) product.lowStockThreshold = data.lowStockThreshold;
     if (data.categoryId !== undefined) product.categoryId = data.categoryId;
     if (data.categoryName !== undefined) product.categoryName = data.categoryName;
     if (data.price !== undefined) product.price = data.price;
     if (data.discountPrice !== undefined) product.discountPrice = data.discountPrice;
     if (data.stock !== undefined) {
       product.stock = data.stock;
+      const threshold = Number(product.lowStockThreshold ?? 5);
       if (product.stock <= 0) product.availability = 'OUT_OF_STOCK';
-      else if (product.stock <= 3) product.availability = 'LOW_STOCK';
+      else if (product.stock <= threshold) product.availability = 'LOW_STOCK';
       else product.availability = 'IN_STOCK';
+
+      if (product.stock > threshold) {
+        product.lastLowStockAlertAt = undefined;
+      } else if (!product.lastLowStockAlertAt && storeCheck.shop?.ownerId) {
+        product.lastLowStockAlertAt = new Date();
+        await notificationService.notify({
+          userId: storeCheck.shop.ownerId,
+          roleScope: 'SHOP',
+          title: `Low Stock Alert: ${product.name}`,
+          message: `Only ${product.stock} ${product.unit || 'unit'}(s) left in ${storeCheck.shop.businessName}.`,
+          type: 'ORDER_PLACED',
+          entityType: 'ORDER',
+          entityId: product._id.toString(),
+          dedupeKey: `lowstock:${product._id.toString()}:${product.lastLowStockAlertAt.getTime()}`,
+        }).catch(() => {});
+      }
     }
     if (data.availability !== undefined) {
       if (data.availability === 'UNAVAILABLE' || product.stock > 0 || data.availability === 'OUT_OF_STOCK') {

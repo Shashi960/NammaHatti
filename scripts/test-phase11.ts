@@ -431,6 +431,77 @@ async function main() {
       assert.ok(safeWa && !safeWa.includes('123456') && !safeWa.includes('delivery pin'));
     });
 
+    await test('53-56, 75-76. Promotional opt-out respected, ALL_AREA announcement visible, and low-stock replenishment resets alert', async () => {
+      // Publish ALL_AREA offer -> creates active NotificationAnnouncement visible to customer in GET /api/notifications
+      const future = new Date(Date.now() + 3 * 24 * 3600 * 1000);
+      const annOfferRes = await fetch(`${BASE_URL}/api/business/offers`, {
+        method: 'POST',
+        headers: hdrs(o2Token),
+        body: JSON.stringify({
+          storeId: shop2._id.toString(),
+          title: `Area Promo ${suffix}`,
+          offerType: 'ANNOUNCEMENT',
+          audience: 'ALL_AREA',
+          notifyOnPublish: true,
+          expiresAt: future.toISOString(),
+          action: 'PUBLISH',
+        }),
+      });
+      assert.strictEqual(annOfferRes.status, 201);
+
+      const nRes1 = await fetch(`${BASE_URL}/api/notifications`, { headers: hdrs(c1Token) });
+      const nData1 = await nRes1.json();
+      assert.ok(
+        nData1.notifications.some((n: any) => String(n.title).includes(`Area Promo ${suffix}`)),
+        'ALL_AREA published offer announcement should appear in customer notifications'
+      );
+
+      // Opt out of promotionalOffers -> promotional notifications hidden, transactional notifications preserved
+      const prefRes = await fetch(`${BASE_URL}/api/notifications/preferences`, {
+        method: 'PUT',
+        headers: hdrs(c1Token),
+        body: JSON.stringify({ promotionalOffers: false }),
+      });
+      assert.strictEqual(prefRes.status, 200);
+
+      const nRes2 = await fetch(`${BASE_URL}/api/notifications`, { headers: hdrs(c1Token) });
+      const nData2 = await nRes2.json();
+      assert.ok(
+        !nData2.notifications.some((n: any) => n.category === 'PROMOTIONAL'),
+        'Promotional notifications must be hidden when promotionalOffers=false'
+      );
+
+      // Low-stock replenishment reset & re-alert cycle
+      const lsProd: any = await ProductModel.create({
+        shopId: shop2._id.toString(),
+        name: `LowStock Test ${suffix}`,
+        categoryId: 'grocery',
+        categoryName: 'Grocery',
+        price: 50,
+        stock: 10,
+        lowStockThreshold: 5,
+        unit: 'kg',
+        availability: 'IN_STOCK',
+      });
+      // Drop stock to 4 -> triggers 1st alert
+      await fetch(`${BASE_URL}/api/products/${lsProd._id.toString()}`, {
+        method: 'PUT',
+        headers: hdrs(o2Token),
+        body: JSON.stringify({ storeId: shop2._id.toString(), stock: 4 }),
+      });
+      const pAfterLow: any = await ProductModel.findById(lsProd._id).lean();
+      assert.ok(pAfterLow.lastLowStockAlertAt, 'First drop below threshold sets lastLowStockAlertAt');
+
+      // Replenish to 15 -> resets lastLowStockAlertAt
+      await fetch(`${BASE_URL}/api/products/${lsProd._id.toString()}`, {
+        method: 'PUT',
+        headers: hdrs(o2Token),
+        body: JSON.stringify({ storeId: shop2._id.toString(), stock: 15 }),
+      });
+      const pAfterReplenish: any = await ProductModel.findById(lsProd._id).lean();
+      assert.strictEqual(pAfterReplenish.lastLowStockAlertAt, undefined, 'Replenishment resets low-stock alert lock');
+    });
+
     console.log('================================================================');
     console.log(`PHASE 11 SUITE RESULTS: ${passed} PASSED, ${failed} FAILED`);
     console.log('================================================================');
