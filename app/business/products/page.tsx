@@ -603,6 +603,26 @@ export default function BusinessProductsPage() {
                   >
                     <Pencil className="h-4 w-4" />
                   </button>
+                  {!p.masterProductId && !p.isArchived && p.catalogSubmissionStatus !== 'PENDING_REVIEW' && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const r = await fetch(`/api/business/products/${p._id}/submit-to-catalog`, {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ storeId: selectedStoreId }),
+                        });
+                        if (r.ok) {
+                          setBannerMsg(`Submitted ${p.name} for Master Catalog review`);
+                          await loadData();
+                        }
+                      }}
+                      title="Submit custom product to Master Catalog"
+                      className="text-emerald-700 hover:text-emerald-900 text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 border border-[#D1DDD3] mr-1"
+                    >
+                      Submit to Master
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => void handleArchiveProduct(p)}
