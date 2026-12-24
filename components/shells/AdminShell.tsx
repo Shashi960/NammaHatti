@@ -30,6 +30,7 @@ const ADMIN_NAV = [
   { label: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard },
   { label: 'Shops', href: '/admin/shops', icon: Store },
   { label: 'Catalog Assist', href: '/admin/catalog', icon: ClipboardList },
+  { label: 'Master Catalog', href: '/admin/master-catalog', icon: Store },
   { label: 'Commuters', href: '/admin/commuters', icon: Users },
   { label: 'Verification', href: '/admin/verification', icon: ShieldCheck },
   { label: 'Orders', href: '/admin/orders', icon: ClipboardList },

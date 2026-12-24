@@ -15,6 +15,9 @@ export interface IProduct extends Document {
   variant?: string;
   barcode?: string;
   masterProductId?: string;
+  isDraft?: boolean;
+  catalogSubmissionStatus?: 'NONE' | 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED';
+  catalogReviewNote?: string;
   lowStockThreshold?: number;
   lastLowStockAlertAt?: Date;
   categoryId: string;
@@ -53,6 +56,14 @@ const ProductSchema = new Schema<IProduct>(
     variant: { type: String, default: '', trim: true, maxlength: 80 },
     barcode: { type: String, default: '', trim: true, maxlength: 64, index: true },
     masterProductId: { type: String, default: '', index: true },
+    isDraft: { type: Boolean, default: false, index: true },
+    catalogSubmissionStatus: {
+      type: String,
+      enum: ['NONE', 'PENDING_REVIEW', 'APPROVED', 'REJECTED'],
+      default: 'NONE',
+      index: true,
+    },
+    catalogReviewNote: { type: String, default: '', maxlength: 300 },
     lowStockThreshold: { type: Number, default: 5, min: 0 },
     lastLowStockAlertAt: { type: Date },
     categoryId: { type: String, required: true, index: true },
@@ -87,5 +98,16 @@ ProductSchema.index({ shopId: 1, isArchived: 1, availability: 1, categoryId: 1, 
 ProductSchema.index({ isArchived: 1, availability: 1, categoryId: 1, price: 1 });
 ProductSchema.index({ isArchived: 1, brand: 1, createdAt: -1 });
 ProductSchema.index({ name: 'text', description: 'text', sku: 'text' });
+ProductSchema.index(
+  { shopId: 1, masterProductId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      masterProductId: { $type: 'string', $gt: '' },
+      isArchived: { $ne: true },
+    },
+    name: 'uniq_shop_master_product',
+  }
+);
 
 export const ProductModel = mongoose.models.Product || mongoose.model<IProduct>('Product', ProductSchema);

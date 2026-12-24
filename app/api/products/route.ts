@@ -223,6 +223,7 @@ export async function GET(req: NextRequest) {
     };
     if (forceArchiveFilter) {
       baseMatch.isArchived = { $ne: true };
+      baseMatch.isDraft = { $ne: true };
     }
     if (categoryId && categoryId !== 'all') {
       baseMatch.categoryId = categoryId;
