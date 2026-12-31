@@ -960,6 +960,7 @@ export class FinancialLedgerService {
       PLATFORM_REVENUE: creditNormal('PLATFORM_REVENUE'),
       REFUND_OBLIGATION: creditNormal('REFUND_OBLIGATION'),
       SETTLEMENT_CLEARING: creditNormal('SETTLEMENT_CLEARING'),
+      PARTNER_ADVANCE_HELD: debitNormal('PARTNER_ADVANCE_HELD'),
     };
   }
 }
